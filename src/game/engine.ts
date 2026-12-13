@@ -12,6 +12,7 @@ import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById } from './shopDa
 import {
   BotDifficulty,
   CharacterDef,
+  ControlAction,
   ElementType,
   GameSettings,
   HudSnapshot,
@@ -295,6 +296,10 @@ export class GameEngine {
     this.input.updateBindings(newSettings.p1Keys, newSettings.p2Keys);
   }
 
+  public setVirtualInput(player: 0 | 1, action: ControlAction, pressed: boolean): void {
+    this.input.setVirtualAction(player, action, pressed);
+  }
+
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
@@ -572,6 +577,11 @@ export class GameEngine {
         f.history.push({ t: this.globalTime, x: f.x, y: f.y, hp: f.hp });
         if (f.history.length > 20) f.history.shift();
       }
+    }
+
+    // Universal Passive Regen (1 HP/s for all fighters)
+    if (f.hp > 0 && f.hp < f.maxHp && f.timeStopTimer <= 0) {
+      f.hp = Math.min(f.maxHp, f.hp + dt);
     }
 
     // Seraphina Passive Regen (if not hit for 4s)
@@ -1332,11 +1342,8 @@ export class GameEngine {
       // 5. MÍT TƠ BÍT
       case 'mit_to_bit':
         if (slot === 0) {
-          // Triệu Hồi Vạn Vật (spends 10 coins if available, always casts!)
+          // Triệu Hồi Vạn Vật (visual money flex, does not drain scarce grind coins!)
           f.actionLockTimer = 0.24;
-          if (f.index === 0 && this.saveData.coins >= 10) {
-            this.onSpendCoin?.(10);
-          }
           const spawns = rage ? 2 : 1;
           for (let s = 0; s < spawns; s++) {
             const roll = Math.floor(Math.random() * 4);
@@ -2230,10 +2237,19 @@ export class GameEngine {
     }
 
     // 1. Mahoraga Adaptation Check!
-    if (defender.def.id === 'mahoraga' && skillId !== 'basic' && defender.adaptedSkills.has(skillId)) {
-      this.pool.spawnFloatingText(defender.x, defender.y - 98, 'MIỄN NHIỄM (ADAPTED)!', '#FDE047', true, 1.15);
-      soundEngine.playSfx('adapt');
-      return;
+    if (defender.def.id === 'mahoraga' && skillId !== 'basic') {
+      const canonicalSkill = attacker.def.skills.find(
+        (s) =>
+          s.id === skillId ||
+          (skillId === 'bomb' && s.id === 'boom_toss') ||
+          (skillId === 'bo_milk_beam' && s.id === 'bo_milk')
+      );
+      const adaptKey = canonicalSkill ? canonicalSkill.id : skillId;
+      if (defender.adaptedSkills.has(adaptKey) || defender.adaptedSkills.has(skillId)) {
+        this.pool.spawnFloatingText(defender.x, defender.y - 98, 'MIỄN NHIỄM (ADAPTED)!', '#FDE047', true, 1.15);
+        soundEngine.playSfx('adapt');
+        return;
+      }
     }
 
     // 2. Kensei Parry Stance Check!
@@ -2411,7 +2427,7 @@ export class GameEngine {
       }
     }
 
-    // Mahoraga Copy Skill Learning (5 hits taken from a skill) & Adaptation Tracking (5 Crits -> Immune!)
+    // Mahoraga Copy Skill Learning (5 hits taken) & Adaptation Tracking (15 hits taken -> Immune for current round!)
     if (defender.def.id === 'mahoraga' && skillId !== 'basic' && skillId !== 'maho_copy') {
       const canonicalSkill = attacker.def.skills.find(
         (s) =>
@@ -2444,17 +2460,22 @@ export class GameEngine {
         }
       }
 
-      if (isCrit) {
-        const nextCount = (defender.adaptationCounts[skillId] || 0) + 1;
-        defender.adaptationCounts[skillId] = nextCount;
-        if (nextCount >= 5 && !defender.adaptedSkills.has(skillId)) {
-          defender.adaptedSkills.add(skillId);
-          soundEngine.playSfx('adapt');
-          this.pool.spawnBurst(defender.x, defender.y - 80, 18, '#FDE047', 90, 280, 4, 8, 0.5, this.settings.graphicsQuality);
-          this.pool.spawnFloatingText(defender.x, defender.y - 118, 'BÁNH XE XOAY — ĐÃ THÍCH NGHI!', '#FDE047', true, 1.25);
-        } else {
-          this.pool.spawnFloatingText(defender.x, defender.y - 104, `Thích nghi ${nextCount}/5`, '#FBBF24', false, 0.9);
+      const adaptKey = canonicalSkill ? canonicalSkill.id : skillId;
+      const nextCount = (defender.adaptationCounts[adaptKey] || 0) + 1;
+      defender.adaptationCounts[adaptKey] = nextCount;
+      if (nextCount >= 15 && !defender.adaptedSkills.has(adaptKey)) {
+        // Mahoraga can only remember at most 1 adapted skill at a time
+        for (const prevKey of defender.adaptedSkills) {
+          delete defender.adaptationCounts[prevKey];
         }
+        defender.adaptedSkills.clear();
+        defender.adaptedSkills.add(adaptKey);
+        const adaptLabel = canonicalSkill ? canonicalSkill.name : adaptKey;
+        soundEngine.playSfx('adapt');
+        this.pool.spawnBurst(defender.x, defender.y - 80, 18, '#FDE047', 90, 280, 4, 8, 0.5, this.settings.graphicsQuality);
+        this.pool.spawnFloatingText(defender.x, defender.y - 118, `THÍCH NGHI: ${adaptLabel}!`, '#FDE047', true, 1.25);
+      } else if (!defender.adaptedSkills.has(adaptKey)) {
+        this.pool.spawnFloatingText(defender.x, defender.y - 104, `Thích nghi ${nextCount}/15`, '#FBBF24', false, 0.9);
       }
     }
 
@@ -2963,7 +2984,9 @@ export class GameEngine {
       f.rollingTimer = 0;
       f.invisTimer = 0;
       f.animState = 'idle';
-      // Note: Mahoraga keeps adapted skills for the rest of the match!
+      // Mahoraga's adaptation only lasts 1 round and resets on the next round
+      f.adaptationCounts = {};
+      f.adaptedSkills.clear();
     }
     this.emitHud();
   }
@@ -3144,7 +3167,9 @@ export class GameEngine {
         copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
         copyReadySkills: f.copyableSkills.map((s) => s.name),
         copyLockedThisRound: f.copyLockedThisRound,
-        adaptedSkillNames: Array.from(f.adaptedSkills),
+        adaptedSkillNames: Array.from(f.adaptedSkills).map(
+          (id) => opp.def.skills.find((s) => s.id === id)?.name || id
+        ),
         isInvisible: f.invisTimer > 0,
         roundsWon: f.roundsWon,
         counterStatus: rel.relation,

@@ -1,11 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, RotateCcw, Home, Flame, Cloud, Coins } from 'lucide-react';
+import {
+  Pause,
+  Play,
+  RotateCcw,
+  Home,
+  Flame,
+  Cloud,
+  Coins,
+  Gamepad2,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Shield,
+  Zap,
+  Swords,
+} from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import {
+  ControlAction,
   GameSettings,
   HudSnapshot,
   MatchConfig,
@@ -37,6 +54,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [paused, setPaused] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [rematchCounter, setRematchCounter] = useState(0);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
+  );
+  const [touchPlayer, setTouchPlayer] = useState<0 | 1>(0);
 
   const p1Def = getCharacterById(config.p1CharacterId);
   const p2Def = getCharacterById(config.p2CharacterId);
@@ -104,12 +126,39 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     engineRef.current?.setPaused(next);
   };
 
+  const activeTouchPlayer: 0 | 1 = config.mode === 'local_1v1' ? touchPlayer : 0;
+
+  const sendVirtual = (action: ControlAction, pressed: boolean) => {
+    engineRef.current?.setVirtualInput(activeTouchPlayer, action, pressed);
+  };
+
+  const bindTouch = (action: ControlAction) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.preventDefault();
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+      soundEngine.unlock();
+      sendVirtual(action, true);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      e.preventDefault();
+      sendVirtual(action, false);
+    },
+    onPointerCancel: () => sendVirtual(action, false),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
+
   const weatherMeta = hud ? WEATHER_CATALOG[hud.weather] : WEATHER_CATALOG.sunny;
+  const activeTouchDef = activeTouchPlayer === 0 ? p1Def : p2Def;
+  const activeTouchHud = hud ? (activeTouchPlayer === 0 ? hud.p1 : hud.p2) : null;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0B0D14]">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#0B0D14] select-none touch-none">
       {/* Main 60FPS HTML5 Canvas */}
-      <canvas ref={canvasRef} className="block w-full h-full" />
+      <canvas ref={canvasRef} className="block w-full h-full touch-none" />
 
       {/* Top Fighting HUD */}
       {hud && (
@@ -199,7 +248,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 )}
                 {hud.p1.adaptedSkillNames.length > 0 && (
                   <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
-                    Adapted: {hud.p1.adaptedSkillNames.length}
+                    Adapted: {hud.p1.adaptedSkillNames[0]}
                   </span>
                 )}
               </div>
@@ -224,13 +273,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
                 <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
               </div>
-              <button
-                onClick={togglePause}
-                className="pointer-events-auto mt-0.5 p-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300"
-                title="Tạm dừng (ESC)"
-              >
-                <Pause className="w-3.5 h-3.5" />
-              </button>
+              <div className="pointer-events-auto flex items-center gap-1.5 mt-0.5">
+                <button
+                  onClick={togglePause}
+                  className="p-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                  title="Tạm dừng (ESC)"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setShowTouchControls((prev) => !prev)}
+                  className={`p-1.5 rounded border transition-colors ${
+                    showTouchControls
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-300'
+                      : 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                  title="Bật/Tắt nút bấm Mobile"
+                >
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                </button>
+                {showTouchControls && config.mode === 'local_1v1' && (
+                  <button
+                    onClick={() => setTouchPlayer((p) => (p === 0 ? 1 : 0))}
+                    className={`px-2 py-1 rounded border text-[10px] font-bold ${
+                      touchPlayer === 0
+                        ? 'bg-red-600/30 border-red-400 text-red-200'
+                        : 'bg-blue-600/30 border-blue-400 text-blue-200'
+                    }`}
+                  >
+                    {touchPlayer === 0 ? 'P1' : 'P2'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* PLAYER 2 BAR */}
@@ -312,7 +386,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 )}
                 {hud.p2.adaptedSkillNames.length > 0 && (
                   <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
-                    Adapted: {hud.p2.adaptedSkillNames.length}
+                    Adapted: {hud.p2.adaptedSkillNames[0]}
                   </span>
                 )}
               </div>
@@ -358,8 +432,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
-      {/* Bottom Skill Cooldown Bars */}
-      {hud && (
+      {/* Bottom Skill Cooldown Bars (Desktop mode) */}
+      {hud && !showTouchControls && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 md:p-4 max-w-7xl mx-auto flex items-end justify-between gap-4">
           {/* P1 Skills */}
           <div className="flex items-center gap-2">
@@ -433,6 +507,146 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Touch Controls */}
+      {hud && activeTouchHud && showTouchControls && !paused && !matchResult && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2 touch-none select-none">
+          {/* Left Directional Pad */}
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 touch-none">
+            <button
+              type="button"
+              {...bindTouch('up')}
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+              aria-label="Nhảy"
+            >
+              <ArrowUp className="w-6 h-6" />
+            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                {...bindTouch('left')}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                aria-label="Trái"
+              >
+                <ArrowLeft className="w-6 h-6" />
+              </button>
+              <button
+                type="button"
+                {...bindTouch('down')}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-slate-300 flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                aria-label="Xuống"
+              >
+                <ArrowDown className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                {...bindTouch('right')}
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+                aria-label="Phải"
+              >
+                <ArrowRight className="w-6 h-6" />
+              </button>
+            </div>
+          </div>
+
+          {/* Right Combat & Skills Pad */}
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none">
+            {/* Row 1: 3 Skills + Rage */}
+            <div className="flex items-center gap-1.5">
+              {activeTouchDef.skills.map((sk, idx) => {
+                const action: ControlAction =
+                  idx === 0 ? 'skill1' : idx === 1 ? 'skill2' : 'skill3';
+                const locked = idx === 1 && Boolean(activeTouchHud.copyLockedThisRound);
+                const cd = activeTouchHud.skillCooldowns[idx];
+                const ready = !locked && cd <= 0;
+
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    {...bindTouch(action)}
+                    className={`w-16 h-12 sm:w-20 sm:h-14 px-1.5 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
+                      locked
+                        ? 'bg-[#141824]/75 border-rose-500/50 text-rose-400 opacity-70'
+                        : ready
+                          ? 'bg-[#141824]/90 active:bg-amber-500/30 border-amber-400/70 text-white'
+                          : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
+                    }`}
+                  >
+                    <span className="text-[10px] font-bold truncate w-full text-center leading-tight">
+                      {sk.name}
+                    </span>
+                    <span className="font-mono-num text-[10px] font-bold leading-tight mt-0.5">
+                      {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : `S${idx + 1}`}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {config.rageEnabled && (
+                <button
+                  type="button"
+                  {...bindTouch('rage')}
+                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
+                    activeTouchHud.isRageActive
+                      ? 'bg-amber-500/35 border-amber-300 text-amber-200'
+                      : activeTouchHud.rage >= 100
+                        ? 'bg-amber-500 border-amber-300 text-slate-950 animate-pulse'
+                        : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
+                  }`}
+                >
+                  <Flame className="w-4 h-4" />
+                  <span className="font-mono-num text-[9px] font-extrabold leading-none mt-0.5">
+                    {activeTouchHud.isRageActive
+                      ? `${activeTouchHud.rageRemaining.toFixed(0)}s`
+                      : activeTouchHud.rage >= 100
+                        ? 'NỘ'
+                        : `${activeTouchHud.rage}%`}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Row 2: Block + Dash + Basic Attack */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                {...bindTouch('block')}
+                className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-[#141824]/85 active:bg-sky-600/40 border border-sky-500/60 text-sky-200 flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
+              >
+                <Shield className="w-4 h-4" />
+                <span className="text-[10px] font-bold mt-0.5">ĐỠ</span>
+              </button>
+
+              <button
+                type="button"
+                {...bindTouch('dash')}
+                className={`w-14 h-12 sm:w-16 sm:h-14 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
+                  activeTouchHud.dashCooldown <= 0
+                    ? 'bg-[#141824]/85 active:bg-emerald-600/40 border-emerald-500/60 text-emerald-200'
+                    : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
+                }`}
+              >
+                <Zap className="w-4 h-4" />
+                <span className="font-mono-num text-[10px] font-bold mt-0.5">
+                  {activeTouchHud.dashCooldown > 0
+                    ? `${activeTouchHud.dashCooldown.toFixed(1)}s`
+                    : 'LƯỚT'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                {...bindTouch('attack')}
+                className="w-20 h-14 sm:w-24 sm:h-14 rounded-xl bg-red-600/90 active:bg-red-500 border-2 border-red-400 text-white flex flex-col items-center justify-center shadow-lg shadow-red-600/25 active:scale-95 transition-transform touch-none"
+              >
+                <Swords className="w-5 h-5" />
+                <span className="text-[11px] font-extrabold tracking-wide mt-0.5">ĐẤM</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

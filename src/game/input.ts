@@ -62,6 +62,7 @@ function createEmptyState(): PlayerInputState {
 
 export class InputManager {
   private downKeys = new Set<string>();
+  private virtualActions: [Set<ControlAction>, Set<ControlAction>] = [new Set(), new Set()];
   private prevState: [PlayerInputState, PlayerInputState] = [createEmptyState(), createEmptyState()];
   private currState: [PlayerInputState, PlayerInputState] = [createEmptyState(), createEmptyState()];
   private lastTapTime: [{ left: number; right: number }, { left: number; right: number }] = [
@@ -78,6 +79,29 @@ export class InputManager {
 
   public updateBindings(p1: PlayerKeyBindings, p2: PlayerKeyBindings): void {
     this.bindings = [p1, p2];
+  }
+
+  public setVirtualAction(player: 0 | 1, action: ControlAction, pressed: boolean): void {
+    const set = this.virtualActions[player];
+    if (pressed) {
+      if (!set.has(action)) {
+        set.add(action);
+        const now = performance.now();
+        if (action === 'left') {
+          if (now - this.lastTapTime[player].left < 240) {
+            this.pendingDoubleTap[player] = -1;
+          }
+          this.lastTapTime[player].left = now;
+        } else if (action === 'right') {
+          if (now - this.lastTapTime[player].right < 240) {
+            this.pendingDoubleTap[player] = 1;
+          }
+          this.lastTapTime[player].right = now;
+        }
+      }
+    } else {
+      set.delete(action);
+    }
   }
 
   public handleKeyDown = (e: KeyboardEvent): void => {
@@ -114,6 +138,8 @@ export class InputManager {
 
   public clearKeys(): void {
     this.downKeys.clear();
+    this.virtualActions[0].clear();
+    this.virtualActions[1].clear();
   }
 
   public poll(dt: number): void {
@@ -123,7 +149,7 @@ export class InputManager {
       const b = this.bindings[idx];
 
       for (const action of ACTIONS) {
-        const isDown = this.downKeys.has(b[action]);
+        const isDown = this.downKeys.has(b[action]) || this.virtualActions[idx].has(action);
         const wasDown = prev[action];
         curr[action] = isDown;
         curr.justPressed[action] = isDown && !wasDown;

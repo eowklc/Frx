@@ -130,10 +130,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <ClipboardCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-              <div>
-                <div className="font-semibold text-white">Daily & Weekly Missions</div>
-                <div className="text-xs text-slate-400">Nhiệm vụ hàng ngày, hàng tuần & phần thưởng</div>
-              </div>
+              <div className="font-semibold text-white">Daily &amp; Weekly Missions</div>
             </div>
             {claimableMissionsCount > 0 ? (
               <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-emerald-500 text-slate-950">
@@ -150,10 +147,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <ShoppingBag className="w-5 h-5 text-amber-400 shrink-0" />
-              <div>
-                <div className="font-semibold text-white">Shop & Accessories</div>
-                <div className="text-xs text-slate-400">Mở khóa 10 chiến binh & 8 trang bị</div>
-              </div>
+              <div className="font-semibold text-white">Shop &amp; Accessories</div>
             </div>
             <span className="font-mono-num text-xs font-semibold text-amber-400">OPEN</span>
           </button>
@@ -164,10 +158,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <Settings className="w-5 h-5 text-sky-400 shrink-0" />
-              <div>
-                <div className="font-semibold text-white">Settings & Keybinds</div>
-                <div className="text-xs text-slate-400">Đổi phím P1/P2, âm lượng, đồ họa & hiệu ứng</div>
-              </div>
+              <div className="font-semibold text-white">Settings &amp; Keybinds</div>
             </div>
             <span className="font-mono-num text-xs font-semibold text-slate-400">CONFIG</span>
           </button>
@@ -178,10 +169,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <BarChart3 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <div>
-                <div className="font-semibold text-white">Statistics & Achievements</div>
-                <div className="text-xs text-slate-400">Thành tích chiến đấu, combo & phần thưởng</div>
-              </div>
+              <div className="font-semibold text-white">Statistics &amp; Achievements</div>
             </div>
             <span className="font-mono-num text-xs font-semibold text-slate-400">STATS</span>
           </button>
@@ -192,10 +180,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <Info className="w-5 h-5 text-slate-300 shrink-0" />
-              <div>
-                <div className="font-semibold text-white">Credits & Guide</div>
-                <div className="text-xs text-slate-400">Hướng dẫn tương tác thời tiết & thông tin</div>
-              </div>
+              <div className="font-semibold text-white">Credits &amp; Guide</div>
             </div>
             <span className="font-mono-num text-xs font-semibold text-slate-400">INFO</span>
           </button>
