@@ -241,6 +241,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rematchCounter]);
 
+  useEffect(() => {
+    engineRef.current?.updateSettings(settings);
+  }, [settings]);
+
   const togglePause = () => {
     const next = !paused;
     setPaused(next);

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
 
 export type ScreenName =
@@ -122,7 +123,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="flex items-center gap-2.5 px-6 py-4 bg-[#141824] hover:bg-[#1C2233] border border-slate-700 text-slate-100 font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               <Users className="w-5 h-5 text-sky-400" />
-              Characters (16)
+              Characters ({CHARACTERS.length})
             </button>
           </div>
         </div>

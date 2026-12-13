@@ -154,8 +154,7 @@ export const CreditsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       </div>
 
       <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 text-sm text-slate-300 flex flex-wrap justify-between gap-2">
-        <span>CHAOS ARENA — 2D HTML5 Canvas Fighting Game</span>
-        <span className="text-slate-500">Procedural Canvas Renderer · Web Audio Synth · LocalStorage Save</span>
+        <span>Made by minh.taybe</span>
       </div>
     </div>
   );

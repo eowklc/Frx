@@ -206,7 +206,7 @@ export interface FighterHudSnapshot {
   milkCharge: number; // 0..5 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
-  copyLockedThisRound?: boolean; // for Mahoraga (locked in round after Copy is used)
+  copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   roundsWon: number;
@@ -357,6 +357,16 @@ export type NetCombatEvent =
       gravity: number;
     }
   | { seq: number; kind: 'text'; x: number; y: number; text: string; color: string; isCrit: boolean; scale: number }
+  | {
+      seq: number;
+      kind: 'blood';
+      x: number;
+      y: number;
+      dirX: number;
+      intensity: number;
+      isFatal: boolean;
+      groundY: number;
+    }
   | { seq: number; kind: 'sfx'; sound: string }
   | { seq: number; kind: 'flash'; color: string; alpha: number }
   | { seq: number; kind: 'shake'; intensity: number; duration: number };

@@ -103,6 +103,14 @@ export class GameEngine {
   private screenFlashAlpha = 0;
   private screenFlashColor = '#FFFFFF';
   private globalTime = 0;
+  private uidCounter = 0;
+
+  // Skill Canvas Preview state
+  private isSkillPreview = false;
+  private previewCharId = 'doraemon';
+  private previewSlot: 0 | 1 | 2 = 0;
+  private previewRage = false;
+  private previewLoopTimer = 0;
 
   private rafId: number | null = null;
   private destroyed = false;
@@ -112,6 +120,10 @@ export class GameEngine {
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onMatchComplete: (result: MatchResult) => void;
   private onSpendCoin?: (amount: number) => void;
+
+  private nextUid(prefix: string): string {
+    return `${prefix}_${++this.uidCounter}`;
+  }
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -360,6 +372,7 @@ export class GameEngine {
       animState: 'idle',
       animTime: 0,
       actionLockTimer: 0,
+      lastActionType: 'attack',
       canCancelToSkill: false,
       squashX: 1,
       squashY: 1,
@@ -485,6 +498,143 @@ export class GameEngine {
     ];
     this.fighters[1].facing = -1;
     this.camera.reset(this.map.worldWidth, this.map.groundY);
+  }
+
+  public configureSkillPreview(charId: string, slot: 0 | 1 | 2, isRage: boolean): void {
+    this.isSkillPreview = true;
+    this.previewCharId = charId;
+    this.previewSlot = slot;
+    this.previewRage = isRage;
+    this.previewLoopTimer = 2.9;
+
+    this.map = getMapById('colosseum');
+    this.weather = 'sunny';
+    this.currentRound = 1;
+    this.timeRemaining = -1;
+    this.roundIntroTimer = 0;
+    this.roundEndTimer = 0;
+    this.isMatchOver = false;
+    this.kothZone = null;
+    this.chaosModifier = null;
+    this.zones = [];
+    this.minions = [];
+    this.pool.clearAll();
+    this.hitStopTimer = 0;
+    this.screenFlashAlpha = 0;
+
+    const p1Def = getCharacterById(charId);
+    const dummyId = charId === 'baoc' ? 'titan' : 'baoc';
+    const p2Def = getCharacterById(dummyId);
+
+    const p1X = this.map.worldWidth * 0.42;
+    const isCloseSkill =
+      (charId === 'steve' && slot === 1) ||
+      (charId === 'bo_chien_binh' && slot === 2) ||
+      (charId === 'pyra' && slot === 2) ||
+      (charId === 'titan' && (slot === 0 || slot === 2)) ||
+      (charId === 'mahoraga' && slot === 0) ||
+      (charId === 'chef_bun_bo' && slot === 1);
+    const p2X = p1X + (isCloseSkill ? 115 : 230);
+
+    this.fighters = [
+      this.createFighter(0, p1Def, [], p1X),
+      this.createFighter(1, p2Def, [], p2X),
+    ];
+    this.fighters[0].facing = 1;
+    this.fighters[1].facing = -1;
+    this.fighters[1].maxHp = 9999;
+    this.fighters[1].hp = 9999;
+    this.fighters[1].delayedHp = 9999;
+
+    if (isRage) {
+      this.fighters[0].isRageActive = true;
+      this.fighters[0].rageRemaining = 10;
+      this.fighters[0].rage = 100;
+    }
+
+    this.camera.reset(this.map.worldWidth, this.map.groundY);
+    this.camera.x = (p1X + p2X) * 0.5;
+    this.camera.y = this.map.groundY - 90;
+    this.camera.zoom = 1.05;
+
+    this.firePreviewSkillShowcase();
+  }
+
+  private firePreviewSkillShowcase(): void {
+    const p1 = this.fighters[0];
+    const p2 = this.fighters[1];
+    p1.lastActionType = 'skill';
+    if (this.previewCharId === 'bo_chien_binh' && this.previewSlot === 0 && this.previewRage) {
+      this.fireBoMilkBeam(p1);
+      return;
+    }
+    if (this.previewCharId === 'mahoraga' && this.previewSlot === 1) {
+      this.pool.spawnFloatingText(p1.x, p1.y - 105, 'COPY: Pháo Không Khí!', '#FBBF24', true, 1.1);
+      this.dispatchCharacterSkill(p1, p2, 'doraemon', 1, this.previewRage ? 1.35 : 1.05);
+      return;
+    }
+    if (
+      (this.previewCharId === 'doraemon' && this.previewSlot === 2) ||
+      (this.previewCharId === 'kensei' && this.previewSlot === 2)
+    ) {
+      this.dispatchCharacterSkill(p1, p2, this.previewCharId, this.previewSlot, 1.0);
+      p2.x = p1.x + 70;
+      p2.facing = -1;
+      this.applyDamage(p2, p1, 60, 'basic', 'physical', -150, -60, false, 0, false);
+      return;
+    }
+    if (this.previewCharId === 'chronos' && this.previewSlot === 0) {
+      p1.hp = Math.round(p1.maxHp * 0.72);
+      p1.history = [{ t: 0, x: p1.x - 120, y: p1.y, hp: p1.maxHp }];
+    }
+    this.dispatchCharacterSkill(p1, p2, this.previewCharId, this.previewSlot, 1.0);
+  }
+
+  public stepSkillPreview(dt: number, w: number, h: number): void {
+    if (!this.isSkillPreview) return;
+    const tw = Math.max(320, w);
+    const th = Math.max(240, h);
+    if (this.canvas.width !== tw) this.canvas.width = tw;
+    if (this.canvas.height !== th) this.canvas.height = th;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+
+    this.globalTime += safeDt;
+    this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - safeDt * 2.4);
+    this.previewLoopTimer -= safeDt;
+    if (this.previewLoopTimer <= 0) {
+      this.configureSkillPreview(this.previewCharId, this.previewSlot, this.previewRage);
+      this.render();
+      return;
+    }
+
+    const p1 = this.fighters[0];
+    const p2 = this.fighters[1];
+    p2.hp = 9999;
+    p2.delayedHp = 9999;
+
+    const p1Inp = this.input.getPlayerInput(0);
+    const p2Inp = this.input.getPlayerInput(1);
+    // Keep dummy mostly still, or step toward Steve's 3-block tower / Boomer mine so viewer sees contact damage!
+    if (
+      (this.previewCharId === 'steve' && this.previewSlot === 1) ||
+      (this.previewCharId === 'boomer' && this.previewSlot === 1)
+    ) {
+      const targetZone = this.zones.find((z) => z.kind === 'steve_block' || z.kind === 'mine');
+      if (targetZone && Math.abs(p2.x - targetZone.x) > 12) {
+        p2Inp.left = p2.x > targetZone.x;
+        p2Inp.right = p2.x < targetZone.x;
+      }
+    }
+
+    this.updateFighter(safeDt, p1, p2, p1Inp);
+    this.updateFighter(safeDt, p2, p1, p2Inp);
+    this.resolveFighterAttacks(safeDt);
+    this.updateMinions(safeDt);
+    this.updateZones(safeDt);
+    this.updateProjectiles(safeDt);
+    this.pool.update(safeDt);
+    this.updateCamera(safeDt);
+    this.render();
   }
 
   public destroy(): void {
@@ -907,6 +1057,19 @@ export class GameEngine {
         );
       } else if (ev.kind === 'text') {
         this.pool.spawnFloatingText(ev.x, ev.y, ev.text, ev.color, ev.isCrit, ev.scale, false);
+      } else if (ev.kind === 'blood') {
+        if (this.settings.combatEffects) {
+          this.pool.spawnBloodEffect(
+            ev.x,
+            ev.y,
+            ev.dirX,
+            ev.intensity,
+            ev.isFatal,
+            this.settings.graphicsQuality,
+            ev.groundY,
+            false
+          );
+        }
       } else if (ev.kind === 'sfx') {
         soundEngine.playSfx(ev.sound as Parameters<typeof soundEngine.playSfx>[0]);
       } else if (ev.kind === 'shake') {
@@ -1214,7 +1377,7 @@ export class GameEngine {
           this.chaosMeteorTimer = 2.0 + Math.random() * 1.2;
           const strikeX = 160 + Math.random() * (this.map.worldWidth - 320);
           this.zones.push({
-            id: `chaos_meteor_${this.globalTime}`,
+            id: this.nextUid('chaos_meteor'),
             ownerIndex: 0,
             kind: 'lightning_warn',
             x: strikeX,
@@ -1276,7 +1439,7 @@ export class GameEngine {
         this.puddleSpawnTimer = 4.2;
         if (this.zones.filter((z) => z.kind === 'puddle').length < 4) {
           this.zones.push({
-            id: `puddle_${this.globalTime}`,
+            id: this.nextUid('puddle'),
             ownerIndex: 0,
             kind: 'puddle',
             x: 240 + Math.random() * (this.map.worldWidth - 480),
@@ -1300,7 +1463,7 @@ export class GameEngine {
         const target = this.fighters[Math.random() < 0.5 ? 0 : 1];
         const strikeX = Math.max(120, Math.min(this.map.worldWidth - 120, target.x + (Math.random() - 0.5) * 140));
         this.zones.push({
-          id: `lwarn_${this.globalTime}`,
+          id: this.nextUid('lwarn'),
           ownerIndex: 0,
           kind: 'lightning_warn',
           x: strikeX,
@@ -1373,7 +1536,7 @@ export class GameEngine {
     f.invisTimer = Math.max(0, f.invisTimer - dt);
     f.lmsTimer = Math.max(0, f.lmsTimer - dt);
     f.chiliTimer = Math.max(0, f.chiliTimer - dt);
-    f.stunTimer = Math.max(0, f.stunTimer - dt);
+    f.stunTimer = f.def.id === 'steve' ? 0 : Math.max(0, f.stunTimer - dt);
     f.rootTimer = Math.max(0, f.rootTimer - dt);
     f.slowTimer = Math.max(0, f.slowTimer - dt);
     f.freezeTimer = Math.max(0, f.freezeTimer - dt);
@@ -1551,7 +1714,8 @@ export class GameEngine {
 
     // Bò Chiến Binh Hold X for 5s Milk Beam mechanic (allows full movement & turning while charging!)
     if (f.def.id === 'bo_chien_binh') {
-      if (f.skillCooldowns[0] <= 0 && !f.activeBeam && inp.skill1) {
+      const canBeginCharge = !f.isBlocking && f.rollingTimer <= 0 && (f.milkCharge > 0 || f.actionLockTimer <= 0 || f.canCancelToSkill);
+      if (f.skillCooldowns[0] <= 0 && !f.activeBeam && inp.skill1 && canBeginCharge) {
         const chargeRate = f.isRageActive ? 2.0 : 1.0;
         f.milkCharge = Math.min(5, f.milkCharge + dt * chargeRate);
         if (f.milkCharge >= 5) {
@@ -1675,7 +1839,7 @@ export class GameEngine {
     if (f.dashTimer > 0) f.animState = 'dash';
     else if (f.isBlocking) f.animState = 'block';
     else if (f.actionLockTimer > 0) {
-      f.animState = f.activeHitbox.skillId === 'basic' ? 'attack' : 'skill';
+      f.animState = f.lastActionType;
     } else if (!f.grounded) f.animState = 'jump';
     else if (Math.abs(f.vx) > 45) f.animState = 'run';
     else f.animState = 'idle';
@@ -1749,6 +1913,7 @@ export class GameEngine {
     const dmg = f.baseDamage * (isLauncher ? 1.25 : f.attackStep === 1 ? 1.08 : 0.95);
 
     f.actionLockTimer = isLauncher ? 0.28 : 0.19;
+    f.lastActionType = 'attack';
     f.attackCooldown = isLauncher ? 0.34 : 0.17;
     f.canCancelToSkill = true;
     f.attackResetTimer = 0.75;
@@ -1803,6 +1968,7 @@ export class GameEngine {
     f.skillCooldowns[2] = f.skillMaxCooldowns[2];
     f.skillsUsed += 1;
     f.actionLockTimer = 0.85;
+    f.lastActionType = 'skill';
     f.vx = 0;
     f.canCancelToSkill = false;
 
@@ -1826,13 +1992,14 @@ export class GameEngine {
   private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2): void {
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
+    f.lastActionType = 'skill';
 
-    // Mahoraga Copy Skill Handling (ONLY copies skills that have hit Mahoraga 5+ times, 45s CD, locked next round after use!)
+    // Mahoraga Copy Skill Handling (ONLY copies skills that have hit Mahoraga 5+ times, 1 copied skill per round!)
     if (f.def.id === 'mahoraga' && slot === 1) {
       if (f.copyLockedThisRound) {
         f.skillCooldowns[1] = 999;
         this.playSfx('block');
-        this.pool.spawnFloatingText(f.x, f.y - 102, 'COPY BỊ KHÓA ROUND NÀY!', '#EF4444', false, 1.0);
+        this.pool.spawnFloatingText(f.x, f.y - 102, 'CHỈ COPY ĐƯỢC 1 CHIÊU MỖI ROUND!', '#EF4444', false, 0.98);
         return;
       }
       if (!f.copiedSkill) {
@@ -1854,9 +2021,10 @@ export class GameEngine {
       } else {
         const stolenChar = getCharacterById(f.copiedSkill.sourceCharId);
         const stolenSlot = f.copiedSkill.slot;
-        f.skillCooldowns[1] = f.skillMaxCooldowns[1];
         f.skillsUsed += 1;
         f.copyUsedThisRound = true;
+        f.copyLockedThisRound = true;
+        f.skillCooldowns[1] = 999;
         const tempMult = f.isRageActive ? 1.35 : 1.05;
         this.pool.spawnFloatingText(f.x, f.y - 102, `THI TRIỂN: ${f.copiedSkill.name}`, '#FDE047', false, 1.1);
         f.copiedSkill = null;
@@ -2430,7 +2598,7 @@ export class GameEngine {
           f.actionLockTimer = 0.28;
           this.playSfx('ice');
           this.zones.push({
-            id: `blizz_${this.globalTime}`,
+            id: this.nextUid('blizz'),
             ownerIndex: f.index,
             kind: 'blizzard_zone',
             x: opp.x,
@@ -2442,7 +2610,7 @@ export class GameEngine {
             damagePerTick: dmg * 0.28,
             color: '#BAE6FD',
           });
-          if (rage && Math.abs(opp.x - opp.x) < 180) {
+          if (rage && Math.hypot(opp.x - f.x, opp.y - f.y) < 680) {
             opp.freezeTimer = 1.6;
           }
         }
@@ -2961,6 +3129,88 @@ export class GameEngine {
           }
         }
         break;
+
+      // 17. STEVE (Thợ Xây Khối Vuông · Miễn Choáng)
+      case 'steve':
+        if (slot === 0) {
+          // Xe Mỏ TNT: Đẩy xe mỏ TNT lao dọc mặt đất tới người đối thủ và nổ bùm!
+          f.actionLockTimer = 0.24;
+          this.playSfx('dash');
+          this.pool.spawnFloatingText(f.x, f.y - 96, 'XE MỎ TNT!', '#EF4444', false, 1.05);
+          this.pool.spawnProjectile({
+            id: this.nextUid('tntcart'),
+            ownerIndex: f.index,
+            skillId: skill.id,
+            element: 'explosive',
+            x: f.x + f.facing * 36,
+            y: f.y - 18,
+            vx: f.facing * (rage ? 680 : 540),
+            vy: 0,
+            radius: 22,
+            damage: dmg,
+            knockbackX: f.facing * (rage ? 460 : 360),
+            knockbackY: -340,
+            life: 1.45,
+            maxLife: 1.45,
+            color: rage ? '#C084FC' : '#EF4444',
+            kind: 'tnt_minecart',
+            gravity: 950,
+            bounces: 0,
+            piercing: false,
+            angle: 0,
+            explodeRadius: rage ? 165 : 115,
+            burnDuration: rage ? 3.0 : 0,
+          });
+        } else if (slot === 1) {
+          // Đặt Block: Tự đặt cao 3 block, gây sát thương tới đối thủ nếu chạm vào!
+          f.actionLockTimer = 0.26;
+          this.playSfx('heavy');
+          const bx = Math.max(70, Math.min(this.map.worldWidth - 70, f.x + f.facing * 64));
+          const by = f.grounded ? f.y : this.map.groundY;
+          this.zones.push({
+            id: this.nextUid('steveblock'),
+            ownerIndex: f.index,
+            kind: 'steve_block',
+            x: bx,
+            y: by,
+            radius: 26,
+            life: rage ? 7.5 : 5.5,
+            maxLife: rage ? 7.5 : 5.5,
+            tickTimer: 0,
+            damagePerTick: dmg * (rage ? 0.56 : 0.45),
+            color: rage ? '#7C3AED' : '#22C55E',
+          });
+          this.pool.spawnBurst(bx, by - 60, 10, rage ? '#A855F7' : '#86EFAC', 60, 180, 4, 8, 0.35, this.settings.graphicsQuality, 'shard', 380);
+          this.pool.spawnFloatingText(bx, by - 140, rage ? 'HẮC DIỆN THẠCH 3 BLOCK!' : 'ĐẶT 3 BLOCK!', rage ? '#C084FC' : '#22C55E', false, 1.0);
+        } else {
+          // Kiếm Kim Cương: Cầm kiếm và ném xoay thẳng tới trước!
+          f.actionLockTimer = 0.22;
+          this.playSfx('slash');
+          this.pool.spawnProjectile({
+            id: this.nextUid('dsword'),
+            ownerIndex: f.index,
+            skillId: skill.id,
+            element: 'physical',
+            x: f.x + f.facing * 32,
+            y: f.y - 48,
+            vx: f.facing * (rage ? 940 : 790),
+            vy: 0,
+            radius: 22,
+            damage: dmg,
+            knockbackX: f.facing * (rage ? 380 : 290),
+            knockbackY: -220,
+            life: 1.35,
+            maxLife: 1.35,
+            color: rage ? '#C084FC' : '#22D3EE',
+            kind: 'diamond_sword',
+            gravity: 0,
+            bounces: 0,
+            piercing: rage,
+            forceCrit: rage,
+            angle: 0,
+          });
+        }
+        break;
     }
   }
 
@@ -3043,7 +3293,8 @@ export class GameEngine {
     kbY: number,
     forceCrit: boolean,
     stunDur: number,
-    guardBreak: boolean
+    guardBreak: boolean,
+    isReflected = false
   ): void {
     if (defender.hp <= 0 || defender.invulnTimer > 0) return;
 
@@ -3076,7 +3327,7 @@ export class GameEngine {
     }
 
     // 2. Kensei Parry Stance Check!
-    if (defender.parryTimer > 0) {
+    if (!isReflected && defender.parryTimer > 0) {
       defender.parryTimer = 0;
       defender.invulnTimer = 0.4;
       this.playSfx('crit');
@@ -3093,6 +3344,7 @@ export class GameEngine {
           -260,
           true,
           defender.isRageActive ? 1.2 : 0.4,
+          true,
           true
         );
       }
@@ -3100,7 +3352,7 @@ export class GameEngine {
     }
 
     // 3. Doraemon Reflect Cape Check!
-    if (defender.reflectTimer > 0) {
+    if (!isReflected && defender.reflectTimer > 0) {
       this.playSfx('block');
       const reflectMult = defender.isRageActive ? 1.4 : 0.85;
       this.pool.spawnFloatingText(defender.x, defender.y - 96, 'PHẢN SÁT THƯƠNG!', '#EF4444', true, 1.15);
@@ -3115,7 +3367,8 @@ export class GameEngine {
           -200,
           false,
           0,
-          false
+          false,
+          true
         );
       }
       return;
@@ -3321,10 +3574,17 @@ export class GameEngine {
       }
 
       if (stunDur > 0) {
-        defender.stunTimer = Math.max(
-          defender.stunTimer,
-          stunDur * defender.statusResistFactor * counter.statusDurationMultiplier
-        );
+        if (defender.def.id === 'steve') {
+          if (stunDur >= 0.35) {
+            this.pool.spawnFloatingText(defender.x, defender.y - 108, 'KHÁNG CHOÁNG!', '#22D3EE', false, 0.95);
+          }
+          defender.actionLockTimer = Math.max(defender.actionLockTimer, 0.12);
+        } else {
+          defender.stunTimer = Math.max(
+            defender.stunTimer,
+            stunDur * defender.statusResistFactor * counter.statusDurationMultiplier
+          );
+        }
       } else {
         defender.actionLockTimer = Math.max(defender.actionLockTimer, 0.14);
       }
@@ -3332,7 +3592,7 @@ export class GameEngine {
       // Boomer Passive: drops small revenge bomb when knocked back hard!
       if (defender.def.id === 'boomer' && Math.abs(kbX) > 260) {
         this.zones.push({
-          id: `revenge_${this.globalTime}`,
+          id: this.nextUid('revenge'),
           ownerIndex: defender.index,
           kind: 'delayed_bomb',
           x: defender.x,
@@ -3371,7 +3631,7 @@ export class GameEngine {
       }
     }
 
-    // Feedback: Hit-stop, Screen Shake, Flash, Particles, Damage Numbers, SFX
+    // Feedback: Hit-stop, Screen Shake, Flash, Particles, Blood, Damage Numbers, SFX
     if (this.settings.combatEffects) {
       this.pool.spawnHitEffect(
         defender.x,
@@ -3380,6 +3640,19 @@ export class GameEngine {
         isCrit,
         this.settings.graphicsQuality
       );
+      if (!blocked) {
+        const bloodDir = kbX !== 0 ? kbX : attacker.facing;
+        const bloodIntensity = isCrit ? 1.45 : Math.abs(kbX) > 260 ? 1.15 : 0.85;
+        this.pool.spawnBloodEffect(
+          defender.x,
+          defender.y - 44,
+          bloodDir,
+          bloodIntensity,
+          defender.hp <= 0,
+          this.settings.graphicsQuality,
+          this.map.groundY
+        );
+      }
     }
 
     const dmgLabel = blocked ? `${finalDmg} (ĐỠ)` : isCrit ? `${finalDmg} CRIT!` : `${finalDmg}`;
@@ -3407,7 +3680,7 @@ export class GameEngine {
       if (!pr.active) continue;
       pr.life -= dt;
       if (pr.life <= 0) {
-        if (pr.kind === 'bomb' && pr.explodeRadius) {
+        if ((pr.kind === 'bomb' || pr.kind === 'tnt_minecart') && pr.explodeRadius) {
           this.triggerProjectileExplosion(pr);
         }
         pr.active = false;
@@ -3421,14 +3694,30 @@ export class GameEngine {
         pr.hitTargets = 0; // Can hit again on return!
       }
 
-      // Wind affects projectiles!
-      pr.vx += wind * 0.65 * dt;
+      // Wind affects projectiles! (TNT minecart rolls heavy on rails/ground)
+      if (pr.kind !== 'tnt_minecart') {
+        pr.vx += wind * 0.65 * dt;
+      } else {
+        pr.vx += Math.sign(pr.vx || 1) * 140 * dt;
+        if (Math.random() < 0.45 && this.settings.combatEffects) {
+          this.pool.spawnParticle(pr.x, pr.y - 16, -pr.vx * 0.15, -70, 3.5, '#FACC15', 0.22, 'spark', 120);
+        }
+      }
       pr.vy += pr.gravity * dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
+      if (pr.kind === 'diamond_sword') {
+        pr.angle += Math.sign(pr.vx || 1) * 20 * dt;
+      }
+
       // Ground bounce / hit
-      if (pr.y >= this.map.groundY - pr.radius * 0.5) {
+      if (pr.kind === 'tnt_minecart') {
+        if (pr.y >= this.map.groundY - 18) {
+          pr.y = this.map.groundY - 18;
+          if (pr.vy > 0) pr.vy = 0;
+        }
+      } else if (pr.y >= this.map.groundY - pr.radius * 0.5) {
         if (pr.bounces > 0) {
           pr.y = this.map.groundY - pr.radius * 0.5;
           pr.vy = -Math.abs(pr.vy) * 0.62;
@@ -3451,6 +3740,11 @@ export class GameEngine {
       }
 
       // Out of world bounds
+      if (pr.kind === 'tnt_minecart' && (pr.x <= 36 || pr.x >= this.map.worldWidth - 36)) {
+        this.triggerProjectileExplosion(pr);
+        pr.active = false;
+        continue;
+      }
       if (pr.x < -80 || pr.x > this.map.worldWidth + 80) {
         pr.active = false;
         continue;
@@ -3474,8 +3768,9 @@ export class GameEngine {
         const hitDistX = Math.abs(pr.x - target.x);
         const hitDistY = Math.abs(pr.y - (target.y - target.height * 0.5));
         if (hitDistX < pr.radius + target.width * 0.5 && hitDistY < pr.radius + target.height * 0.5) {
-          // Doraemon Reflect Cape reflects projectiles right back!
-          if (target.reflectTimer > 0) {
+          // Doraemon Reflect Cape reflects projectiles right back (max 2 reflects to prevent infinite ping-pong)
+          if (target.reflectTimer > 0 && (pr.reflectCount || 0) < 2) {
+            pr.reflectCount = (pr.reflectCount || 0) + 1;
             pr.ownerIndex = target.index;
             pr.vx = -pr.vx * 1.25;
             pr.vy = -pr.vy * 0.8;
@@ -3499,7 +3794,7 @@ export class GameEngine {
               pr.element,
               pr.knockbackX,
               pr.knockbackY,
-              false,
+              Boolean(pr.forceCrit),
               pr.stunDuration || 0,
               false
             );
@@ -3598,6 +3893,33 @@ export class GameEngine {
           this.zones.splice(i, 1);
           continue;
         }
+      } else if (z.kind === 'steve_block') {
+        const blockHeight = 126; // 3 blocks tall (42px each)
+        const touchingX = Math.abs(enemy.x - z.x) < z.radius + enemy.width * 0.4;
+        const touchingY = enemy.y > z.y - blockHeight && enemy.y - enemy.height < z.y;
+        if (enemy.hp > 0 && touchingX && touchingY) {
+          const pushDir = enemy.x >= z.x ? 1 : -1;
+          enemy.x = Math.max(42, Math.min(this.map.worldWidth - 42, z.x + pushDir * (z.radius + enemy.width * 0.4)));
+          if (z.tickTimer <= 0) {
+            z.tickTimer = 0.48;
+            this.applyDamage(
+              owner,
+              enemy,
+              z.damagePerTick,
+              'steve_blocks',
+              owner.isRageActive ? 'fire' : 'physical',
+              pushDir * 240,
+              -170,
+              false,
+              0,
+              false
+            );
+            if (owner.isRageActive) {
+              enemy.burnTimer = Math.max(enemy.burnTimer, 2.2);
+              enemy.burnDps = 14;
+            }
+          }
+        }
       }
 
       // Tick effects
@@ -3644,12 +3966,22 @@ export class GameEngine {
           this.pool.spawnExplosion(z.x, z.y - 25, z.radius * 1.4, '#FDE047', this.settings.graphicsQuality);
           this.triggerShake(8, 0.22);
           for (const f of this.fighters) {
+            if (f.hp <= 0 || f.invulnTimer > 0) continue;
             if (Math.abs(f.x - z.x) < z.radius + 16 && f.y > z.y - 160) {
               const metalMult = f.def.isMetallic ? 1.35 : 1.0;
-              const dmg = Math.round(z.damagePerTick * metalMult);
+              const defMit = 100 / (100 + Math.max(0, f.tankerTimer > 0 ? f.baseDefense * 1.5 : f.baseDefense));
+              const dmg = Math.max(1, Math.round(z.damagePerTick * metalMult * defMit));
               f.hp = Math.max(0, f.hp - dmg);
-              f.stunTimer = Math.max(f.stunTimer, 0.6);
+              f.lastHitTakenTime = this.globalTime;
+              if (f.def.id !== 'steve') {
+                f.stunTimer = Math.max(f.stunTimer, 0.6 * f.statusResistFactor);
+              } else {
+                this.pool.spawnFloatingText(f.x, f.y - 118, 'KHÁNG CHOÁNG!', '#22D3EE', false, 0.95);
+              }
               f.hitFlashTimer = 0.14;
+              if (this.settings.combatEffects) {
+                this.pool.spawnBloodEffect(f.x, f.y - 44, f.x >= z.x ? 1 : -1, 1.05, f.hp <= 0, this.settings.graphicsQuality, this.map.groundY);
+              }
               this.pool.spawnFloatingText(f.x, f.y - 95, `${dmg} SÉT!`, '#FACC15', true, 1.2);
             }
           }
@@ -3806,10 +4138,11 @@ export class GameEngine {
       p1.milkCharge = 0;
       p1.activeBeam = null;
       p1.animState = 'idle';
-      p1.copyLockedThisRound = p1.copyUsedThisRound;
+      p1.copyLockedThisRound = false;
       p1.copyUsedThisRound = false;
-      if (p1.copyLockedThisRound) p1.skillCooldowns[1] = 999;
       p1.copiedSkill = null;
+      p1.copyableSkills = [];
+      p1.skillHitCounts = {};
       p1.adaptationCounts = {};
       p1.adaptedSkills.clear();
 
@@ -3868,17 +4201,16 @@ export class GameEngine {
       f.timeStopTimer = 0;
       f.skillCooldowns = [0, 0, 0];
       f.copiedSkill = null;
-      f.copyLockedThisRound = f.copyUsedThisRound;
+      f.copyLockedThisRound = false;
       f.copyUsedThisRound = false;
-      if (f.copyLockedThisRound) {
-        f.skillCooldowns[1] = 999;
-      }
+      f.copyableSkills = [];
+      f.skillHitCounts = {};
       f.milkCharge = 0;
       f.activeBeam = null;
       f.rollingTimer = 0;
       f.invisTimer = 0;
       f.animState = 'idle';
-      // Mahoraga's adaptation only lasts 1 round and resets on the next round
+      // Mahoraga's adaptation & copy tracking only last 1 round and reset cleanly on the next round
       f.adaptationCounts = {};
       f.adaptedSkills.clear();
     }

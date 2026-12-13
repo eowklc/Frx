@@ -90,6 +90,7 @@ const ALLOWED_CHARS = new Set([
   'chronos',
   'kensei',
   'chef_bun_bo',
+  'steve',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([

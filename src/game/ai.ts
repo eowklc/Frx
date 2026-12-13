@@ -346,6 +346,21 @@ export class BotController {
           ) {
             out.skill3 = true; // Thunderstorm / lightning puddle synergy!
             choseSkill = true;
+          } else if (
+            self.def.id === 'steve' &&
+            skillReady[1] &&
+            dist < 170
+          ) {
+            out.skill2 = true; // Place 3-block tower right in front of approaching enemy!
+            choseSkill = true;
+          } else if (
+            self.def.id === 'steve' &&
+            skillReady[0] &&
+            dist >= 150 &&
+            dist < 560
+          ) {
+            out.skill1 = true; // Push TNT Minecart toward target!
+            choseSkill = true;
           } else {
             // General skill selection by range
             const canMahoCopy =

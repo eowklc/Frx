@@ -53,6 +53,7 @@ export const STARTER_CHARACTER_IDS = [
   'bo_chien_binh',
   'mit_to_bit',
   'mahoraga',
+  'steve',
 ];
 
 export const DEFAULT_SAVE_DATA: SaveData = {

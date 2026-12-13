@@ -64,7 +64,9 @@ export interface Projectile {
     | 'money_bill'
     | 'dora_portal_blast'
     | 'chain_hook'
-    | 'safe_drop';
+    | 'safe_drop'
+    | 'tnt_minecart'
+    | 'diamond_sword';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -77,6 +79,8 @@ export interface Projectile {
   freezeDuration?: number;
   pullToOwner?: boolean;
   explodeRadius?: number;
+  forceCrit?: boolean;
+  reflectCount?: number;
 }
 
 export interface GroundZone {
@@ -93,7 +97,8 @@ export interface GroundZone {
     | 'soup_pot'
     | 'blizzard_zone'
     | 'lightning_warn'
-    | 'delayed_bomb';
+    | 'delayed_bomb'
+    | 'steve_block';
   x: number;
   y: number;
   radius: number;
@@ -103,6 +108,16 @@ export interface GroundZone {
   damagePerTick: number;
   color: string;
   triggered?: boolean;
+}
+
+export interface BloodStain {
+  active: boolean;
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  life: number;
+  maxLife: number;
 }
 
 export interface MinionEntity {
@@ -126,6 +141,7 @@ export class ParticlePool {
   public particles: Particle[];
   public floatingTexts: FloatingText[];
   public projectiles: Projectile[];
+  public bloodStains: BloodStain[];
   private maxParticles: number;
   public onEvent?: (ev: PoolCombatEvent) => void;
 
@@ -185,12 +201,23 @@ export class ParticlePool {
       hitTargets: 0,
       angle: 0,
     }));
+
+    this.bloodStains = Array.from({ length: 36 }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      rx: 14,
+      ry: 4,
+      life: 0,
+      maxLife: 4.5,
+    }));
   }
 
   public clearAll(): void {
     for (const p of this.particles) p.active = false;
     for (const t of this.floatingTexts) t.active = false;
     for (const pr of this.projectiles) pr.active = false;
+    for (const bs of this.bloodStains) bs.active = false;
   }
 
   public spawnParticle(
@@ -276,8 +303,95 @@ export class ParticlePool {
     this.spawnParticle(x, y, 0, 0, isCrit ? 62 : 40, color, 0.24, 'ring', 0, 0, 0);
     // Impact sparks
     this.spawnBurst(x, y, isCrit ? 18 : 10, color, 140, isCrit ? 520 : 340, 3, 7, 0.36, quality, 'spark', 180, false);
-    // Blood/impact droplets
-    this.spawnBurst(x, y, isCrit ? 12 : 6, '#EF4444', 90, 290, 2.5, 5.5, 0.45, quality, 'circle', 680, false);
+  }
+
+  public spawnBloodStain(x: number, y: number, rx: number, ry: number, maxLife = 4.6): void {
+    let oldestIdx = 0;
+    let oldestRatio = 2;
+    for (let i = 0; i < this.bloodStains.length; i++) {
+      const bs = this.bloodStains[i];
+      if (!bs.active) {
+        bs.active = true;
+        bs.x = x;
+        bs.y = y;
+        bs.rx = rx;
+        bs.ry = ry;
+        bs.life = maxLife;
+        bs.maxLife = maxLife;
+        return;
+      }
+      const r = bs.life / Math.max(0.1, bs.maxLife);
+      if (r < oldestRatio) {
+        oldestRatio = r;
+        oldestIdx = i;
+      }
+    }
+    const target = this.bloodStains[oldestIdx];
+    target.active = true;
+    target.x = x;
+    target.y = y;
+    target.rx = rx;
+    target.ry = ry;
+    target.life = maxLife;
+    target.maxLife = maxLife;
+  }
+
+  public spawnBloodEffect(
+    x: number,
+    y: number,
+    dirX: number,
+    intensity: number,
+    isFatal: boolean,
+    quality: GraphicsQuality,
+    groundY: number,
+    emitNet = true
+  ): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'blood', x, y, dirX, intensity, isFatal, groundY });
+    }
+    const mult = quality === 'low' ? 0.4 : quality === 'medium' ? 0.72 : 1.0;
+    const baseCount = isFatal ? 26 : Math.round(12 * intensity);
+    const total = Math.max(4, Math.round(baseCount * mult));
+    const shades = ['#DC2626', '#B91C1C', '#991B1B', '#EF4444', '#7F1D1D'];
+    const dir = dirX >= 0 ? 1 : -1;
+
+    // Directional crimson blood spray
+    for (let i = 0; i < total; i++) {
+      const sprayBias = Math.random() < 0.72 ? dir : -dir;
+      const vx = sprayBias * (85 + Math.random() * (isFatal ? 390 : 250) * intensity);
+      const vy = -70 - Math.random() * (isFatal ? 340 : 220);
+      const sz = (2.4 + Math.random() * (isFatal ? 5.2 : 3.8)) * Math.min(1.4, intensity);
+      const color = shades[i % shades.length];
+      const shape = i % 3 === 0 ? 'spark' : 'circle';
+      this.spawnParticle(
+        x + (Math.random() - 0.5) * 16,
+        y + (Math.random() - 0.5) * 20,
+        vx,
+        vy,
+        sz,
+        color,
+        0.38 + Math.random() * 0.34,
+        shape,
+        840,
+        0,
+        (Math.random() - 0.5) * 8
+      );
+    }
+
+    // Fine blood mist burst
+    if (quality !== 'low') {
+      this.spawnParticle(x, y, 0, 0, isFatal ? 46 : 26 * intensity, 'rgba(220, 38, 38, 0.75)', 0.22, 'ring', 0, 0, 0);
+    }
+
+    // Floor blood splatter decal(s)
+    if (y >= groundY - 140) {
+      const rx = (isFatal ? 30 : 14 + Math.random() * 10) * Math.min(1.35, intensity);
+      const ry = Math.max(3.5, rx * 0.26);
+      this.spawnBloodStain(x + dir * (10 + Math.random() * 24), groundY + 1, rx, ry, isFatal ? 6.5 : 4.5);
+      if (isFatal) {
+        this.spawnBloodStain(x - dir * 18, groundY + 2, rx * 0.75, ry * 0.8, 6.5);
+      }
+    }
   }
 
   public spawnExplosion(x: number, y: number, radius: number, color: string, quality: GraphicsQuality, emitNet = true): void {
@@ -366,6 +480,15 @@ export class ParticlePool {
       }
       t.y += t.vy * dt;
       t.vy *= 0.94;
+    }
+
+    for (let i = 0; i < this.bloodStains.length; i++) {
+      const bs = this.bloodStains[i];
+      if (!bs.active) continue;
+      bs.life -= dt;
+      if (bs.life <= 0) {
+        bs.active = false;
+      }
     }
   }
 }

@@ -89,7 +89,24 @@ export class GameRenderer {
       this.drawKothZone(ctx, kothZone, time);
     }
 
-    // 5. Ground Zones (Puddles, Ice, Grass, Heal, Mines, Black Holes, Lightning Warnings)
+    // 5. Blood Stains on Ground & Platforms
+    for (const bs of pool.bloodStains) {
+      if (!bs.active) continue;
+      const fade = Math.min(1, bs.life / Math.max(0.25, bs.maxLife * 0.35));
+      ctx.save();
+      ctx.globalAlpha = 0.72 * fade;
+      ctx.fillStyle = '#7F1D1D';
+      ctx.beginPath();
+      ctx.ellipse(bs.x, bs.y, bs.rx, bs.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath();
+      ctx.ellipse(bs.x - bs.rx * 0.18, bs.y - bs.ry * 0.1, bs.rx * 0.55, bs.ry * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 6. Ground Zones (Puddles, Ice, Grass, Heal, Mines, Black Holes, Lightning Warnings, Steve 3-Block Tower)
     for (const z of zones) {
       this.drawGroundZone(ctx, z, time);
     }
@@ -551,6 +568,55 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(z.x + 6, z.y - 24, 5, 0, Math.PI * 2);
       ctx.fill();
+    } else if (z.kind === 'steve_block') {
+      const isObsidian = z.color === '#7C3AED';
+      const bw = 42;
+      const bh = 42;
+      const xLeft = z.x - bw * 0.5;
+      for (let tier = 0; tier < 3; tier++) {
+        const yTop = z.y - bh * (tier + 1);
+        if (isObsidian) {
+          // Enchanted Obsidian / Magma 3-block tower in Rage Mode
+          ctx.fillStyle = tier === 1 ? '#C2410C' : '#1E1B4B';
+          ctx.fillRect(xLeft, yTop, bw, bh);
+          ctx.fillStyle = tier === 1 ? '#F97316' : '#5B21B6';
+          ctx.fillRect(xLeft + 5, yTop + 5, 10, 10);
+          ctx.fillRect(xLeft + 24, yTop + 20, 11, 11);
+          ctx.strokeStyle = '#C084FC';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(xLeft, yTop, bw, bh);
+        } else {
+          // Classic Minecraft 3-block tower: Cobblestone base, Oak Planks mid, Grass Block top!
+          if (tier === 0) {
+            ctx.fillStyle = '#64748B';
+            ctx.fillRect(xLeft, yTop, bw, bh);
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(xLeft + 4, yTop + 6, 14, 10);
+            ctx.fillRect(xLeft + 22, yTop + 22, 14, 12);
+          } else if (tier === 1) {
+            ctx.fillStyle = '#B45309';
+            ctx.fillRect(xLeft, yTop, bw, bh);
+            ctx.fillStyle = '#92400E';
+            ctx.fillRect(xLeft, yTop + 13, bw, 3);
+            ctx.fillRect(xLeft, yTop + 27, bw, 3);
+          } else {
+            ctx.fillStyle = '#78350F';
+            ctx.fillRect(xLeft, yTop, bw, bh);
+            ctx.fillStyle = '#22C55E';
+            ctx.fillRect(xLeft, yTop, bw, 13);
+            ctx.fillRect(xLeft + 6, yTop + 13, 8, 5);
+            ctx.fillRect(xLeft + 26, yTop + 13, 10, 4);
+          }
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(xLeft, yTop, bw, bh);
+        }
+      }
+      // Subtle hazard shimmer along edges so players recognize blocks deal contact damage
+      const pulse = 0.25 + 0.25 * Math.sin(time * 9);
+      ctx.strokeStyle = isObsidian ? `rgba(249, 115, 22, ${0.4 + pulse})` : `rgba(250, 204, 21, ${0.25 + pulse})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(xLeft - 2, z.y - bh * 3 - 2, bw + 4, bh * 3 + 4);
     }
     ctx.restore();
   }
@@ -738,6 +804,68 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(3, -3, pr.radius * 0.45, 0, Math.PI * 2);
       ctx.fill();
+    } else if (pr.kind === 'tnt_minecart') {
+      // Minecart body + TNT crate + spinning wheels
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      // TNT Block inside cart
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.fillRect(-15, -24, 30, 20);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(-15, -17, 30, 7);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '800 7px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('TNT', 0, -11);
+      // Iron Minecart Shell
+      ctx.fillStyle = pr.color === '#C084FC' ? '#581C87' : '#475569';
+      ctx.beginPath();
+      ctx.moveTo(-22, -8);
+      ctx.lineTo(22, -8);
+      ctx.lineTo(17, 10);
+      ctx.lineTo(-17, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = pr.color === '#C084FC' ? '#C084FC' : '#94A3B8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Spinning wheels
+      for (const wx of [-12, 12]) {
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(wx, 12, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    } else if (pr.kind === 'diamond_sword') {
+      const enchanted = pr.color === '#C084FC';
+      ctx.rotate(pr.angle || time * 18);
+      // Handle & pommel
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-18, -2.5, 11, 5);
+      // Crossguard
+      ctx.fillStyle = enchanted ? '#C084FC' : '#0E7490';
+      ctx.fillRect(-8, -9, 5, 18);
+      // Cyan Diamond Blade
+      ctx.fillStyle = '#22D3EE';
+      ctx.strokeStyle = enchanted ? '#E879F9' : '#083344';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-3, -4);
+      ctx.lineTo(20, -4);
+      ctx.lineTo(26, 0);
+      ctx.lineTo(20, 4);
+      ctx.lineTo(-3, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Blade gleam
+      ctx.fillStyle = '#ECFEFF';
+      ctx.fillRect(0, -1.5, 18, 2);
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -1454,6 +1582,81 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.arc(38 + armPunch, -49 + bob, 10, 0, Math.PI * 2);
         ctx.fill();
+        break;
+      }
+
+      case 'steve': {
+        // Enchantment aura when Rage active
+        if (isRage) {
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(-22, -90 + bob, 44, 90);
+        }
+        // Blocky Legs (Blue Jeans + Gray Boots)
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.2;
+        ctx.fillStyle = hitFlash ? '#FFFFFF' : '#2563EB';
+        ctx.fillRect(-11 - legSwing * 0.55, -28, 10, 22);
+        ctx.strokeRect(-11 - legSwing * 0.55, -28, 10, 22);
+        ctx.fillRect(2 + legSwing * 0.55, -28, 10, 22);
+        ctx.strokeRect(2 + legSwing * 0.55, -28, 10, 22);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-11 - legSwing * 0.55, -7, 11, 7);
+        ctx.fillRect(2 + legSwing * 0.55, -7, 11, 7);
+
+        // Blocky Cyan Shirt Torso
+        ctx.fillStyle = hitFlash ? '#FFFFFF' : '#06B6D4';
+        ctx.fillRect(-15, -62 + bob, 30, 35);
+        ctx.strokeRect(-15, -62 + bob, 30, 35);
+        // Untucked pixel shirt detail
+        ctx.fillStyle = '#0891B2';
+        ctx.fillRect(2, -32 + bob, 12, 5);
+
+        // Square Head
+        ctx.fillStyle = hitFlash ? '#FFFFFF' : '#E7B18A';
+        ctx.fillRect(-14, -89 + bob, 28, 27);
+        ctx.strokeRect(-14, -89 + bob, 28, 27);
+        // Blocky Dark Brown Hair
+        ctx.fillStyle = '#451A03';
+        ctx.fillRect(-14, -89 + bob, 28, 8);
+        ctx.fillRect(-14, -81 + bob, 7, 6);
+        // Classic Minecraft Eyes & Beard/Mouth
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(1, -78 + bob, 9, 4);
+        ctx.fillStyle = '#312E81';
+        ctx.fillRect(5, -78 + bob, 5, 4);
+        ctx.fillStyle = '#78350F';
+        ctx.fillRect(1, -70 + bob, 11, 5);
+
+        // Blocky Arm + Held Diamond Sword
+        ctx.fillStyle = hitFlash ? '#FFFFFF' : '#06B6D4';
+        ctx.fillRect(6, -59 + bob, 10 + armPunch * 0.5, 10);
+        ctx.strokeRect(6, -59 + bob, 10 + armPunch * 0.5, 10);
+        ctx.fillStyle = '#E7B18A';
+        ctx.fillRect(16 + armPunch * 0.5, -59 + bob, 9, 10);
+        ctx.strokeRect(16 + armPunch * 0.5, -59 + bob, 9, 10);
+
+        // Pixel Diamond Sword in hand (angled forward on attack/skill)
+        ctx.save();
+        ctx.translate(23 + armPunch * 0.5, -54 + bob);
+        ctx.rotate(isAtk || isSkill ? 0.15 : -0.65);
+        ctx.fillStyle = '#78350F';
+        ctx.fillRect(-4, -2, 8, 4);
+        ctx.fillStyle = isRage ? '#C084FC' : '#0E7490';
+        ctx.fillRect(4, -7, 4, 14);
+        ctx.fillStyle = '#22D3EE';
+        ctx.strokeStyle = isRage ? '#E879F9' : '#083344';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(8, -3);
+        ctx.lineTo(29, -3);
+        ctx.lineTo(34, 0);
+        ctx.lineTo(29, 3);
+        ctx.lineTo(8, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
         break;
       }
 

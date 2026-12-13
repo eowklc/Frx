@@ -85,18 +85,17 @@ class OnlineClientService {
     }
 
     const serverUrl = import.meta.env.VITE_SERVER_URL?.trim();
+    const socketOptions = {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 3000,
+    };
 
-if (!serverUrl) {
-  throw new Error('Missing VITE_SERVER_URL');
-}
-
-const socket = io(serverUrl.replace(/\/+$/, ''), {
-  transports: ['websocket', 'polling'],
-  reconnection: true,
-  reconnectionAttempts: Infinity,
-  reconnectionDelay: 500,
-  reconnectionDelayMax: 3000,
-});
+    const socket = serverUrl
+      ? io(serverUrl.replace(/\/+$/, ''), socketOptions)
+      : io(socketOptions);
     this.socket = socket;
 
     socket.on('connect', () => {

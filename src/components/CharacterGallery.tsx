@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Lock, CheckCircle2, Flame } from 'lucide-react';
+import { ArrowLeft, Lock, CheckCircle2, Flame, Play } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
 import { FighterAnimState } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
+import { CanvasSkillPreview } from './CanvasSkillPreview';
 
 interface CharacterGalleryProps {
   unlockedCharacters: string[];
@@ -19,6 +20,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
   const [selectedId, setSelectedId] = useState(CHARACTERS[0].id);
   const [previewAnim, setPreviewAnim] = useState<FighterAnimState>('idle');
   const [previewRage, setPreviewRage] = useState(false);
+  const [previewSkillSlot, setPreviewSkillSlot] = useState<0 | 1 | 2 | null>(null);
 
   const selected = CHARACTERS.find((c) => c.id === selectedId) || CHARACTERS[0];
   const isUnlocked = unlockedCharacters.includes(selected.id);
@@ -202,10 +204,10 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
               {selected.skills.map((sk, idx) => (
                 <div
                   key={sk.id}
-                  className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
                         Skill {idx + 1}
                       </span>
@@ -217,12 +219,35 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                     <p className="text-xs text-slate-300">{sk.description}</p>
                     <p className="text-[11px] text-amber-300/90">Rage: {sk.rageDescription}</p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setPreviewSkillSlot(idx as 0 | 1 | 2);
+                    }}
+                    className="shrink-0 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-300 hover:text-sky-200 text-xs font-semibold transition-colors whitespace-nowrap"
+                    title="Xem mô phỏng kỹ năng bằng Canvas"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Preview Canvas
+                  </button>
                 </div>
               ))}
             </div>
           </div>
         </div>
       </div>
+
+      {previewSkillSlot !== null && (
+        <CanvasSkillPreview
+          charId={selected.id}
+          slot={previewSkillSlot}
+          isRage={previewRage}
+          onChangeSlot={(slot) => setPreviewSkillSlot(slot)}
+          onToggleRage={() => setPreviewRage((r) => !r)}
+          onClose={() => setPreviewSkillSlot(null)}
+        />
+      )}
     </div>
   );
 };

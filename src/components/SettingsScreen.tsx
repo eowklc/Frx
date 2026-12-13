@@ -284,7 +284,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
 
             <button
-              onClick={() => onChange({ ...DEFAULT_SETTINGS })}
+              onClick={() => onChange(structuredClone(DEFAULT_SETTINGS))}
               className="w-full py-2 text-xs font-semibold text-slate-300 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors"
             >
               Khôi phục toàn bộ cài đặt mặc định

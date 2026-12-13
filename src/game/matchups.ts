@@ -19,7 +19,7 @@ export interface CharacterMatchupSummary {
 }
 
 /**
- * Balanced 3-regular Counter Graph across all 16 fighters:
+ * Balanced 3-regular Counter Graph across all 17 fighters:
  * Every fighter counters exactly 3 targets and is countered by exactly 3 fighters.
  */
 export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
@@ -55,11 +55,11 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   pyra: [
     { targetId: 'glacius', reason: 'Thuộc tính Lửa áp đảo hoàn toàn Băng Giá và làm tan vùng hàn khí.' },
-    { targetId: 'bo_chien_binh', reason: 'Thiêu đốt liên tục ép Bò Chiến Binh không thể đứng yên tích Beam.' },
+    { targetId: 'steve', reason: 'Cầu Lửa & Cột Lửa đánh từ trên cao vượt qua tháp 3 Block và kích nổ TNT.' },
     { targetId: 'mit_to_bit', reason: 'Cột Lửa & Bùng Nổ Nhiệt Hạch đốt cháy toàn bộ Minions ngay lập tức.' },
   ],
   glacius: [
-    { targetId: 'volt', reason: 'Hàn Khí làm chậm triệt tiêu lợi thế tốc độ cao nhất đấu trường.' },
+    { targetId: 'steve', reason: 'Hàn Khí làm chậm và Đóng Băng cứng xuyên qua khả năng kháng Choáng của Steve.' },
     { targetId: 'baoc', reason: 'Đóng băng cực dễ trúng mục tiêu to nặng, chặn đứng đà Lăn.' },
     { targetId: 'chef_bun_bo', reason: 'Làm nguội nồi lẩu và khống chế chặt tầm lao vào của Đầu Bếp.' },
   ],
@@ -69,7 +69,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'chef_bun_bo', reason: 'Tốc độ chớp nhoáng né chảo bay và giật điện qua dụng cụ thép.' },
   ],
   titan: [
-    { targetId: 'baoc', reason: 'Đòn Búa Tạ phá giáp nghiền nát lớp phòng thủ của Tanker.' },
+    { targetId: 'steve', reason: 'Búa Tạ & Xích Móc Kéo phá giáp, nghiền nát công trình 3 Block dễ dàng.' },
     { targetId: 'mahoraga', reason: 'Sát thương đơn phát cực đại hạ gục trước khi kịp thích nghi.' },
     { targetId: 'kensei', reason: 'Vũ khí hạng nặng xuyên 40% Block và đè bẹp thế thủ kiếm.' },
   ],
@@ -102,6 +102,11 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'seraphina', reason: 'Nồi Nước Lèo Sôi hất văng Thánh Nữ ra khỏi Vòng Tròn Sinh Mệnh.' },
     { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau phá thế Phản Đòn Kiếm Đạo.' },
     { targetId: 'graviton', reason: 'Mưa Xúc Xích dội từ đỉnh màn hình áp đảo không gian của Graviton.' },
+  ],
+  steve: [
+    { targetId: 'bo_chien_binh', reason: 'Kháng Choáng tuyệt đối vô hiệu hóa Bò Rống và tháp 3 Block chắn tia Beam.' },
+    { targetId: 'baoc', reason: 'Tháp 3 Block & Xe Mỏ TNT chặn đứng đà Lăn Lông Lốc của Tanker.' },
+    { targetId: 'volt', reason: 'Miễn nhiễm hoàn toàn Choáng sấm sét và cắt góc di chuyển bằng Xe Mỏ TNT.' },
   ],
 };
 

@@ -73,6 +73,7 @@ export interface FighterEntity {
   animState: FighterAnimState;
   animTime: number;
   actionLockTimer: number;
+  lastActionType: 'attack' | 'skill';
   canCancelToSkill: boolean;
   squashX: number;
   squashY: number;
