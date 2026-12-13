@@ -1,7 +1,7 @@
 import { BotController } from './ai';
 import { soundEngine } from './audio';
 import { DynamicCamera } from './camera';
-import { getCharacterById } from './characters';
+import { CHARACTERS, getCharacterById } from './characters';
 import { FighterEntity } from './fighterModel';
 import { InputManager, PlayerInputState } from './input';
 import { getMapById } from './maps';
@@ -37,6 +37,8 @@ export class GameEngine {
   private renderer = new GameRenderer();
   private input: InputManager;
   private botAi = new BotController();
+  private demoAiP1 = new BotController();
+  private isDemo = false;
 
   private fighters: [FighterEntity, FighterEntity];
   private zones: GroundZone[] = [];
@@ -54,6 +56,31 @@ export class GameEngine {
   private roundEndTimer = 0;
   private isMatchOver = false;
   private paused = false;
+
+  // Game Mode State (KOTH / Survival / Random Chaos)
+  private kothZone: {
+    x: number;
+    y: number;
+    radius: number;
+    owner: -1 | 0 | 1;
+    contested: boolean;
+    progress: [number, number];
+    relocateTimer: number;
+  } | null = null;
+  private survivalWave = 1;
+  private chaosModifier: {
+    id: string;
+    name: string;
+    gravityMult: number;
+    speedMult: number;
+    critBonus: number;
+    cdrRate: number;
+    dmgMult: number;
+    meteors: boolean;
+  } | null = null;
+  private chaosRotateTimer = 12;
+  private chaosMeteorTimer = 2.5;
+  private p1MinHpPct = 1;
 
   private hitStopTimer = 0;
   private screenFlashAlpha = 0;
@@ -76,7 +103,8 @@ export class GameEngine {
     saveData: SaveData,
     onHudUpdate: (hud: HudSnapshot) => void,
     onMatchComplete: (result: MatchResult) => void,
-    onSpendCoin?: (amount: number) => void
+    onSpendCoin?: (amount: number) => void,
+    isDemo = false
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
@@ -89,6 +117,7 @@ export class GameEngine {
     this.onHudUpdate = onHudUpdate;
     this.onMatchComplete = onMatchComplete;
     this.onSpendCoin = onSpendCoin;
+    this.isDemo = isDemo;
 
     this.map = getMapById(config.mapId);
     this.input = new InputManager(settings.p1Keys, settings.p2Keys);
@@ -105,7 +134,68 @@ export class GameEngine {
     ];
     this.fighters[1].facing = -1;
 
+    this.initModeForRound();
     this.camera.reset(this.map.worldWidth, this.map.groundY);
+  }
+
+  private playSfx(type: Parameters<typeof soundEngine.playSfx>[0]): void {
+    if (!this.isDemo) {
+      soundEngine.playSfx(type);
+    }
+  }
+
+  private initModeForRound(): void {
+    if (this.config.mode === 'koth') {
+      this.kothZone = {
+        x: this.map.worldWidth * 0.5,
+        y: this.map.groundY,
+        radius: 120,
+        owner: -1,
+        contested: false,
+        progress: [0, 0],
+        relocateTimer: 18,
+      };
+    } else {
+      this.kothZone = null;
+    }
+
+    if (this.config.mode === 'sudden_death') {
+      for (const f of this.fighters) {
+        f.hp = Math.max(1, Math.round(f.maxHp * 0.45));
+        f.delayedHp = f.hp;
+      }
+    }
+
+    if (this.config.mode === 'random_chaos') {
+      this.rollChaosModifier(false);
+    } else {
+      this.chaosModifier = null;
+    }
+  }
+
+  private rollChaosModifier(announce = true): void {
+    const mods = [
+      { id: 'low_grav', name: 'Trọng Lực Thấp', gravityMult: 0.55, speedMult: 1, critBonus: 0, cdrRate: 1, dmgMult: 1, meteors: false },
+      { id: 'hyper_spd', name: 'Siêu Tốc Độ', gravityMult: 1, speedMult: 1.45, critBonus: 0, cdrRate: 1, dmgMult: 1, meteors: false },
+      { id: 'super_crit', name: 'Bão Chí Mạng (+45%)', gravityMult: 1, speedMult: 1, critBonus: 0.45, cdrRate: 1, dmgMult: 1, meteors: false },
+      { id: 'fast_cd', name: 'Hồi Chiêu 2.2x', gravityMult: 1, speedMult: 1, critBonus: 0, cdrRate: 2.2, dmgMult: 1, meteors: false },
+      { id: 'meteors', name: 'Mưa Thiên Thạch', gravityMult: 1, speedMult: 1, critBonus: 0, cdrRate: 1, dmgMult: 1, meteors: true },
+      { id: 'glass_cannon', name: 'Sát Thương +45%', gravityMult: 1, speedMult: 1, critBonus: 0, cdrRate: 1, dmgMult: 1.45, meteors: false },
+    ];
+    const pool = mods.filter((m) => m.id !== this.chaosModifier?.id);
+    this.chaosModifier = pool[Math.floor(Math.random() * pool.length)] || mods[0];
+    this.chaosRotateTimer = 12;
+    this.chaosMeteorTimer = 2.2;
+    if (announce && this.chaosModifier) {
+      this.pool.spawnFloatingText(
+        this.camera.x,
+        this.camera.y - 120,
+        `CHAOS: ${this.chaosModifier.name}!`,
+        '#E879F9',
+        true,
+        1.25
+      );
+    }
   }
 
   private pickWeather(choice: WeatherType | 'random'): WeatherType {
@@ -262,13 +352,56 @@ export class GameEngine {
 
   public start(): void {
     this.destroyed = false;
-    window.addEventListener('keydown', this.input.handleKeyDown);
-    window.addEventListener('keyup', this.input.handleKeyUp);
-    window.addEventListener('blur', this.handleWindowBlur);
-    soundEngine.playMusic('battle');
+    if (!this.isDemo) {
+      window.addEventListener('keydown', this.input.handleKeyDown);
+      window.addEventListener('keyup', this.input.handleKeyUp);
+      window.addEventListener('blur', this.handleWindowBlur);
+      soundEngine.playMusic('battle');
+    }
     this.emitHud();
     this.lastTimestamp = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public stepDemo(dt: number, w: number, h: number): HudSnapshot {
+    const tw = Math.max(320, w);
+    const th = Math.max(240, h);
+    if (this.canvas.width !== tw) this.canvas.width = tw;
+    if (this.canvas.height !== th) this.canvas.height = th;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    this.update(safeDt);
+    this.render();
+    return this.buildHudSnapshot();
+  }
+
+  public resetDemoMatch(mapId: string, p1CharId: string, p2CharId: string): void {
+    this.config = {
+      ...this.config,
+      mapId,
+      p1CharacterId: p1CharId,
+      p2CharacterId: p2CharId,
+    };
+    this.map = getMapById(mapId);
+    this.weather = this.pickWeather('random');
+    this.currentRound = 1;
+    this.timeRemaining = 90;
+    this.matchElapsed = 0;
+    this.roundIntroTimer = 1.0;
+    this.roundEndTimer = 0;
+    this.isMatchOver = false;
+    this.zones = [];
+    this.minions = [];
+    this.pool.clearAll();
+    this.botAi.reset();
+    this.demoAiP1.reset();
+    const p1Def = getCharacterById(p1CharId);
+    const p2Def = getCharacterById(p2CharId);
+    this.fighters = [
+      this.createFighter(0, p1Def, [], this.map.worldWidth * 0.35),
+      this.createFighter(1, p2Def, [], this.map.worldWidth * 0.65),
+    ];
+    this.fighters[1].facing = -1;
+    this.camera.reset(this.map.worldWidth, this.map.groundY);
   }
 
   public destroy(): void {
@@ -347,11 +480,35 @@ export class GameEngine {
       return;
     }
 
-    // Round Ending Slow-Mo transition
+    // Round Ending Slow-Mo transition + Smooth HP drain on KO
     if (this.roundEndTimer > 0) {
       this.roundEndTimer -= dt;
-      this.pool.update(dt);
-      this.updateCamera(dt);
+      const isKO = this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0;
+      const slowDt = isKO ? dt * 0.24 : dt * 0.45;
+
+      for (const f of this.fighters) {
+        f.animTime += slowDt;
+        f.hitFlashTimer = Math.max(0, f.hitFlashTimer - slowDt);
+        if (f.hp <= 0) {
+          const drainRate = Math.max(220, f.maxHp * 0.65);
+          f.delayedHp = Math.max(0, f.delayedHp - drainRate * dt);
+          f.animState = 'death';
+        } else if (f.delayedHp > f.hp) {
+          f.delayedHp = Math.max(f.hp, f.delayedHp - 280 * dt);
+        }
+        this.applyPhysics(slowDt, f);
+        f.vx *= Math.pow(0.25, slowDt);
+      }
+
+      this.pool.update(slowDt);
+      this.updateCamera(dt * 0.55);
+
+      this.hudEmitAccum += dt;
+      if (this.hudEmitAccum >= 0.033) {
+        this.hudEmitAccum = 0;
+        this.emitHud();
+      }
+
       if (this.roundEndTimer <= 0) {
         this.advanceRoundOrFinish();
       }
@@ -372,16 +529,45 @@ export class GameEngine {
     // Dynamic Weather & Weather Gameplay Hazards
     this.updateWeatherSystem(dt);
 
+    // Special Mode Mechanics (KOTH & Random Chaos)
+    this.updateSpecialModes(dt);
+
     // Poll Player Inputs
-    this.input.poll(dt);
-    const p1Input = this.input.getPlayerInput(0);
+    let p1Input: PlayerInputState;
+    if (this.isDemo) {
+      p1Input = this.demoAiP1.computeInput(
+        dt,
+        this.fighters[0],
+        this.fighters[1],
+        'hard',
+        this.map,
+        this.zones,
+        this.weather,
+        this.config.rageEnabled
+      );
+    } else {
+      this.input.poll(dt);
+      p1Input = this.input.getPlayerInput(0);
+    }
+
+    const aiDiff: BotDifficulty =
+      this.config.mode === 'survival'
+        ? this.survivalWave >= 6
+          ? 'expert'
+          : this.survivalWave >= 3 && this.config.botDifficulty !== 'expert'
+            ? 'hard'
+            : this.config.botDifficulty
+        : this.isDemo
+          ? 'hard'
+          : this.config.botDifficulty;
+
     const p2Input =
-      this.config.mode === 'vs_bot'
+      this.config.mode !== 'local_1v1' || this.isDemo
         ? this.botAi.computeInput(
             dt,
             this.fighters[1],
             this.fighters[0],
-            this.config.botDifficulty,
+            aiDiff,
             this.map,
             this.zones,
             this.weather,
@@ -392,6 +578,11 @@ export class GameEngine {
     // Update both fighters
     this.updateFighter(dt, this.fighters[0], this.fighters[1], p1Input);
     this.updateFighter(dt, this.fighters[1], this.fighters[0], p2Input);
+
+    // Track minimum P1 HP % for Clutch Comeback achievement
+    if (this.fighters[0].hp > 0) {
+      this.p1MinHpPct = Math.min(this.p1MinHpPct, this.fighters[0].hp / this.fighters[0].maxHp);
+    }
 
     // Check Melee Hitboxes & Active Beams & Rolling Attacks
     this.resolveFighterAttacks(dt);
@@ -411,8 +602,11 @@ export class GameEngine {
     // Update Camera
     this.updateCamera(dt);
 
-    // Check KO
-    if (this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0) {
+    // Check KO or KOTH Capture Victory
+    const kothWin =
+      this.kothZone &&
+      (this.kothZone.progress[0] >= 100 || this.kothZone.progress[1] >= 100);
+    if (this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0 || kothWin) {
       this.handleRoundKO();
     }
 
@@ -421,6 +615,74 @@ export class GameEngine {
     if (this.hudEmitAccum >= 0.05) {
       this.hudEmitAccum = 0;
       this.emitHud();
+    }
+  }
+
+  private updateSpecialModes(dt: number): void {
+    if (this.kothZone) {
+      const z = this.kothZone;
+      z.relocateTimer -= dt;
+      if (z.relocateTimer <= 0) {
+        z.relocateTimer = 18;
+        const spots = [
+          this.map.worldWidth * 0.25,
+          this.map.worldWidth * 0.5,
+          this.map.worldWidth * 0.75,
+        ].filter((sx) => Math.abs(sx - z.x) > 80);
+        z.x = spots[Math.floor(Math.random() * spots.length)] || this.map.worldWidth * 0.5;
+        this.pool.spawnFloatingText(z.x, z.y - 160, 'VÙNG VƯƠNG MIỆN DỊCH CHUYỂN!', '#FACC15', true, 1.15);
+      }
+
+      const p1In =
+        this.fighters[0].hp > 0 &&
+        Math.abs(this.fighters[0].x - z.x) <= z.radius &&
+        Math.abs(this.fighters[0].y - z.y) <= 135;
+      const p2In =
+        this.fighters[1].hp > 0 &&
+        Math.abs(this.fighters[1].x - z.x) <= z.radius &&
+        Math.abs(this.fighters[1].y - z.y) <= 135;
+
+      if (p1In && p2In) {
+        z.contested = true;
+      } else if (p1In) {
+        z.contested = false;
+        z.owner = 0;
+        z.progress[0] = Math.min(100, z.progress[0] + dt * 11.5);
+      } else if (p2In) {
+        z.contested = false;
+        z.owner = 1;
+        z.progress[1] = Math.min(100, z.progress[1] + dt * 11.5);
+      } else {
+        z.contested = false;
+        z.owner = -1;
+      }
+    }
+
+    if (this.config.mode === 'random_chaos') {
+      this.chaosRotateTimer -= dt;
+      if (this.chaosRotateTimer <= 0) {
+        this.rollChaosModifier(true);
+      }
+      if (this.chaosModifier?.meteors) {
+        this.chaosMeteorTimer -= dt;
+        if (this.chaosMeteorTimer <= 0) {
+          this.chaosMeteorTimer = 2.0 + Math.random() * 1.2;
+          const strikeX = 160 + Math.random() * (this.map.worldWidth - 320);
+          this.zones.push({
+            id: `chaos_meteor_${this.globalTime}`,
+            ownerIndex: 0,
+            kind: 'lightning_warn',
+            x: strikeX,
+            y: this.map.groundY,
+            radius: 62,
+            life: 1.0,
+            maxLife: 1.0,
+            tickTimer: 0,
+            damagePerTick: 72,
+            color: '#E879F9',
+          });
+        }
+      }
     }
   }
 
@@ -533,10 +795,11 @@ export class GameEngine {
     f.squashX += (1 - f.squashX) * Math.min(1, dt * 14);
     f.squashY += (1 - f.squashY) * Math.min(1, dt * 14);
 
-    // Skill Cooldowns
+    // Skill Cooldowns (Chaos Fast Cooldown scales tick speed)
+    const cdrTickMult = this.chaosModifier ? this.chaosModifier.cdrRate : 1;
     for (let i = 0; i < 3; i++) {
       if (i === 1 && f.copyLockedThisRound) continue;
-      f.skillCooldowns[i] = Math.max(0, f.skillCooldowns[i] - dt);
+      f.skillCooldowns[i] = Math.max(0, f.skillCooldowns[i] - dt * cdrTickMult);
     }
 
     // Combo & Juggle Timers
@@ -641,7 +904,7 @@ export class GameEngine {
           // Bot cannot wallhack-teleport onto an invisible player!
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, f.x + f.facing * 130));
           this.pool.spawnSlashTrail(f.x + f.facing * 35, f.y - 45, 0, 60, '#C084FC');
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           if (Math.hypot(opp.x - f.x, opp.y - f.y) < 110) {
             this.applyDamage(
               f,
@@ -661,7 +924,7 @@ export class GameEngine {
           f.y = opp.y;
           f.facing = opp.x >= f.x ? 1 : -1;
           this.pool.spawnSlashTrail(opp.x, opp.y - 45, 0, 60, '#C084FC');
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           this.applyDamage(
             f,
             opp,
@@ -726,30 +989,37 @@ export class GameEngine {
       }
     }
 
-    // Dash Timer
+    // Dash Timer (still handle Bò Chiến Binh release if player lets go mid-dash)
     if (f.dashTimer > 0) {
+      if (f.def.id === 'bo_chien_binh' && f.milkCharge > 0 && !inp.skill1) {
+        if (f.skillCooldowns[0] <= 0 && !f.activeBeam) {
+          if (f.milkCharge >= 4.9) this.fireBoMilkBeam(f);
+          else this.executeSkill(f, opp, 0);
+        }
+        f.milkCharge = 0;
+      }
       f.dashTimer -= dt;
       this.applyPhysics(dt, f);
       this.refreshBuffList(f);
       return;
     }
 
-    // Bò Chiến Binh Hold X for 5s Milk Beam mechanic!
-    if (f.def.id === 'bo_chien_binh' && f.skillCooldowns[0] <= 0 && !f.activeBeam) {
-      if (inp.skill1) {
+    // Bò Chiến Binh Hold X for 5s Milk Beam mechanic (allows full movement & turning while charging!)
+    if (f.def.id === 'bo_chien_binh') {
+      if (f.skillCooldowns[0] <= 0 && !f.activeBeam && inp.skill1) {
         const chargeRate = f.isRageActive ? 2.0 : 1.0;
         f.milkCharge = Math.min(5, f.milkCharge + dt * chargeRate);
         if (f.milkCharge >= 5) {
-          // Unleashes HYPER MILK BEAM immediately when fully charged!
           this.fireBoMilkBeam(f);
           f.milkCharge = 0;
         }
-      } else if (inp.justReleased.skill1 && f.milkCharge > 0) {
-        if (f.milkCharge >= 4.9) {
-          this.fireBoMilkBeam(f);
-        } else {
-          // Released early -> fires standard Milk Gun shot!
-          this.executeSkill(f, opp, 0);
+      } else if (f.milkCharge > 0 && (!inp.skill1 || f.skillCooldowns[0] > 0 || f.activeBeam)) {
+        if (f.skillCooldowns[0] <= 0 && !f.activeBeam) {
+          if (f.milkCharge >= 4.9) {
+            this.fireBoMilkBeam(f);
+          } else {
+            this.executeSkill(f, opp, 0);
+          }
         }
         f.milkCharge = 0;
       }
@@ -758,14 +1028,21 @@ export class GameEngine {
     // Blocking
     f.isBlocking = inp.block && f.actionLockTimer <= 0 && f.rollingTimer <= 0 && f.milkCharge === 0;
 
-    // Movement (disabled if rooted or rolling or charging beam)
-    const canMove = f.actionLockTimer <= 0 && f.rootTimer <= 0 && f.rollingTimer <= 0 && !f.isBlocking && !f.activeBeam && f.milkCharge < 0.25;
+    // Movement (disabled only when locked, rooted, rolling, blocking, or firing active beam)
+    const canMove =
+      f.actionLockTimer <= 0 &&
+      f.rootTimer <= 0 &&
+      f.rollingTimer <= 0 &&
+      !f.isBlocking &&
+      !f.activeBeam;
 
     let moveSpeed = f.baseSpeed;
     if (f.slowTimer > 0) moveSpeed *= 0.58;
     if (f.isRageActive) moveSpeed *= 1.15;
     if (f.chiliTimer > 0) moveSpeed *= 1.15;
     if (f.def.id === 'mit_to_bit' && f.invisTimer > 0 && f.isRageActive) moveSpeed *= 1.35;
+    if (f.milkCharge > 0) moveSpeed *= 0.72;
+    if (this.chaosModifier) moveSpeed *= this.chaosModifier.speedMult;
 
     const weatherMeta = WEATHER_CATALOG[this.weather];
     const slipFactor = this.config.weatherEffectsEnabled ? weatherMeta.frictionMultiplier : 1.0;
@@ -798,11 +1075,12 @@ export class GameEngine {
         f.jumpsUsed += 1;
         f.squashX = 0.82;
         f.squashY = 1.22;
-        soundEngine.playSfx('jump');
+        this.playSfx('jump');
         this.pool.spawnBurst(f.x, f.y, 5, '#CBD5E1', 40, 120, 2, 4, 0.25, this.settings.graphicsQuality, 'smoke', 0);
       }
-    } else if (f.rootTimer > 0 || f.isBlocking) {
-      f.vx *= 0.72;
+    } else if (f.rollingTimer <= 0) {
+      const damp = f.grounded ? 14 : 5;
+      f.vx += (0 - f.vx) * Math.min(1, damp * dt);
     }
 
     // Dash / Dodge (Key or Double Tap)
@@ -813,12 +1091,13 @@ export class GameEngine {
       f.dashCooldown = 1.15;
       f.invulnTimer = 0.18;
       f.actionLockTimer = 0;
+      f.milkCharge = 0;
       f.activeHitbox.active = false;
       f.vx = f.facing * 760;
       f.vy = Math.min(f.vy, 0);
       f.squashX = 1.25;
       f.squashY = 0.82;
-      soundEngine.playSfx('dash');
+      this.playSfx('dash');
       this.pool.spawnBurst(f.x, f.y - 35, 8, f.def.primaryColor, 80, 220, 3, 6, 0.25, this.settings.graphicsQuality, 'smoke', 0);
     }
 
@@ -868,7 +1147,8 @@ export class GameEngine {
 
     const baseGrav = f.def.id === 'graviton' ? 1280 : 1650;
     const juggleGravBoost = 1 + f.juggleHitsTaken * 0.08;
-    const grav = baseGrav * this.map.gravityScale * juggleGravBoost;
+    const chaosGrav = this.chaosModifier ? this.chaosModifier.gravityMult : 1;
+    const grav = baseGrav * this.map.gravityScale * juggleGravBoost * chaosGrav;
 
     f.vy += grav * dt;
 
@@ -946,7 +1226,7 @@ export class GameEngine {
       hitDelivered: false,
     };
 
-    soundEngine.playSfx(f.def.id === 'kensei' ? 'slash' : 'punch');
+    this.playSfx(f.def.id === 'kensei' ? 'slash' : 'punch');
     this.pool.spawnSlashTrail(f.x + f.facing * 42, f.y - 48, f.facing === 1 ? 0 : Math.PI, 44, f.def.primaryColor);
   }
 
@@ -957,7 +1237,7 @@ export class GameEngine {
     f.invulnTimer = 0.55;
     f.squashX = 1.28;
     f.squashY = 1.28;
-    soundEngine.playSfx('rage');
+    this.playSfx('rage');
     if (this.settings.cameraShake) this.camera.addShake(11, 0.3);
     if (this.settings.screenFlash) {
       this.screenFlashColor = '#F59E0B';
@@ -981,6 +1261,7 @@ export class GameEngine {
     f.skillCooldowns[2] = f.skillMaxCooldowns[2];
     f.skillsUsed += 1;
     f.actionLockTimer = 0.85;
+    f.vx = 0;
     f.canCancelToSkill = false;
 
     const thickness = f.isRageActive ? 68 : 42;
@@ -995,7 +1276,7 @@ export class GameEngine {
       color: '#F8FAFC',
       skillId: 'bo_milk_beam',
     };
-    soundEngine.playSfx('explosion');
+    this.playSfx('explosion');
     if (this.settings.cameraShake) this.camera.addShake(13, 0.45);
     this.pool.spawnFloatingText(f.x, f.y - 110, 'BEAM SỮA CỰC MẠNH!', '#38BDF8', true, 1.25);
   }
@@ -1008,7 +1289,7 @@ export class GameEngine {
     if (f.def.id === 'mahoraga' && slot === 1) {
       if (f.copyLockedThisRound) {
         f.skillCooldowns[1] = 999;
-        soundEngine.playSfx('block');
+        this.playSfx('block');
         this.pool.spawnFloatingText(f.x, f.y - 102, 'COPY BỊ KHÓA ROUND NÀY!', '#EF4444', false, 1.0);
         return;
       }
@@ -1016,7 +1297,7 @@ export class GameEngine {
         if (f.copyableSkills.length === 0) {
           f.skillCooldowns[1] = 0.6;
           f.actionLockTimer = 0.14;
-          soundEngine.playSfx('block');
+          this.playSfx('block');
           this.pool.spawnFloatingText(f.x, f.y - 102, 'CẦN DÍNH CHIÊU ĐỦ 5 LẦN!', '#94A3B8', false, 1.0);
           return;
         }
@@ -1025,7 +1306,7 @@ export class GameEngine {
         f.skillCooldowns[1] = 0.6;
         f.actionLockTimer = 0.22;
         f.skillsUsed += 1;
-        soundEngine.playSfx('adapt');
+        this.playSfx('adapt');
         this.pool.spawnFloatingText(f.x, f.y - 102, `COPY: ${pick.name}!`, '#FBBF24', true, 1.15);
         return;
       } else {
@@ -1070,7 +1351,7 @@ export class GameEngine {
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - opp.facing * 65));
           f.y = opp.y;
           f.facing = opp.x >= f.x ? 1 : -1;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           f.activeHitbox = {
             active: true,
             offsetX: f.facing * 42,
@@ -1115,7 +1396,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Pháo Không Khí
           f.actionLockTimer = 0.25;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           const count = rage ? 3 : 1;
           for (let i = 0; i < count; i++) {
             this.pool.spawnProjectile({
@@ -1145,7 +1426,7 @@ export class GameEngine {
           // Áo Choàng A Lê Hấp
           f.actionLockTimer = 0.2;
           f.reflectTimer = rage ? 2.8 : 2.2;
-          soundEngine.playSfx('block');
+          this.playSfx('block');
           this.pool.spawnFloatingText(f.x, f.y - 95, 'PHẢN ĐÒN!', '#EF4444', false, 1.05);
         }
         break;
@@ -1156,7 +1437,7 @@ export class GameEngine {
           // Lăn Lông Lốc
           f.rollingTimer = rage ? 0.9 : 0.72;
           f.actionLockTimer = f.rollingTimer;
-          soundEngine.playSfx('dash');
+          this.playSfx('dash');
           f.activeHitbox = {
             active: true,
             offsetX: 0,
@@ -1178,7 +1459,7 @@ export class GameEngine {
           f.x = Math.max(70, Math.min(this.map.worldWidth - 70, opp.x));
           f.y = Math.max(120, opp.y - 160);
           f.vy = 920;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           f.activeHitbox = {
             active: true,
             offsetX: 0,
@@ -1204,7 +1485,7 @@ export class GameEngine {
             f.hp = Math.min(f.maxHp, f.hp + heal);
             this.pool.spawnFloatingText(f.x, f.y - 90, `+${heal} HP`, '#34D399', false, 1.1);
           }
-          soundEngine.playSfx('block');
+          this.playSfx('block');
           this.pool.spawnFloatingText(f.x, f.y - 108, 'GIÁP THÉP!', '#FACC15', false, 1.1);
         }
         break;
@@ -1217,7 +1498,7 @@ export class GameEngine {
           const startX = f.x;
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, f.x + f.facing * 310));
           f.invulnTimer = 0.25;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           this.pool.spawnSlashTrail((startX + f.x) * 0.5, f.y - 46, 0, 90, '#818CF8');
           if (Math.abs(opp.x - (startX + f.x) * 0.5) < 185 && Math.abs(opp.y - f.y) < 100) {
             this.applyDamage(f, opp, dmg, skill.id, 'shadow', f.facing * 240, -180, false, 0, true);
@@ -1240,7 +1521,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Phantom Clones
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           const count = rage ? 5 : 3;
           for (let i = 0; i < count; i++) {
             this.minions.push({
@@ -1265,7 +1546,7 @@ export class GameEngine {
           f.actionLockTimer = 0.18;
           f.invisTimer = 1.5;
           f.shadowExecTimer = 1.45;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           this.pool.spawnBurst(f.x, f.y - 45, 12, '#A855F7', 60, 180, 4, 8, 0.35, this.settings.graphicsQuality, 'smoke');
         }
         break;
@@ -1274,7 +1555,7 @@ export class GameEngine {
       case 'bo_chien_binh':
         if (slot === 0) {
           f.actionLockTimer = 0.2;
-          soundEngine.playSfx('punch');
+          this.playSfx('punch');
           const shots = rage ? 3 : 1;
           for (let i = 0; i < shots; i++) {
             this.pool.spawnProjectile({
@@ -1303,7 +1584,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Bãi Cỏ Trói Chân
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('heal');
+          this.playSfx('heal');
           this.zones.push({
             id: `grass_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1320,7 +1601,7 @@ export class GameEngine {
         } else {
           // Bò Rống (Stun 2s)
           f.actionLockTimer = 0.32;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           this.pool.spawnExplosion(f.x, f.y - 45, rage ? 280 : 220, '#F59E0B', this.settings.graphicsQuality);
           if (Math.hypot(opp.x - f.x, opp.y - f.y) < (rage ? 285 : 225)) {
             this.applyDamage(
@@ -1399,12 +1680,12 @@ export class GameEngine {
                   angle: 0,
                 });
               }
-              soundEngine.playSfx('buy');
+              this.playSfx('buy');
             } else if (roll === 2) {
               // Mystery Heal Box!
               const heal = 95;
               f.hp = Math.min(f.maxHp, f.hp + heal);
-              soundEngine.playSfx('heal');
+              this.playSfx('heal');
               this.pool.spawnFloatingText(f.x, f.y - 95, `HỘP QUÀ +${heal} HP!`, '#34D399', false, 1.1);
             } else {
               // Golden Bomb!
@@ -1421,13 +1702,13 @@ export class GameEngine {
                 damagePerTick: dmg * 1.1,
                 color: '#FACC15',
               });
-              soundEngine.playSfx('fire');
+              this.playSfx('fire');
             }
           }
         } else if (slot === 1) {
           // Đội Quân Minions màu nâu (biến mất khi bị giết hoặc Mít Tơ Bít nhận sát thương!)
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('buy');
+          this.playSfx('buy');
           const count = rage ? 5 : 3;
           for (let i = 0; i < count; i++) {
             this.minions.push({
@@ -1452,7 +1733,7 @@ export class GameEngine {
           f.actionLockTimer = 0.16;
           f.invisTimer = 3.0;
           f.invisFirstStrikeReady = rage;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           this.pool.spawnFloatingText(f.x, f.y - 95, 'TÀNG HÌNH!', '#38BDF8', false, 1.0);
         }
         break;
@@ -1463,7 +1744,7 @@ export class GameEngine {
           // Liên Hoàn Chém
           f.actionLockTimer = rage ? 0.45 : 0.34;
           f.vx = f.facing * 420;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           this.pool.spawnSlashTrail(f.x + f.facing * 50, f.y - 48, 0, 72, '#F59E0B');
           if (rage) {
             this.pool.spawnSlashTrail(f.x + f.facing * 68, f.y - 54, 0.5, 86, '#FDE047');
@@ -1487,7 +1768,7 @@ export class GameEngine {
           // Last Man Standing
           f.actionLockTimer = 0.22;
           f.lmsTimer = 6.0;
-          soundEngine.playSfx('rage');
+          this.playSfx('rage');
           this.pool.spawnFloatingText(f.x, f.y - 106, 'LAST MAN STANDING!', '#FDE047', true, 1.15);
         }
         break;
@@ -1496,7 +1777,7 @@ export class GameEngine {
       case 'pyra':
         if (slot === 0) {
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('fire');
+          this.playSfx('fire');
           const count = rage ? 3 : 1;
           for (let i = 0; i < count; i++) {
             this.pool.spawnProjectile({
@@ -1526,7 +1807,7 @@ export class GameEngine {
           }
         } else if (slot === 1) {
           f.actionLockTimer = 0.3;
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           const pillars = rage ? 3 : 1;
           for (let p = 0; p < pillars; p++) {
             const px = opp.x + (p - (pillars - 1) / 2) * 95;
@@ -1539,7 +1820,7 @@ export class GameEngine {
           }
         } else {
           f.actionLockTimer = 0.28;
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           this.pool.spawnExplosion(f.x, f.y - 45, rage ? 220 : 165, rage ? '#38BDF8' : '#FACC15', this.settings.graphicsQuality);
           if (Math.hypot(opp.x - f.x, opp.y - f.y) < (rage ? 225 : 170)) {
             this.applyDamage(f, opp, dmg, skill.id, 'fire', f.facing * 450, -320, false, 0, true);
@@ -1553,7 +1834,7 @@ export class GameEngine {
       case 'glacius':
         if (slot === 0) {
           f.actionLockTimer = 0.2;
-          soundEngine.playSfx('ice');
+          this.playSfx('ice');
           const count = rage ? 3 : 1;
           for (let i = 0; i < count; i++) {
             this.pool.spawnProjectile({
@@ -1583,7 +1864,7 @@ export class GameEngine {
           }
         } else if (slot === 1) {
           f.actionLockTimer = 0.26;
-          soundEngine.playSfx('ice');
+          this.playSfx('ice');
           const gx = f.x + f.facing * 120;
           this.pool.spawnExplosion(gx, this.map.groundY - 25, 110, '#38BDF8', this.settings.graphicsQuality);
           this.zones.push({
@@ -1605,7 +1886,7 @@ export class GameEngine {
           }
         } else {
           f.actionLockTimer = 0.28;
-          soundEngine.playSfx('ice');
+          this.playSfx('ice');
           this.zones.push({
             id: `blizz_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1629,7 +1910,7 @@ export class GameEngine {
       case 'volt':
         if (slot === 0) {
           f.actionLockTimer = 0.18;
-          soundEngine.playSfx('electric');
+          this.playSfx('electric');
           const bolts = rage ? 3 : 1;
           for (let i = 0; i < bolts; i++) {
             this.pool.spawnProjectile({
@@ -1658,14 +1939,14 @@ export class GameEngine {
           }
         } else if (slot === 1) {
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('electric');
+          this.playSfx('electric');
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - f.facing * 45));
           f.y = opp.y;
           this.pool.spawnExplosion(opp.x, opp.y - 40, 120, '#FDE047', this.settings.graphicsQuality);
           this.applyDamage(f, opp, dmg, skill.id, 'electric', f.facing * 240, -240, false, rage ? 0.8 : 0.35, true);
         } else {
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('thunder');
+          this.playSfx('thunder');
           const strikes = rage ? 3 : 1;
           for (let s = 0; s < strikes; s++) {
             this.zones.push({
@@ -1689,7 +1970,7 @@ export class GameEngine {
       case 'titan':
         if (slot === 0) {
           f.actionLockTimer = 0.36;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           f.activeHitbox = {
             active: true,
             offsetX: f.facing * 64,
@@ -1710,7 +1991,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Chain Hook pulls enemy!
           f.actionLockTimer = 0.28;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           this.pool.spawnProjectile({
             id: `hook_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1738,7 +2019,7 @@ export class GameEngine {
         } else {
           f.actionLockTimer = 0.42;
           f.invulnTimer = 0.25;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           this.pool.spawnSlashTrail(f.x, f.y - 45, 0, 95, '#E2E8F0');
           f.activeHitbox = {
             active: true,
@@ -1763,7 +2044,7 @@ export class GameEngine {
       case 'seraphina':
         if (slot === 0) {
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('heal');
+          this.playSfx('heal');
           const orbs = rage ? 2 : 1;
           for (let i = 0; i < orbs; i++) {
             this.pool.spawnProjectile({
@@ -1792,7 +2073,7 @@ export class GameEngine {
           f.hp = Math.min(f.maxHp, f.hp + (rage ? 60 : 35));
         } else if (slot === 1) {
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('heal');
+          this.playSfx('heal');
           this.zones.push({
             id: `healzone_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1808,7 +2089,7 @@ export class GameEngine {
           });
         } else {
           f.actionLockTimer = 0.3;
-          soundEngine.playSfx('heal');
+          this.playSfx('heal');
           this.pool.spawnExplosion(opp.x, opp.y - 45, 115, '#FBBF24', this.settings.graphicsQuality);
           if (Math.abs(opp.x - f.x) < 600) {
             this.applyDamage(f, opp, dmg, skill.id, 'holy', f.facing * 200, -340, true, 0, true);
@@ -1824,7 +2105,7 @@ export class GameEngine {
       case 'graviton':
         if (slot === 0) {
           f.actionLockTimer = 0.26;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           this.zones.push({
             id: `bhole_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1840,13 +2121,13 @@ export class GameEngine {
           });
         } else if (slot === 1) {
           f.actionLockTimer = 0.3;
-          soundEngine.playSfx('heavy');
+          this.playSfx('heavy');
           if (Math.hypot(opp.x - f.x, opp.y - f.y) < 340) {
             this.applyDamage(f, opp, dmg, skill.id, 'gravity', 0, -680, true, 0.5, true);
           }
         } else {
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           this.zones.push({
             id: `gfield_${this.globalTime}`,
             ownerIndex: f.index,
@@ -1867,7 +2148,7 @@ export class GameEngine {
       case 'boomer':
         if (slot === 0) {
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('fire');
+          this.playSfx('fire');
           const bombs = rage ? 3 : 1;
           for (let i = 0; i < bombs; i++) {
             this.pool.spawnProjectile({
@@ -1896,7 +2177,7 @@ export class GameEngine {
           }
         } else if (slot === 1) {
           f.actionLockTimer = 0.2;
-          soundEngine.playSfx('click');
+          this.playSfx('click');
           const mines = rage ? 3 : 1;
           for (let i = 0; i < mines; i++) {
             this.zones.push({
@@ -1915,7 +2196,7 @@ export class GameEngine {
           }
         } else {
           f.actionLockTimer = 0.3;
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           const count = rage ? 8 : 5;
           for (let i = 0; i < count; i++) {
             this.pool.spawnProjectile({
@@ -1950,7 +2231,7 @@ export class GameEngine {
         if (slot === 0) {
           // Time Rewind!
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('teleport');
+          this.playSfx('teleport');
           const snap = f.history[0];
           if (snap) {
             const recovered = Math.max(0, Math.round((snap.hp - f.hp) * (rage ? 1.0 : 0.75)));
@@ -1966,7 +2247,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Time Stop Bubble!
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('adapt');
+          this.playSfx('adapt');
           opp.timeStopTimer = rage ? 2.6 : 2.0;
           this.pool.spawnExplosion(opp.x, opp.y - 45, 95, '#FDE047', this.settings.graphicsQuality);
           this.applyDamage(f, opp, dmg, skill.id, 'time', 0, 0, false, 0, true);
@@ -1974,7 +2255,7 @@ export class GameEngine {
         } else {
           // Time Dash Rush
           f.actionLockTimer = 0.34;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - f.facing * 45));
           f.y = opp.y;
           f.activeHitbox = {
@@ -2000,7 +2281,7 @@ export class GameEngine {
         if (slot === 0) {
           f.actionLockTimer = 0.28;
           f.vx = f.facing * 560;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           this.pool.spawnSlashTrail(f.x + f.facing * 55, f.y - 46, 0, 82, '#FB7185');
           f.activeHitbox = {
             active: true,
@@ -2019,7 +2300,7 @@ export class GameEngine {
           };
         } else if (slot === 1) {
           f.actionLockTimer = 0.24;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           const waves = rage ? 3 : 1;
           for (let i = 0; i < waves; i++) {
             this.pool.spawnProjectile({
@@ -2049,7 +2330,7 @@ export class GameEngine {
           // Kiếm Đạo Phản Đòn
           f.actionLockTimer = 0.2;
           f.parryTimer = rage ? 1.8 : 1.25;
-          soundEngine.playSfx('block');
+          this.playSfx('block');
           this.pool.spawnFloatingText(f.x, f.y - 98, 'THẾ PHẢN ĐÒN!', '#FFFFFF', false, 1.05);
         }
         break;
@@ -2059,7 +2340,7 @@ export class GameEngine {
         if (slot === 0) {
           // Chảo Chống Dính Bay (Boomerang!)
           f.actionLockTimer = 0.22;
-          soundEngine.playSfx('slash');
+          this.playSfx('slash');
           const pans = rage ? 2 : 1;
           for (let i = 0; i < pans; i++) {
             this.pool.spawnProjectile({
@@ -2089,7 +2370,7 @@ export class GameEngine {
         } else if (slot === 1) {
           // Nồi Nước Lèo Sôi
           f.actionLockTimer = 0.25;
-          soundEngine.playSfx('fire');
+          this.playSfx('fire');
           this.zones.push({
             id: `pot_${this.globalTime}`,
             ownerIndex: f.index,
@@ -2106,7 +2387,7 @@ export class GameEngine {
         } else {
           // Mưa Xúc Xích & Hành Lá + Ăn nhẹ hồi máu!
           f.actionLockTimer = 0.28;
-          soundEngine.playSfx('heal');
+          this.playSfx('heal');
           const heal = rage ? 150 : 80;
           f.hp = Math.min(f.maxHp, f.hp + heal);
           this.pool.spawnFloatingText(f.x, f.y - 98, `NẾM BÚN +${heal} HP!`, '#84CC16', false, 1.1);
@@ -2232,7 +2513,7 @@ export class GameEngine {
       Math.random() < 0.7
     ) {
       this.pool.spawnFloatingText(defender.x, defender.y - 96, 'MISS! (TÀNG HÌNH)', '#38BDF8', false, 1.05);
-      soundEngine.playSfx('dash');
+      this.playSfx('dash');
       return;
     }
 
@@ -2247,7 +2528,7 @@ export class GameEngine {
       const adaptKey = canonicalSkill ? canonicalSkill.id : skillId;
       if (defender.adaptedSkills.has(adaptKey) || defender.adaptedSkills.has(skillId)) {
         this.pool.spawnFloatingText(defender.x, defender.y - 98, 'MIỄN NHIỄM (ADAPTED)!', '#FDE047', true, 1.15);
-        soundEngine.playSfx('adapt');
+        this.playSfx('adapt');
         return;
       }
     }
@@ -2256,7 +2537,7 @@ export class GameEngine {
     if (defender.parryTimer > 0) {
       defender.parryTimer = 0;
       defender.invulnTimer = 0.4;
-      soundEngine.playSfx('crit');
+      this.playSfx('crit');
       this.pool.spawnSlashTrail(defender.x + defender.facing * 45, defender.y - 45, 0, 80, '#FFFFFF');
       this.pool.spawnFloatingText(defender.x, defender.y - 98, 'PHẢN ĐÒN!', '#FFFFFF', true, 1.3);
       if (Math.hypot(attacker.x - defender.x, attacker.y - defender.y) < 165) {
@@ -2278,7 +2559,7 @@ export class GameEngine {
 
     // 3. Doraemon Reflect Cape Check!
     if (defender.reflectTimer > 0) {
-      soundEngine.playSfx('block');
+      this.playSfx('block');
       const reflectMult = defender.isRageActive ? 1.4 : 0.85;
       this.pool.spawnFloatingText(defender.x, defender.y - 96, 'PHẢN SÁT THƯƠNG!', '#EF4444', true, 1.15);
       if (Math.hypot(attacker.x - defender.x, attacker.y - defender.y) < 150) {
@@ -2348,8 +2629,17 @@ export class GameEngine {
       dmg *= 1.22;
     }
 
+    // Mode & Chaos Damage Multipliers
+    if (this.config.mode === 'sudden_death') {
+      dmg *= 2.0;
+    }
+    if (this.chaosModifier) {
+      dmg *= this.chaosModifier.dmgMult;
+    }
+
     // Critical Hit Roll
-    const isCrit = forceCrit || Math.random() < attacker.critRate;
+    const bonusCrit = this.chaosModifier ? this.chaosModifier.critBonus : 0;
+    const isCrit = forceCrit || Math.random() < Math.min(0.95, attacker.critRate + bonusCrit);
     if (isCrit) {
       dmg *= 1.65;
       attacker.critsLanded += 1;
@@ -2378,7 +2668,7 @@ export class GameEngine {
     const blocked = defender.isBlocking && !guardBreak;
     if (blocked) {
       dmg *= 0.25;
-      soundEngine.playSfx('block');
+      this.playSfx('block');
     }
 
     // Time-stopped targets take extra damage in Chronos Rage
@@ -2448,7 +2738,7 @@ export class GameEngine {
             name: canonicalSkill.name,
             skillId: canonicalSkill.id,
           });
-          soundEngine.playSfx('adapt');
+          this.playSfx('adapt');
           this.pool.spawnFloatingText(
             defender.x,
             defender.y - 122,
@@ -2471,7 +2761,7 @@ export class GameEngine {
         defender.adaptedSkills.clear();
         defender.adaptedSkills.add(adaptKey);
         const adaptLabel = canonicalSkill ? canonicalSkill.name : adaptKey;
-        soundEngine.playSfx('adapt');
+        this.playSfx('adapt');
         this.pool.spawnBurst(defender.x, defender.y - 80, 18, '#FDE047', 90, 280, 4, 8, 0.5, this.settings.graphicsQuality);
         this.pool.spawnFloatingText(defender.x, defender.y - 118, `THÍCH NGHI: ${adaptLabel}!`, '#FDE047', true, 1.25);
       } else if (!defender.adaptedSkills.has(adaptKey)) {
@@ -2556,7 +2846,7 @@ export class GameEngine {
 
     if (!blocked) {
       if (isCrit) {
-        soundEngine.playSfx('crit');
+        this.playSfx('crit');
         this.hitStopTimer = 0.075;
         if (this.settings.cameraShake) this.camera.addShake(9, 0.2);
         if (this.settings.screenFlash) {
@@ -2564,7 +2854,7 @@ export class GameEngine {
           this.screenFlashAlpha = 0.18;
         }
       } else {
-        soundEngine.playSfx(Math.abs(kbX) > 260 ? 'heavy' : 'punch');
+        this.playSfx(Math.abs(kbX) > 260 ? 'heavy' : 'punch');
         this.hitStopTimer = 0.036;
         if (this.settings.cameraShake) this.camera.addShake(4.5, 0.12);
       }
@@ -2652,7 +2942,7 @@ export class GameEngine {
             pr.vy = -pr.vy * 0.8;
             pr.damage *= target.isRageActive ? 1.4 : 1.0;
             pr.hitTargets = 0;
-            soundEngine.playSfx('block');
+            this.playSfx('block');
             this.pool.spawnFloatingText(target.x, target.y - 95, 'PHẢN ĐẠN!', '#EF4444', false, 1.0);
             continue;
           }
@@ -2709,7 +2999,7 @@ export class GameEngine {
     const owner = this.fighters[pr.ownerIndex];
     const target = this.fighters[1 - pr.ownerIndex];
     const rad = pr.explodeRadius || 90;
-    soundEngine.playSfx('explosion');
+    this.playSfx('explosion');
     this.pool.spawnExplosion(pr.x, pr.y, rad, pr.color, this.settings.graphicsQuality);
     if (this.settings.cameraShake) this.camera.addShake(7, 0.2);
 
@@ -2763,7 +3053,7 @@ export class GameEngine {
         }
       } else if (z.kind === 'mine') {
         if (Math.abs(enemy.x - z.x) < z.radius && enemy.y > z.y - 55) {
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           this.pool.spawnExplosion(z.x, z.y - 20, 100, '#EF4444', this.settings.graphicsQuality);
           this.applyDamage(owner, enemy, z.damagePerTick, 'boom_mine', 'explosive', owner.facing * 260, -450, false, 0.4, true);
           this.zones.splice(i, 1);
@@ -2811,7 +3101,7 @@ export class GameEngine {
       // Expiration triggers (Lightning strikes, Delayed Bombs, Black Hole implosion)
       if (z.life <= 0) {
         if (z.kind === 'lightning_warn') {
-          soundEngine.playSfx('thunder');
+          this.playSfx('thunder');
           this.pool.spawnExplosion(z.x, z.y - 25, z.radius * 1.4, '#FDE047', this.settings.graphicsQuality);
           if (this.settings.cameraShake) this.camera.addShake(8, 0.22);
           for (const f of this.fighters) {
@@ -2825,13 +3115,13 @@ export class GameEngine {
             }
           }
         } else if (z.kind === 'delayed_bomb') {
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           this.pool.spawnExplosion(z.x, z.y - 16, z.radius, z.color, this.settings.graphicsQuality);
           if (Math.hypot(enemy.x - z.x, enemy.y - z.y) < z.radius + 20) {
             this.applyDamage(owner, enemy, z.damagePerTick, 'bomb', 'explosive', owner.facing * 260, -280, false, 0.3, false);
           }
         } else if (z.kind === 'black_hole') {
-          soundEngine.playSfx('explosion');
+          this.playSfx('explosion');
           this.pool.spawnExplosion(z.x, z.y, z.radius, '#8B5CF6', this.settings.graphicsQuality);
           if (Math.hypot(enemy.x - z.x, enemy.y - 45 - z.y) < z.radius) {
             this.applyDamage(owner, enemy, 65, 'grav_hole', 'gravity', owner.facing * 320, -340, false, 0.4, true);
@@ -2893,12 +3183,18 @@ export class GameEngine {
   }
 
   private handleRoundKO(): void {
-    soundEngine.playSfx('heavy');
+    this.playSfx('heavy');
     if (this.settings.cameraShake) this.camera.addShake(14, 0.4);
     const p1 = this.fighters[0];
     const p2 = this.fighters[1];
 
-    if (p1.hp <= 0 && p2.hp > 0) {
+    if (this.kothZone && this.kothZone.progress[0] >= 100) {
+      p1.roundsWon += 1;
+      p2.hp = 0;
+    } else if (this.kothZone && this.kothZone.progress[1] >= 100) {
+      p2.roundsWon += 1;
+      p1.hp = 0;
+    } else if (p1.hp <= 0 && p2.hp > 0) {
       p2.roundsWon += 1;
       p2.kills += 1;
     } else if (p2.hp <= 0 && p1.hp > 0) {
@@ -2910,31 +3206,90 @@ export class GameEngine {
       p2.roundsWon += 1;
     }
 
-    this.roundEndTimer = 2.0;
+    this.roundEndTimer = 2.1;
     this.emitHud();
   }
 
   private handleRoundTimeOut(): void {
     const p1 = this.fighters[0];
     const p2 = this.fighters[1];
-    const p1Pct = p1.hp / p1.maxHp;
-    const p2Pct = p2.hp / p2.maxHp;
-    if (p1Pct > p2Pct) {
-      p1.roundsWon += 1;
-    } else if (p2Pct > p1Pct) {
-      p2.roundsWon += 1;
+    if (this.kothZone && this.kothZone.progress[0] !== this.kothZone.progress[1]) {
+      if (this.kothZone.progress[0] > this.kothZone.progress[1]) p1.roundsWon += 1;
+      else p2.roundsWon += 1;
     } else {
-      p1.roundsWon += 1;
-      p2.roundsWon += 1;
+      const p1Pct = p1.hp / p1.maxHp;
+      const p2Pct = p2.hp / p2.maxHp;
+      if (p1Pct > p2Pct) p1.roundsWon += 1;
+      else if (p2Pct > p1Pct) p2.roundsWon += 1;
+      else {
+        p1.roundsWon += 1;
+        p2.roundsWon += 1;
+      }
     }
-    this.roundEndTimer = 2.0;
+    this.roundEndTimer = 1.8;
     this.emitHud();
   }
 
   private advanceRoundOrFinish(): void {
-    const roundsNeeded = Math.ceil(this.config.totalRounds / 2);
     const p1 = this.fighters[0];
     const p2 = this.fighters[1];
+
+    // Survival Mode: Endless waves until P1 is KO'd!
+    if (this.config.mode === 'survival') {
+      if (p1.hp <= 0) {
+        this.finishMatch();
+        return;
+      }
+      this.survivalWave += 1;
+      this.currentRound = this.survivalWave;
+      this.roundIntroTimer = 1.3;
+      this.timeRemaining = this.config.roundTime === 0 ? -1 : this.config.roundTime;
+      this.zones = [];
+      this.minions = [];
+      this.pool.clearAll();
+      this.botAi.reset();
+
+      // Heal P1 by 32% Max HP & reset cooldowns
+      p1.x = this.map.worldWidth * 0.36;
+      p1.y = this.map.groundY;
+      p1.vx = 0;
+      p1.vy = 0;
+      p1.facing = 1;
+      p1.hp = Math.min(p1.maxHp, Math.round(p1.hp + p1.maxHp * 0.32));
+      p1.delayedHp = p1.hp;
+      p1.skillCooldowns = [0, 0, 0];
+      p1.stunTimer = 0;
+      p1.rootTimer = 0;
+      p1.slowTimer = 0;
+      p1.burnTimer = 0;
+      p1.freezeTimer = 0;
+      p1.timeStopTimer = 0;
+      p1.milkCharge = 0;
+      p1.activeBeam = null;
+      p1.animState = 'idle';
+      p1.copyLockedThisRound = p1.copyUsedThisRound;
+      p1.copyUsedThisRound = false;
+      if (p1.copyLockedThisRound) p1.skillCooldowns[1] = 999;
+      p1.copiedSkill = null;
+      p1.adaptationCounts = {};
+      p1.adaptedSkills.clear();
+
+      // Spawn fresh scaled Bot enemy for next Wave!
+      const nextChar = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+      const freshEnemy = this.createFighter(1, nextChar, [], this.map.worldWidth * 0.64);
+      const hpScale = Math.min(1.85, 0.92 + this.survivalWave * 0.09);
+      const dmgScale = Math.min(1.55, 0.92 + this.survivalWave * 0.06);
+      freshEnemy.maxHp = Math.round(freshEnemy.maxHp * hpScale);
+      freshEnemy.hp = freshEnemy.maxHp;
+      freshEnemy.delayedHp = freshEnemy.maxHp;
+      freshEnemy.baseDamage = freshEnemy.baseDamage * dmgScale;
+      freshEnemy.facing = -1;
+      this.fighters[1] = freshEnemy;
+      this.emitHud();
+      return;
+    }
+
+    const roundsNeeded = Math.ceil(this.config.totalRounds / 2);
 
     if (
       p1.roundsWon >= roundsNeeded ||
@@ -2988,6 +3343,7 @@ export class GameEngine {
       f.adaptationCounts = {};
       f.adaptedSkills.clear();
     }
+    this.initModeForRound();
     this.emitHud();
   }
 
@@ -2997,28 +3353,48 @@ export class GameEngine {
     const p2 = this.fighters[1];
 
     let winner: 'p1' | 'p2' | 'draw' = 'draw';
-    if (p1.roundsWon > p2.roundsWon) winner = 'p1';
-    else if (p2.roundsWon > p1.roundsWon) winner = 'p2';
+    if (this.config.mode === 'survival') {
+      winner = this.survivalWave >= 3 ? 'p1' : 'p2';
+    } else if (p1.roundsWon > p2.roundsWon) {
+      winner = 'p1';
+    } else if (p2.roundsWon > p1.roundsWon) {
+      winner = 'p2';
+    }
 
-    soundEngine.playMusic('none');
-    soundEngine.playSfx(winner === 'p1' ? 'victory' : 'defeat');
+    if (!this.isDemo) {
+      soundEngine.playMusic('none');
+      this.playSfx(winner === 'p1' ? 'victory' : 'defeat');
+    }
 
     // Calculate Hardcore Scarce Currency Rewards (Anti-farming)
     const breakdown: { label: string; amount: number }[] = [];
-    const isBotMatch = this.config.mode === 'vs_bot';
+    const isBotMatch = this.config.mode !== 'local_1v1';
     const diff = this.config.botDifficulty;
 
     if (!isBotMatch) {
-      breakdown.push({ label: 'Chế độ 1v1 Local (Không thưởng xu)', amount: 0 });
+      breakdown.push({ label: 'Chế độ 1v1 Đối Kháng (Không thưởng xu)', amount: 0 });
+    } else if (this.config.mode === 'survival') {
+      const wavesCleared = Math.max(0, this.survivalWave - (p1.hp <= 0 ? 1 : 0));
+      if (diff === 'easy') {
+        breakdown.push({ label: `Survival Wave ${this.survivalWave} (Easy)`, amount: wavesCleared });
+      } else {
+        const diffRate = diff === 'expert' ? 9 : diff === 'hard' ? 6 : 4;
+        const waveCoins = wavesCleared * diffRate;
+        if (waveCoins > 0) {
+          breakdown.push({ label: `Vượt ${wavesCleared} Wave Survival`, amount: waveCoins });
+        }
+      }
     } else if (winner !== 'p1') {
       breakdown.push({ label: 'Thất bại / Hòa (Chỉ thắng Bot mới nhận xu)', amount: 0 });
     } else {
       const roundScale = this.config.totalRounds === 1 ? 0.5 : this.config.totalRounds === 5 ? 1.25 : 1;
       const baseWin =
         diff === 'expert' ? 30 : diff === 'hard' ? 16 : diff === 'normal' ? 8 : 3;
-      const scaledWin = Math.max(1, Math.floor(baseWin * roundScale));
+      const modeMult =
+        this.config.mode === 'random_chaos' || this.config.mode === 'koth' ? 1.15 : 1;
+      const scaledWin = Math.max(1, Math.floor(baseWin * roundScale * modeMult));
       breakdown.push({
-        label: `Thắng Bot ${diff.toUpperCase()} (BO${this.config.totalRounds})`,
+        label: `Thắng ${this.config.mode.toUpperCase()} (${diff.toUpperCase()})`,
         amount: scaledWin,
       });
 
@@ -3054,19 +3430,70 @@ export class GameEngine {
       }
     };
 
+    const hardOrExpert = diff === 'hard' || diff === 'expert';
     checkAch('ach_first_win', winner === 'p1' && isBotMatch && diff !== 'easy');
     checkAch('ach_combo_10', isBotMatch && diff !== 'easy' && p1.maxCombo >= 12);
-    checkAch(
-      'ach_combo_20',
-      isBotMatch && (diff === 'hard' || diff === 'expert') && p1.maxCombo >= 22
-    );
+    checkAch('ach_combo_20', isBotMatch && hardOrExpert && p1.maxCombo >= 22);
+    checkAch('ach_combo_35', isBotMatch && hardOrExpert && p1.maxCombo >= 35);
     checkAch(
       'ach_expert_bot',
       winner === 'p1' && isBotMatch && diff === 'expert' && this.config.totalRounds >= 3
     );
     checkAch(
+      'ach_expert_flawless',
+      winner === 'p1' &&
+        isBotMatch &&
+        this.config.mode !== 'survival' &&
+        diff === 'expert' &&
+        this.config.totalRounds >= 3 &&
+        p2.roundsWon === 0
+    );
+    checkAch(
+      'ach_clutch_comeback',
+      winner === 'p1' &&
+        isBotMatch &&
+        this.config.mode !== 'survival' &&
+        hardOrExpert &&
+        this.p1MinHpPct <= 0.1
+    );
+    checkAch(
+      'ach_no_acc_expert',
+      winner === 'p1' &&
+        isBotMatch &&
+        this.config.mode !== 'survival' &&
+        diff === 'expert' &&
+        this.config.totalRounds >= 3 &&
+        this.config.p1Accessories.length === 0
+    );
+    checkAch(
+      'ach_survival_5',
+      this.config.mode === 'survival' && diff !== 'easy' && this.survivalWave >= 5
+    );
+    checkAch(
+      'ach_survival_10',
+      this.config.mode === 'survival' && hardOrExpert && this.survivalWave >= 10
+    );
+    checkAch(
+      'ach_koth_master',
+      this.config.mode === 'koth' &&
+        winner === 'p1' &&
+        diff !== 'easy' &&
+        this.saveData.stats.kothWins + 1 >= 5
+    );
+    checkAch(
+      'ach_chaos_master',
+      this.config.mode === 'random_chaos' &&
+        winner === 'p1' &&
+        hardOrExpert &&
+        this.saveData.stats.chaosWins + 1 >= 5
+    );
+    checkAch(
       'ach_ten_kills',
       isBotMatch && diff !== 'easy' && this.saveData.stats.totalKills + p1.kills >= 50
+    );
+    checkAch(
+      'ach_kills_200',
+      isBotMatch && diff !== 'easy' && this.saveData.stats.totalKills + p1.kills >= 200
     );
 
     const coinsEarned = breakdown.reduce((sum, b) => sum + b.amount, 0);
@@ -3098,6 +3525,9 @@ export class GameEngine {
       coinsEarned,
       coinBreakdown: breakdown,
       unlockedAchievements: unlockedAch,
+      survivalWave: this.config.mode === 'survival' ? this.survivalWave : undefined,
+      p1MinHpPct: this.p1MinHpPct,
+      hadAccessories: this.config.p1Accessories.length > 0,
     });
   }
 
@@ -3145,15 +3575,20 @@ export class GameEngine {
     }
   }
 
-  private emitHud(): void {
+  private buildHudSnapshot(): HudSnapshot {
     const mapSnap = (f: FighterEntity, opp: FighterEntity) => {
       const rel = getCounterRelation(f.def.id, opp.def.id);
+      const koDraining = f.hp <= 0 && this.roundEndTimer > 0;
+      const shownHp = koDraining ? Math.max(0, Math.ceil(f.delayedHp)) : Math.ceil(f.hp);
+      const shownDelayedHp = koDraining
+        ? Math.min(f.maxHp, Math.ceil(f.delayedHp + (f.delayedHp > 0 ? f.maxHp * 0.035 : 0)))
+        : Math.ceil(f.delayedHp);
       return {
         id: f.def.id,
         name: f.def.name,
-        hp: Math.ceil(f.hp),
+        hp: shownHp,
         maxHp: f.maxHp,
-        delayedHp: Math.ceil(f.delayedHp),
+        delayedHp: shownDelayedHp,
         rage: Math.round(f.rage),
         isRageActive: f.isRageActive,
         rageRemaining: f.rageRemaining,
@@ -3179,16 +3614,24 @@ export class GameEngine {
 
     let roundBanner: string | null = null;
     if (this.roundIntroTimer > 0.45) {
-      roundBanner = `ROUND ${this.currentRound}`;
+      roundBanner =
+        this.config.mode === 'survival'
+          ? `WAVE ${this.survivalWave}`
+          : `ROUND ${this.currentRound}`;
     } else if (this.roundIntroTimer > 0) {
       roundBanner = 'FIGHT!';
     } else if (this.roundEndTimer > 0) {
-      roundBanner = this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0 ? 'K.O!' : 'TIME UP!';
+      if (this.kothZone && (this.kothZone.progress[0] >= 100 || this.kothZone.progress[1] >= 100)) {
+        roundBanner = 'HILL CAPTURED!';
+      } else {
+        roundBanner = this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0 ? 'K.O!' : 'TIME UP!';
+      }
     }
 
-    this.onHudUpdate({
+    return {
       p1: mapSnap(this.fighters[0], this.fighters[1]),
       p2: mapSnap(this.fighters[1], this.fighters[0]),
+      mode: this.config.mode,
       currentRound: this.currentRound,
       totalRounds: this.config.totalRounds,
       timeRemaining: this.timeRemaining,
@@ -3196,7 +3639,16 @@ export class GameEngine {
       weatherTransition: 0,
       roundBanner,
       isMatchOver: this.isMatchOver,
-    });
+      kothProgress: this.kothZone ? [...this.kothZone.progress] as [number, number] : undefined,
+      kothOwner: this.kothZone ? this.kothZone.owner : undefined,
+      kothContested: this.kothZone ? this.kothZone.contested : undefined,
+      survivalWave: this.config.mode === 'survival' ? this.survivalWave : undefined,
+      chaosModifierName: this.chaosModifier ? this.chaosModifier.name : null,
+    };
+  }
+
+  private emitHud(): void {
+    this.onHudUpdate(this.buildHudSnapshot());
   }
 
   private render(): void {
@@ -3215,7 +3667,8 @@ export class GameEngine {
       this.screenFlashAlpha,
       this.screenFlashColor,
       this.settings.graphicsQuality,
-      this.config.mode === 'vs_bot' ? 'BOT' : 'P2'
+      this.config.mode !== 'local_1v1' ? 'BOT' : 'P2',
+      this.kothZone
     );
   }
 }

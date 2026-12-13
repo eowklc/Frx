@@ -72,6 +72,9 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalCrits: 0,
     totalCoinsEarned: 0,
     unlockedAchievements: [],
+    bestSurvivalWave: 0,
+    kothWins: 0,
+    chaosWins: 0,
   },
   missions: createInitialMissionState(),
 };
@@ -132,6 +135,9 @@ export function loadSaveData(): SaveData {
         unlockedAchievements: Array.isArray(parsed.stats?.unlockedAchievements)
           ? parsed.stats.unlockedAchievements.filter((id): id is string => typeof id === 'string')
           : [],
+        bestSurvivalWave: safeNum(parsed.stats?.bestSurvivalWave, 0),
+        kothWins: safeNum(parsed.stats?.kothWins, 0),
+        chaosWins: safeNum(parsed.stats?.chaosWins, 0),
       },
       missions: syncMissionPeriods(parsed.missions),
     };

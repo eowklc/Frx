@@ -52,7 +52,15 @@ export class GameRenderer {
     screenFlashAlpha: number,
     screenFlashColor: string,
     quality: GraphicsQuality,
-    p2Tag = 'P2'
+    p2Tag = 'P2',
+    kothZone: {
+      x: number;
+      y: number;
+      radius: number;
+      owner: -1 | 0 | 1;
+      contested: boolean;
+      progress: [number, number];
+    } | null = null
   ): void {
     if (viewportW <= 0 || viewportH <= 0 || !Number.isFinite(camera.zoom) || camera.zoom <= 0) {
       return;
@@ -76,6 +84,10 @@ export class GameRenderer {
 
     // 4. World Ground & Platforms
     this.drawWorldStage(ctx, map, time);
+
+    if (kothZone) {
+      this.drawKothZone(ctx, kothZone, time);
+    }
 
     // 5. Ground Zones (Puddles, Ice, Grass, Heal, Mines, Black Holes, Lightning Warnings)
     for (const z of zones) {
@@ -352,6 +364,82 @@ export class GameRenderer {
       ctx.lineWidth = 2;
       ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
     }
+  }
+
+  private drawKothZone(
+    ctx: CanvasRenderingContext2D,
+    zone: {
+      x: number;
+      y: number;
+      radius: number;
+      owner: -1 | 0 | 1;
+      contested: boolean;
+      progress: [number, number];
+    },
+    time: number
+  ): void {
+    ctx.save();
+    const color = zone.contested
+      ? '#FACC15'
+      : zone.owner === 0
+        ? '#EF4444'
+        : zone.owner === 1
+          ? '#3B82F6'
+          : '#F59E0B';
+    const pulse = 0.85 + Math.sin(time * 5) * 0.15;
+
+    // Vertical beacon light beam
+    const beamGrad = ctx.createLinearGradient(zone.x, zone.y - 260, zone.x, zone.y);
+    beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+    beamGrad.addColorStop(
+      1,
+      zone.owner === 0
+        ? 'rgba(239, 68, 68, 0.22)'
+        : zone.owner === 1
+          ? 'rgba(59, 130, 246, 0.22)'
+          : 'rgba(250, 204, 21, 0.20)'
+    );
+    ctx.fillStyle = beamGrad;
+    ctx.fillRect(zone.x - zone.radius, zone.y - 260, zone.radius * 2, 260);
+
+    // Zone floor boundary markers
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(zone.x, zone.y, zone.radius, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Floating Crown glyph above zone center
+    const cy = zone.y - 175 + Math.sin(time * 3.5) * 7;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.85 * pulse;
+    ctx.beginPath();
+    ctx.moveTo(zone.x - 16, cy + 8);
+    ctx.lineTo(zone.x - 18, cy - 8);
+    ctx.lineTo(zone.x - 7, cy + 1);
+    ctx.lineTo(zone.x, cy - 12);
+    ctx.lineTo(zone.x + 7, cy + 1);
+    ctx.lineTo(zone.x + 18, cy - 8);
+    ctx.lineTo(zone.x + 16, cy + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
+    ctx.font = '800 13px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(
+      zone.contested
+        ? 'CONTESTED'
+        : zone.owner === 0
+          ? 'P1 HILL'
+          : zone.owner === 1
+            ? 'P2/BOT HILL'
+            : 'KING ZONE',
+      zone.x,
+      cy + 24
+    );
+    ctx.restore();
   }
 
   private drawGroundZone(ctx: CanvasRenderingContext2D, z: GroundZone, time: number): void {

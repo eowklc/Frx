@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun } from 'lucide-react';
+import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun, Crown, ShieldAlert, Shuffle, Skull } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
 import { ACCESSORIES } from '../game/shopData';
@@ -118,38 +118,49 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             1. Mode & Rules
           </h2>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => {
-                soundEngine.playSfx('click');
-                setMode('vs_bot');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold border transition-colors ${
-                mode === 'vs_bot'
-                  ? 'bg-red-600 border-red-500 text-white'
-                  : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-600'
-              }`}
-            >
-              <Bot className="w-4 h-4" />
-              1P vs Bot
-            </button>
-            <button
-              onClick={() => {
-                soundEngine.playSfx('click');
-                setMode('local_1v1');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold border transition-colors ${
-                mode === 'local_1v1'
-                  ? 'bg-blue-600 border-blue-500 text-white'
-                  : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-600'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              1v1 Local
-            </button>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'vs_bot', label: '1P vs Bot', icon: Bot, activeClass: 'bg-red-600 border-red-500 text-white' },
+                { id: 'local_1v1', label: '1v1 Đối Kháng', icon: Users, activeClass: 'bg-blue-600 border-blue-500 text-white' },
+                { id: 'koth', label: 'King of the Hill', icon: Crown, activeClass: 'bg-amber-500 border-amber-400 text-slate-950' },
+                { id: 'survival', label: 'Survival', icon: ShieldAlert, activeClass: 'bg-emerald-600 border-emerald-500 text-white' },
+                { id: 'random_chaos', label: 'Random Chaos', icon: Shuffle, activeClass: 'bg-purple-600 border-purple-500 text-white' },
+                { id: 'sudden_death', label: 'Tử Chiến', icon: Skull, activeClass: 'bg-rose-600 border-rose-500 text-white' },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    setMode(item.id);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    active
+                      ? item.activeClass
+                      : 'bg-[#0F131F] border-slate-800 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {mode === 'vs_bot' && (
+          <div className="text-[11px] text-slate-400 bg-[#0F131F] border border-slate-800 rounded-lg px-3 py-2 leading-snug">
+            {mode === 'vs_bot' && 'Đấu đối kháng tiêu chuẩn với Bot AI theo thể thức BO.'}
+            {mode === 'local_1v1' && 'Hai người chơi cùng chiến đấu trên một bàn phím hoặc màn hình.'}
+            {mode === 'koth' && 'Chiếm giữ vùng Vương Miện phát sáng đạt 100% hoặc hạ gục đối thủ để thắng Round.'}
+            {mode === 'survival' && 'Đối đầu liên tiếp vô tận các Wave kẻ địch mạnh dần với hồi +32% HP mỗi Wave.'}
+            {mode === 'random_chaos' && 'Mỗi 12 giây sàn đấu biến đổi ngẫu nhiên: Trọng lực thấp, Siêu tốc, Bão chí mạng hoặc Mưa thiên thạch!'}
+            {mode === 'sudden_death' && 'Khởi đầu chỉ còn 45% Máu tối đa và sát thương tăng gấp 2.0 lần!'}
+          </div>
+
+          {mode !== 'local_1v1' && (
             <div className="space-y-1.5">
               <label className="text-xs text-slate-400 font-medium">Độ khó Bot AI</label>
               <div className="grid grid-cols-4 gap-1.5">
@@ -173,21 +184,27 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs text-slate-400 font-medium">Số Round</label>
-              <div className="flex gap-1.5">
-                {[1, 3, 5].map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setTotalRounds(r)}
-                    className={`flex-1 py-1.5 text-xs font-mono-num font-bold rounded border ${
-                      totalRounds === r
-                        ? 'bg-sky-500 border-sky-400 text-slate-950'
-                        : 'bg-[#0F131F] border-slate-800 text-slate-300'
-                    }`}
-                  >
-                    BO{r}
-                  </button>
-                ))}
-              </div>
+              {mode === 'survival' ? (
+                <div className="py-1.5 px-2.5 bg-[#0F131F] border border-emerald-500/40 rounded text-xs font-mono-num text-emerald-300 text-center font-bold">
+                  Vô tận (Wave)
+                </div>
+              ) : (
+                <div className="flex gap-1.5">
+                  {[1, 3, 5].map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => setTotalRounds(r)}
+                      className={`flex-1 py-1.5 text-xs font-mono-num font-bold rounded border ${
+                        totalRounds === r
+                          ? 'bg-sky-500 border-sky-400 text-slate-950'
+                          : 'bg-[#0F131F] border-slate-800 text-slate-300'
+                      }`}
+                    >
+                      BO{r}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -235,7 +252,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               />
             </label>
             <div className="pt-1.5 text-[11px] text-amber-300/90 leading-snug">
-              Lưu ý: Chỉ thắng Bot Normal trở lên mới tính nhiệm vụ &amp; thưởng xu trọn vẹn (1v1 Local không thưởng xu).
+              Lưu ý: Chỉ đấu Bot Normal trở lên mới tính nhiệm vụ &amp; thưởng xu trọn vẹn (1v1 Đối Kháng không thưởng xu).
             </div>
           </div>
         </div>
@@ -369,7 +386,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             <h2 className="font-display text-lg font-bold uppercase text-white">
               3. Select Fighter for{' '}
               <span className={selectingFor === 0 ? 'text-red-400' : 'text-blue-400'}>
-                {selectingFor === 0 ? 'Player 1' : mode === 'vs_bot' ? 'Bot (P2)' : 'Player 2'}
+                {selectingFor === 0 ? 'Player 1' : mode !== 'local_1v1' ? 'Bot (P2)' : 'Player 2'}
               </span>
             </h2>
             <div className="flex gap-1.5">
@@ -397,8 +414,8 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               const owned = unlockedCharacters.includes(char.id);
               const isP1 = p1Id === char.id;
               const isP2 = p2Id === char.id;
-              // Bot can pick any character in vs_bot mode so you can fight against shop bosses too, or player can pick owned chars!
-              const selectable = owned || (selectingFor === 1 && mode === 'vs_bot');
+              // Bot can pick any character in AI modes so you can fight against shop bosses too, or player can pick owned chars!
+              const selectable = owned || (selectingFor === 1 && mode !== 'local_1v1');
 
               return (
                 <button
@@ -443,7 +460,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-blue-400">
-              {mode === 'vs_bot' ? `Bot (${botDifficulty})` : 'Player 2'}
+              {mode !== 'local_1v1' ? `Bot (${botDifficulty})` : 'Player 2'}
             </span>
             <span className="text-[11px] text-slate-400">
               {selectingFor === 1 ? 'Đang chọn...' : 'Nhấn để đổi'}

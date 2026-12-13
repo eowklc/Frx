@@ -1,382 +1,320 @@
-import { ParticlePool } from './particles';
-import { GameRenderer } from './renderer';
-import { FighterAnimState } from './types';
-
-interface MatchupPair {
-  leftId: string;
-  rightId: string;
-  leftColor: string;
-  rightColor: string;
-}
-
-const SHOWCASE_PAIRS: MatchupPair[] = [
-  { leftId: 'mahoraga', rightId: 'ninja', leftColor: '#F59E0B', rightColor: '#818CF8' },
-  { leftId: 'kensei', rightId: 'volt', leftColor: '#F43F5E', rightColor: '#FACC15' },
-  { leftId: 'pyra', rightId: 'glacius', leftColor: '#F97316', rightColor: '#22D3EE' },
-  { leftId: 'doraemon', rightId: 'baoc', leftColor: '#38BDF8', rightColor: '#FB923C' },
-  { leftId: 'chronos', rightId: 'titan', leftColor: '#2DD4BF', rightColor: '#94A3B8' },
-];
-
-interface ShowcaseBolt {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  color: string;
-  radius: number;
-  life: number;
-}
+import { CHARACTERS, getCharacterById } from './characters';
+import { GameEngine } from './engine';
+import { MAPS } from './maps';
+import { DEFAULT_SAVE_DATA, DEFAULT_SETTINGS } from './storage';
+import { HudSnapshot, MatchConfig } from './types';
+import { WEATHER_CATALOG } from './weather';
 
 export class MenuBattleShowcase {
-  private renderer = new GameRenderer();
-  private pool = new ParticlePool(260);
-  private bolts: ShowcaseBolt[] = [];
+  private engine: GameEngine | null = null;
+  private matchClock = 0;
 
-  private elapsed = 0;
-  private pairIndex = 0;
-  private phaseTimer = 0;
-  private beatStep = -1;
-  private shakeMag = 0;
+  private pickPairAndMap(): { mapId: string; p1Id: string; p2Id: string } {
+    const map = MAPS[Math.floor(Math.random() * MAPS.length)] || MAPS[0];
+    const p1 = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)] || CHARACTERS[0];
+    const others = CHARACTERS.filter((c) => c.id !== p1.id);
+    const p2 = others[Math.floor(Math.random() * others.length)] || CHARACTERS[1];
+    return { mapId: map.id, p1Id: p1.id, p2Id: p2.id };
+  }
 
-  private embers = Array.from({ length: 48 }, () => ({
-    x: Math.random(),
-    y: Math.random(),
-    vy: -0.04 - Math.random() * 0.08,
-    vx: (Math.random() - 0.5) * 0.02,
-    r: 1.5 + Math.random() * 2.5,
-    a: 0.25 + Math.random() * 0.45,
-    c: Math.random() < 0.55 ? '#F59E0B' : '#EF4444',
-  }));
+  private ensureEngine(canvas: HTMLCanvasElement): GameEngine {
+    if (this.engine) return this.engine;
+    const { mapId, p1Id, p2Id } = this.pickPairAndMap();
+    const config: MatchConfig = {
+      mode: 'vs_bot',
+      botDifficulty: 'hard',
+      mapId,
+      p1CharacterId: p1Id,
+      p2CharacterId: p2Id,
+      p1Accessories: [],
+      p2Accessories: [],
+      accessoryLevels: {},
+      roundTime: 90,
+      totalRounds: 3,
+      weather: 'random',
+      dynamicWeather: true,
+      rageEnabled: true,
+      weatherEffectsEnabled: true,
+    };
+
+    this.engine = new GameEngine(
+      canvas,
+      config,
+      { ...DEFAULT_SETTINGS, soundEnabled: false },
+      DEFAULT_SAVE_DATA,
+      () => {},
+      () => {},
+      undefined,
+      true
+    );
+    return this.engine;
+  }
 
   public updateAndDraw(ctx: CanvasRenderingContext2D, w: number, h: number, dt: number): void {
     if (w <= 0 || h <= 0 || !Number.isFinite(dt) || dt <= 0) return;
-    const safeDt = Math.min(0.05, dt);
-    this.elapsed += safeDt;
-    this.phaseTimer += safeDt;
-    this.shakeMag = Math.max(0, this.shakeMag - safeDt * 28);
+    const engine = this.ensureEngine(ctx.canvas);
+    this.matchClock += dt;
 
-    const cycleDuration = 9.5;
-    if (this.phaseTimer >= cycleDuration) {
-      this.phaseTimer = 0;
-      this.beatStep = -1;
-      this.pairIndex = (this.pairIndex + 1) % SHOWCASE_PAIRS.length;
-      this.bolts = [];
-    }
+    const hud = engine.stepDemo(dt, w, h);
 
-    const pair = SHOWCASE_PAIRS[this.pairIndex];
-    const t = this.phaseTimer;
-    const groundY = h * 0.81;
-    const centerX = w * 0.46;
-    const spread = Math.min(w * 0.26, 260);
+    // Draw authentic battle HUD overlay onto the video feed
+    this.drawBattleHud(ctx, w, h, hud);
 
-    // Choreographed fighter positions & animations
-    let lx = centerX - spread;
-    let ly = groundY;
-    let rx = centerX + spread;
-    let ry = groundY;
-    let lFacing: 1 | -1 = 1;
-    let rFacing: 1 | -1 = -1;
-    let lState: FighterAnimState = 'idle';
-    let rState: FighterAnimState = 'idle';
-    let lFlash = false;
-    let rFlash = false;
-    let lRage = false;
-    let rRage = false;
-
-    const triggerBeat = (step: number, fn: () => void) => {
-      if (this.beatStep < step) {
-        this.beatStep = step;
-        fn();
-      }
-    };
-
-    if (t < 1.3) {
-      // Phase 1: Sprint & Dash-in
-      const p = t / 1.3;
-      lx = centerX - spread * (1 - p * 0.72);
-      rx = centerX + spread * (1 - p * 0.72);
-      lState = p > 0.7 ? 'dash' : 'run';
-      rState = p > 0.7 ? 'dash' : 'run';
-    } else if (t < 3.4) {
-      // Phase 2: Rapid Melee Exchange
-      const local = t - 1.3;
-      const clashOsc = Math.sin(local * 10);
-      lx = centerX - 58 - Math.abs(clashOsc) * 18;
-      rx = centerX + 58 + Math.abs(clashOsc) * 18;
-      if (local < 0.7) {
-        lState = 'attack';
-        rState = 'block';
-        rFlash = Math.sin(local * 28) > 0.6;
-        triggerBeat(1, () => {
-          this.pool.spawnHitEffect(centerX + 20, groundY - 68, pair.leftColor, false, 'high');
-          this.pool.spawnSlashTrail(centerX, groundY - 68, 0.2, 68, pair.leftColor);
-          this.shakeMag = 4;
-        });
-      } else if (local < 1.4) {
-        lState = 'hurt';
-        rState = 'attack';
-        lFlash = Math.sin(local * 28) > 0.6;
-        triggerBeat(2, () => {
-          this.pool.spawnHitEffect(centerX - 24, groundY - 66, pair.rightColor, true, 'high');
-          this.pool.spawnSlashTrail(centerX, groundY - 66, Math.PI - 0.3, 76, pair.rightColor);
-          this.shakeMag = 7;
-        });
-      } else {
-        // Aerial launcher & dodge jump
-        const arc = Math.sin(((local - 1.4) / 0.7) * Math.PI);
-        lx = centerX - 90;
-        rx = centerX + 85;
-        ly = groundY - arc * 95;
-        ry = groundY - arc * 110;
-        lState = 'jump';
-        rState = 'attack';
-        triggerBeat(3, () => {
-          this.pool.spawnSlashTrail(centerX, groundY - 125, -0.4, 84, pair.rightColor);
-        });
-      }
-    } else if (t < 5.7) {
-      // Phase 3: Ranged Skill Clash!
-      const local = t - 3.4;
-      lx = centerX - spread * 0.85;
-      rx = centerX + spread * 0.85;
-      lState = local < 1.0 ? 'skill' : 'idle';
-      rState = local < 1.0 ? 'skill' : 'idle';
-      lRage = local > 1.3;
-      rRage = local > 1.3;
-
-      triggerBeat(4, () => {
-        this.bolts.push(
-          { x: lx + 40, y: groundY - 65, vx: 520, vy: 0, color: pair.leftColor, radius: 18, life: 1.4 },
-          { x: rx - 40, y: groundY - 65, vx: -520, vy: 0, color: pair.rightColor, radius: 18, life: 1.4 }
-        );
-      });
-      triggerBeat(5, () => {
-        if (local > 0.4) {
-          this.pool.spawnExplosion(centerX, groundY - 65, 115, '#FACC15', 'high');
-          this.shakeMag = 10;
-        }
-      });
-      if (local > 0.45 && this.beatStep === 4) {
-        this.beatStep = 5;
-        this.bolts = [];
-        this.pool.spawnExplosion(centerX, groundY - 65, 125, '#FACC15', 'high');
-        this.shakeMag = 11;
-      }
-    } else if (t < 8.4) {
-      // Phase 4: Rage Mode Finisher Clash!
-      const local = t - 5.7;
-      lRage = true;
-      rRage = true;
-      if (local < 0.75) {
-        lx = centerX - spread * 0.78;
-        rx = centerX + spread * 0.78;
-        lState = 'skill';
-        rState = 'skill';
-        triggerBeat(6, () => {
-          this.pool.spawnBurst(lx, groundY - 60, 14, pair.leftColor, 80, 260, 3, 7, 0.45, 'high');
-          this.pool.spawnBurst(rx, groundY - 60, 14, pair.rightColor, 80, 260, 3, 7, 0.45, 'high');
-        });
-      } else if (local < 1.6) {
-        // Cross-slash anime teleport dash through center!
-        const p = (local - 0.75) / 0.85;
-        const arc = Math.sin(p * Math.PI);
-        lx = centerX - spread * 0.75 + spread * 1.5 * p;
-        rx = centerX + spread * 0.75 - spread * 1.5 * p;
-        ly = groundY - arc * 120;
-        ry = groundY - arc * 120;
-        lState = 'attack';
-        rState = 'attack';
-        if (p > 0.48) {
-          triggerBeat(7, () => {
-            this.pool.spawnExplosion(centerX, groundY - 125, 150, '#FFFFFF', 'high');
-            this.pool.spawnSlashTrail(centerX, groundY - 125, 0.45, 125, pair.leftColor);
-            this.pool.spawnSlashTrail(centerX, groundY - 125, Math.PI - 0.45, 125, pair.rightColor);
-            this.shakeMag = 14;
-          });
-        }
-      } else {
-        // Land back-to-back in dramatic pose!
-        lx = centerX + spread * 0.72;
-        rx = centerX - spread * 0.72;
-        lFacing = -1;
-        rFacing = 1;
-        lState = 'idle';
-        rState = 'idle';
-      }
-    } else {
-      // Phase 5: Smooth Dash-out to next pair
-      const p = (t - 8.4) / 1.1;
-      lx = centerX + spread * 0.72 + p * 320;
-      rx = centerX - spread * 0.72 - p * 320;
-      lFacing = 1;
-      rFacing = -1;
-      lState = 'dash';
-      rState = 'dash';
-    }
-
-    // Update bolts & particles
-    for (let i = this.bolts.length - 1; i >= 0; i--) {
-      const b = this.bolts[i];
-      b.life -= dt;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      if (Math.random() < 0.7) {
-        this.pool.spawnParticle(b.x, b.y, -b.vx * 0.15, (Math.random() - 0.5) * 40, 5, b.color, 0.25, 'spark');
-      }
-      if (b.life <= 0) this.bolts.splice(i, 1);
-    }
-
-    if (lRage && Math.random() < 0.4) {
-      this.pool.spawnParticle(lx + (Math.random() - 0.5) * 44, ly - 25, 0, -110, 4.5, '#F59E0B', 0.4, 'circle');
-    }
-    if (rRage && Math.random() < 0.4) {
-      this.pool.spawnParticle(rx + (Math.random() - 0.5) * 44, ry - 25, 0, -110, 4.5, '#F59E0B', 0.4, 'circle');
-    }
-    this.pool.update(dt);
-
-    // ================= DRAW SCENE =================
-    ctx.save();
-    const sx = (Math.random() - 0.5) * this.shakeMag;
-    const sy = (Math.random() - 0.5) * this.shakeMag;
-    ctx.translate(sx, sy);
-
-    // Background Gradient
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, '#070910');
-    bgGrad.addColorStop(0.65, '#101629');
-    bgGrad.addColorStop(1, '#1A1118');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(-20, -20, w + 40, h + 40);
-
-    // Dramatic Arena Spotlight
-    const spot = ctx.createRadialGradient(centerX, groundY - 120, 30, centerX, groundY - 120, w * 0.48);
-    spot.addColorStop(0, 'rgba(245, 158, 11, 0.16)');
-    spot.addColorStop(0.5, 'rgba(239, 68, 68, 0.08)');
-    spot.addColorStop(1, 'rgba(7, 9, 16, 0)');
-    ctx.fillStyle = spot;
-    ctx.fillRect(0, 0, w, h);
-
-    // Perspective Arena Floor
-    ctx.fillStyle = 'rgba(15, 20, 34, 0.82)';
-    ctx.fillRect(0, groundY, w, h - groundY + 20);
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, groundY);
-    ctx.lineTo(w, groundY);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-    ctx.lineWidth = 1;
-    for (let gx = -200; gx < w + 200; gx += 100) {
-      ctx.beginPath();
-      ctx.moveTo(gx, groundY);
-      ctx.lineTo(gx + (gx - centerX) * 0.55, h);
-      ctx.stroke();
-    }
-
-    // Floating Embers
-    for (const e of this.embers) {
-      e.x += e.vx * safeDt;
-      e.y += e.vy * safeDt;
-      if (e.y < -0.02) {
-        e.y = 1.02;
-        e.x = Math.random();
-      }
-      ctx.globalAlpha = e.a;
-      ctx.fillStyle = e.c;
-      ctx.beginPath();
-      ctx.arc(e.x * w, e.y * h, Math.max(0.5, e.r), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // Draw Left & Right Fighters using actual GameRenderer!
-    const charScale = Math.max(1.05, Math.min(1.55, w / 920));
-    const drawRig = (x: number, y: number, facing: 1 | -1, charId: string, state: FighterAnimState, flash: boolean, rage: boolean, idx: 0 | 1) => {
-      ctx.save();
-      ctx.translate(x, y);
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath();
-      ctx.ellipse(0, 3, 36 * charScale, 8 * charScale, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (rage) {
-        const pulse = 1 + Math.sin(this.elapsed * 14) * 0.08;
-        const rGrad = ctx.createRadialGradient(0, -55 * charScale, 8, 0, -55 * charScale, 82 * charScale * pulse);
-        rGrad.addColorStop(0, 'rgba(245, 158, 11, 0.45)');
-        rGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = rGrad;
-        ctx.beginPath();
-        ctx.arc(0, -55 * charScale, 82 * charScale * pulse, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.scale(facing * charScale, charScale);
-      this.renderer.drawCharacterRig(ctx, charId, state, this.elapsed, flash, rage, idx);
-      ctx.restore();
-    };
-
-    drawRig(lx, ly, lFacing, pair.leftId, lState, lFlash, lRage, 0);
-    drawRig(rx, ry, rFacing, pair.rightId, rState, rFlash, rRage, 1);
-
-    // Draw Projectiles
-    for (const b of this.bolts) {
-      const r = Math.max(1, b.radius);
-      ctx.fillStyle = b.color;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, r * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Draw Particles (Slashes, Explosions, Sparks)
-    for (const p of this.pool.particles) {
-      if (!p.active || p.maxLife <= 0) continue;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
-      if (p.shape === 'ring') {
-        const progress = Math.max(0, Math.min(1, 1 - p.life / p.maxLife));
-        const r = Math.max(2, p.size * (0.25 + progress * 0.9));
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(2, 6 * (1 - progress));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (p.shape === 'slash') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(1, 7 * p.alpha);
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(2, p.size), -0.85, 0.85);
-        ctx.stroke();
-      } else if (p.shape === 'spark') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(Math.atan2(p.vy, p.vx));
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size * 1.6, -p.size * 0.4, p.size * 3.2, p.size * 0.8);
-      } else {
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(0.5, p.size), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Subtle dark edge scrim so foreground text & cards stay ultra-crisp
+    // Subtle cinematic vignette & scrim so menu UI stays crisp while match video shines through
     const scrim = ctx.createLinearGradient(0, 0, w, 0);
-    scrim.addColorStop(0, 'rgba(7, 9, 16, 0.62)');
-    scrim.addColorStop(0.45, 'rgba(7, 9, 16, 0.18)');
-    scrim.addColorStop(1, 'rgba(7, 9, 16, 0.58)');
+    scrim.addColorStop(0, 'rgba(7, 9, 16, 0.52)');
+    scrim.addColorStop(0.5, 'rgba(7, 9, 16, 0.24)');
+    scrim.addColorStop(1, 'rgba(7, 9, 16, 0.56)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h);
+
+    if (hud.isMatchOver || this.matchClock > 55) {
+      this.matchClock = 0;
+      const next = this.pickPairAndMap();
+      engine.resetDemoMatch(next.mapId, next.p1Id, next.p2Id);
+    }
+  }
+
+  private drawRoundedRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+  ): void {
+    const radius = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  private drawBattleHud(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    hud: HudSnapshot
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+
+    const maxHudW = Math.min(w - 32, 1180);
+    const startX = (w - maxHudW) * 0.5;
+    const topY = Math.max(14, Math.min(26, h * 0.03));
+
+    const centerW = Math.max(82, Math.min(110, maxHudW * 0.11));
+    const sideW = (maxHudW - centerW - 24) * 0.5;
+    const p1X = startX;
+    const centerX = startX + sideW + 12;
+    const p2X = centerX + centerW + 12;
+    const barH = Math.max(14, Math.min(20, h * 0.024));
+
+    // P1 Header (Name + Round dots + HP text)
+    ctx.font = '800 16px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F87171';
+    ctx.fillText(hud.p1.name.toUpperCase(), p1X, topY + 12);
+
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(`${hud.p1.hp}/${hud.p1.maxHp}`, p1X + sideW, topY + 12);
+
+    // P1 HP Bar
+    const barY = topY + 18;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    this.drawRoundedRect(ctx, p1X, barY, sideW, barH, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const p1DelayPct = Math.max(0, Math.min(1, hud.p1.delayedHp / Math.max(1, hud.p1.maxHp)));
+    const p1HpPct = Math.max(0, Math.min(1, hud.p1.hp / Math.max(1, hud.p1.maxHp)));
+    if (p1DelayPct > 0) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.fillRect(p1X + 2, barY + 2, Math.max(0, (sideW - 4) * p1DelayPct), barH - 4);
+    }
+    if (p1HpPct > 0) {
+      const p1Grad = ctx.createLinearGradient(p1X, barY, p1X + sideW, barY);
+      p1Grad.addColorStop(0, '#DC2626');
+      p1Grad.addColorStop(1, '#FB7185');
+      ctx.fillStyle = p1Grad;
+      ctx.fillRect(p1X + 2, barY + 2, Math.max(0, (sideW - 4) * p1HpPct), barH - 4);
+    }
+
+    // P1 Rage Bar
+    const rageY = barY + barH + 5;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(p1X, rageY, sideW * 0.78, 7);
+    ctx.fillStyle = hud.p1.isRageActive || hud.p1.rage >= 100 ? '#FACC15' : '#F97316';
+    ctx.fillRect(p1X, rageY, sideW * 0.78 * Math.min(1, hud.p1.rage / 100), 7);
+
+    // P2 Header
+    ctx.font = '800 16px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#60A5FA';
+    ctx.fillText(hud.p2.name.toUpperCase(), p2X + sideW, topY + 12);
+
+    ctx.font = '700 12px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(`${hud.p2.hp}/${hud.p2.maxHp}`, p2X, topY + 12);
+
+    // P2 HP Bar (right-aligned)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    this.drawRoundedRect(ctx, p2X, barY, sideW, barH, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const p2DelayPct = Math.max(0, Math.min(1, hud.p2.delayedHp / Math.max(1, hud.p2.maxHp)));
+    const p2HpPct = Math.max(0, Math.min(1, hud.p2.hp / Math.max(1, hud.p2.maxHp)));
+    if (p2DelayPct > 0) {
+      const dw = (sideW - 4) * p2DelayPct;
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.fillRect(p2X + sideW - 2 - dw, barY + 2, dw, barH - 4);
+    }
+    if (p2HpPct > 0) {
+      const hw = (sideW - 4) * p2HpPct;
+      const p2Grad = ctx.createLinearGradient(p2X + sideW, barY, p2X, barY);
+      p2Grad.addColorStop(0, '#2563EB');
+      p2Grad.addColorStop(1, '#38BDF8');
+      ctx.fillStyle = p2Grad;
+      ctx.fillRect(p2X + sideW - 2 - hw, barY + 2, hw, barH - 4);
+    }
+
+    // P2 Rage Bar
+    const r2W = sideW * 0.78;
+    const r2Fill = r2W * Math.min(1, hud.p2.rage / 100);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(p2X + sideW - r2W, rageY, r2W, 7);
+    ctx.fillStyle = hud.p2.isRageActive || hud.p2.rage >= 100 ? '#FACC15' : '#F97316';
+    ctx.fillRect(p2X + sideW - r2Fill, rageY, r2Fill, 7);
+
+    // Center Scoreboard & Timer Box
+    ctx.fillStyle = 'rgba(20, 24, 36, 0.92)';
+    this.drawRoundedRect(ctx, centerX, topY, centerW, 60, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 10px "Inter", sans-serif';
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillText(`ROUND ${hud.currentRound}/${hud.totalRounds}`, centerX + centerW * 0.5, topY + 13);
+
+    ctx.font = '800 22px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(
+      hud.timeRemaining < 0 ? '∞' : String(Math.ceil(hud.timeRemaining)),
+      centerX + centerW * 0.5,
+      topY + 35
+    );
+
+    ctx.font = '800 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#F87171';
+    ctx.fillText(String(hud.p1.roundsWon), centerX + centerW * 0.3, topY + 53);
+    ctx.fillStyle = '#64748B';
+    ctx.fillText('-', centerX + centerW * 0.5, topY + 53);
+    ctx.fillStyle = '#60A5FA';
+    ctx.fillText(String(hud.p2.roundsWon), centerX + centerW * 0.7, topY + 53);
+
+    // Weather badge under scoreboard
+    const wMeta = WEATHER_CATALOG[hud.weather];
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    this.drawRoundedRect(ctx, centerX + 4, topY + 65, centerW - 8, 18, 4);
+    ctx.fill();
+    ctx.font = '600 10px "Inter", sans-serif';
+    ctx.fillStyle = wMeta.color;
+    ctx.fillText(wMeta.name, centerX + centerW * 0.5, topY + 77);
+
+    // Combo Callouts
+    if (hud.p1.comboCount >= 2) {
+      ctx.textAlign = 'left';
+      ctx.font = '800 italic 26px "Barlow Condensed", sans-serif';
+      ctx.fillStyle = '#FCD34D';
+      ctx.fillText(`${hud.p1.comboCount} HITS!`, p1X + 4, rageY + 38);
+    }
+    if (hud.p2.comboCount >= 2) {
+      ctx.textAlign = 'right';
+      ctx.font = '800 italic 26px "Barlow Condensed", sans-serif';
+      ctx.fillStyle = '#FCD34D';
+      ctx.fillText(`${hud.p2.comboCount} HITS!`, p2X + sideW - 4, rageY + 38);
+    }
+
+    // Bottom Skill Cards (Left & Right)
+    if (w >= 640) {
+      const p1Def = getCharacterById(hud.p1.id);
+      const p2Def = getCharacterById(hud.p2.id);
+      const cardW = 86;
+      const cardH = 38;
+      const botY = h - cardH - 58;
+
+      const drawSkillRow = (
+        skills: typeof p1Def.skills,
+        cds: [number, number, number],
+        lockedCopy: boolean | undefined,
+        ox: number,
+        accent: string
+      ) => {
+        skills.forEach((sk, idx) => {
+          const cx = ox + idx * (cardW + 6);
+          const cd = cds[idx];
+          const locked = idx === 1 && Boolean(lockedCopy);
+          ctx.fillStyle = 'rgba(20, 24, 36, 0.86)';
+          this.drawRoundedRect(ctx, cx, botY, cardW, cardH, 6);
+          ctx.fill();
+          ctx.strokeStyle = locked ? '#F43F5E' : cd > 0 ? '#1E293B' : accent;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.textAlign = 'left';
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.fillStyle = locked ? '#FB7185' : cd > 0 ? '#94A3B8' : '#E2E8F0';
+          ctx.fillText(
+            locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY',
+            cx + 7,
+            botY + 14
+          );
+
+          ctx.font = '600 10px "Inter", sans-serif';
+          ctx.fillStyle = '#FFFFFF';
+          const shortName = sk.name.length > 11 ? `${sk.name.slice(0, 10)}…` : sk.name;
+          ctx.fillText(shortName, cx + 7, botY + 29);
+        });
+      };
+
+      drawSkillRow(p1Def.skills, hud.p1.skillCooldowns, hud.p1.copyLockedThisRound, p1X, 'rgba(239,68,68,0.65)');
+      drawSkillRow(
+        p2Def.skills,
+        hud.p2.skillCooldowns,
+        hud.p2.copyLockedThisRound,
+        p2X + sideW - (cardW * 3 + 12),
+        'rgba(59,130,246,0.65)'
+      );
+    }
+
+    // Center Round / KO Banner
+    if (hud.roundBanner) {
+      ctx.textAlign = 'center';
+      ctx.font = '900 italic 68px "Barlow Condensed", sans-serif';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(9, 13, 20, 0.9)';
+      ctx.strokeText(hud.roundBanner, w * 0.5, h * 0.45);
+      ctx.fillStyle = '#FBBF24';
+      ctx.fillText(hud.roundBanner, w * 0.5, h * 0.45);
+    }
 
     ctx.restore();
   }

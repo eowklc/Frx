@@ -190,7 +190,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P1 HP Bar with Delayed Damage Trail */}
               <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[-10deg] overflow-hidden">
                 <div
-                  className="absolute inset-y-0 left-0 bg-amber-400/70 transition-all duration-150"
+                  className="absolute inset-y-0 left-0 bg-amber-400/75"
                   style={{ width: `${Math.max(0, (hud.p1.delayedHp / hud.p1.maxHp) * 100)}%` }}
                 />
                 <div
@@ -258,7 +258,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="col-span-2 flex flex-col items-center gap-1">
               <div className="bg-[#141824]/95 border-2 border-slate-700 rounded-lg px-3 py-1.5 text-center min-w-[92px] shadow-lg">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                  Round {hud.currentRound}/{hud.totalRounds}
+                  {hud.mode === 'survival'
+                    ? `Wave ${hud.survivalWave || 1}`
+                    : `Round ${hud.currentRound}/${hud.totalRounds}`}
                 </div>
                 <div className="font-mono-num text-2xl md:text-3xl font-extrabold text-white leading-none my-0.5">
                   {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
@@ -273,6 +275,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
                 <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
               </div>
+              {hud.kothProgress && (
+                <div className="px-2 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5">
+                  <span className="text-red-400">{Math.round(hud.kothProgress[0])}%</span>
+                  <span className="text-amber-300">
+                    {hud.kothContested ? 'TRANH CHẤP' : 'HILL'}
+                  </span>
+                  <span className="text-blue-400">{Math.round(hud.kothProgress[1])}%</span>
+                </div>
+              )}
+              {hud.chaosModifierName && (
+                <div className="px-2 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[10px] font-bold text-purple-200 whitespace-nowrap">
+                  {hud.chaosModifierName}
+                </div>
+              )}
               <div className="pointer-events-auto flex items-center gap-1.5 mt-0.5">
                 <button
                   onClick={togglePause}
@@ -333,7 +349,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P2 HP Bar (right-aligned drain) */}
               <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[10deg] overflow-hidden">
                 <div
-                  className="absolute inset-y-0 right-0 bg-amber-400/70 transition-all duration-150"
+                  className="absolute inset-y-0 right-0 bg-amber-400/75"
                   style={{ width: `${Math.max(0, (hud.p2.delayedHp / hud.p2.maxHp) * 100)}%` }}
                 />
                 <div
@@ -708,20 +724,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       : 'text-slate-200'
                 }`}
               >
-                {matchResult.mode === 'vs_bot'
-                  ? matchResult.winner === 'p1'
-                    ? 'VICTORY!'
-                    : matchResult.winner === 'p2'
-                      ? 'DEFEAT!'
-                      : 'DRAW!'
-                  : matchResult.winner === 'p1'
-                    ? 'PLAYER 1 WINS!'
-                    : matchResult.winner === 'p2'
-                      ? 'PLAYER 2 WINS!'
-                      : 'DRAW!'}
+                {matchResult.mode === 'survival'
+                  ? `WAVE ${matchResult.survivalWave || 1}`
+                  : matchResult.mode !== 'local_1v1'
+                    ? matchResult.winner === 'p1'
+                      ? 'VICTORY!'
+                      : matchResult.winner === 'p2'
+                        ? 'DEFEAT!'
+                        : 'DRAW!'
+                    : matchResult.winner === 'p1'
+                      ? 'PLAYER 1 WINS!'
+                      : matchResult.winner === 'p2'
+                        ? 'PLAYER 2 WINS!'
+                        : 'DRAW!'}
               </h2>
               <div className="font-mono-num text-sm text-slate-300">
-                Tỉ số Round: {matchResult.p1Rounds} — {matchResult.p2Rounds}
+                {matchResult.mode === 'survival'
+                  ? `Số mạng hạ gục: ${matchResult.p1Stats.kills}`
+                  : `Tỉ số Round: ${matchResult.p1Rounds} — ${matchResult.p2Rounds}`}
               </div>
             </div>
 

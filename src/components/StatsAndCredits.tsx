@@ -37,7 +37,7 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
         </div>
       </header>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
         {[
           { label: 'Trận đã đấu', val: stats.matchesPlayed },
           { label: 'Chiến thắng', val: stats.matchesWon },
@@ -45,6 +45,7 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
           { label: 'Tổng Kills', val: stats.totalKills },
           { label: 'Combo cao nhất', val: `${stats.highestCombo} Hits` },
           { label: 'Tổng Crits', val: stats.totalCrits },
+          { label: 'Survival Cao Nhất', val: `Wave ${stats.bestSurvivalWave || 0}` },
         ].map((item) => (
           <div
             key={item.label}

@@ -181,8 +181,8 @@ export function syncMissionPeriods(state?: Partial<MissionState>, date = new Dat
 export function applyMatchToMissions(prevState: MissionState, result: MatchResult): MissionState {
   const synced = syncMissionPeriods(prevState);
 
-  // Anti-exploit: Only 1P vs Bot (Normal+) counts toward coin-rewarding missions!
-  if (result.mode !== 'vs_bot' || result.botDifficulty === 'easy') {
+  // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
+  if (result.mode === 'local_1v1' || result.botDifficulty === 'easy') {
     return synced;
   }
 

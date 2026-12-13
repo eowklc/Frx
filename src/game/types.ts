@@ -1,4 +1,10 @@
-export type GameMode = 'vs_bot' | 'local_1v1';
+export type GameMode =
+  | 'vs_bot'
+  | 'local_1v1'
+  | 'koth'
+  | 'survival'
+  | 'random_chaos'
+  | 'sudden_death';
 export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -208,6 +214,7 @@ export interface FighterHudSnapshot {
 export interface HudSnapshot {
   p1: FighterHudSnapshot;
   p2: FighterHudSnapshot;
+  mode?: GameMode;
   currentRound: number;
   totalRounds: number;
   timeRemaining: number; // -1 if unlimited
@@ -215,6 +222,11 @@ export interface HudSnapshot {
   weatherTransition: number;
   roundBanner: string | null;
   isMatchOver: boolean;
+  kothProgress?: [number, number];
+  kothOwner?: -1 | 0 | 1;
+  kothContested?: boolean;
+  survivalWave?: number;
+  chaosModifierName?: string | null;
 }
 
 export interface MatchResult {
@@ -243,6 +255,9 @@ export interface MatchResult {
   coinsEarned: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
+  survivalWave?: number;
+  p1MinHpPct?: number;
+  hadAccessories?: boolean;
 }
 
 export interface AchievementDef {
@@ -261,6 +276,9 @@ export interface PlayerStats {
   totalCrits: number;
   totalCoinsEarned: number;
   unlockedAchievements: string[];
+  bestSurvivalWave: number;
+  kothWins: number;
+  chaosWins: number;
 }
 
 export type MissionFrequency = 'daily' | 'weekly';

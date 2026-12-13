@@ -112,6 +112,72 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     description: 'Tích lũy 50 mạng hạ gục (Kills) khi đấu với Bot.',
     reward: 55,
   },
+  {
+    id: 'ach_combo_35',
+    title: 'Huyền Thoại Liên Hoàn',
+    description: 'Thực hiện chuỗi Combo từ 35 hit trở lên trước Bot (Hard trở lên).',
+    reward: 120,
+  },
+  {
+    id: 'ach_expert_flawless',
+    title: 'Vô Khuyết Tuyệt Đối',
+    description: 'Thắng Bot độ khó Expert (BO3/BO5) mà không thua một round nào.',
+    reward: 180,
+  },
+  {
+    id: 'ach_clutch_comeback',
+    title: 'Lật Kèo Sinh Tử',
+    description: 'Thắng một trận đấu trước Bot (Hard trở lên) sau khi từng xuống dưới 10% HP.',
+    reward: 150,
+  },
+  {
+    id: 'ach_no_acc_expert',
+    title: 'Tay Không Bắt Giặc',
+    description: 'Đánh bại Bot Expert (BO3/BO5) mà không trang bị bất kỳ phụ kiện nào.',
+    reward: 220,
+  },
+  {
+    id: 'ach_survival_5',
+    title: 'Sống Sót Khắc Nghiệt',
+    description: 'Đạt ít nhất Wave 5 trong chế độ Survival (Normal trở lên).',
+    reward: 140,
+  },
+  {
+    id: 'ach_survival_10',
+    title: 'Bất Tử Đấu Trường',
+    description: 'Đạt ít nhất Wave 10 trong chế độ Survival (Hard trở lên).',
+    reward: 300,
+  },
+  {
+    id: 'ach_koth_master',
+    title: 'Đế Vương Đỉnh Cao',
+    description: 'Giành 5 chiến thắng ở chế độ King of the Hill (Normal trở lên).',
+    reward: 160,
+  },
+  {
+    id: 'ach_chaos_master',
+    title: 'Chúa Tể Hỗn Loạn',
+    description: 'Giành 5 chiến thắng ở chế độ Random Chaos (Hard trở lên).',
+    reward: 180,
+  },
+  {
+    id: 'ach_kills_200',
+    title: 'Tử Thần Đấu Trường',
+    description: 'Tích lũy 200 mạng hạ gục (Kills) khi đấu với Bot (Normal trở lên).',
+    reward: 200,
+  },
+  {
+    id: 'ach_full_roster',
+    title: 'Bá Chủ Danh Sách',
+    description: 'Mở khóa toàn bộ 16 đấu sĩ trong đấu trường.',
+    reward: 350,
+  },
+  {
+    id: 'ach_max_acc_10',
+    title: 'Trang Bị Thần Thoại',
+    description: 'Nâng cấp ít nhất 1 phụ kiện lên cấp tối đa Lv.10.',
+    reward: 250,
+  },
 ];
 
 export const MAX_ACCESSORY_LEVEL = 10;

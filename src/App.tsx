@@ -7,6 +7,7 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { CreditsScreen, StatisticsScreen } from './components/StatsAndCredits';
 import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
+import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
 import {
@@ -134,6 +135,13 @@ export default function App() {
           bonusCoins += ach.reward;
         }
       }
+      if (nextUnlocked.length >= CHARACTERS.length && !nextAch.includes('ach_full_roster')) {
+        const ach = ACHIEVEMENTS.find((a) => a.id === 'ach_full_roster');
+        if (ach) {
+          nextAch.push(ach.id);
+          bonusCoins += ach.reward;
+        }
+      }
 
       return {
         ...prev,
@@ -172,12 +180,27 @@ export default function App() {
       if (currentLevel >= MAX_ACCESSORY_LEVEL) return prev;
       const cost = getAccessoryUpgradeCost(acc, currentLevel);
       if (prev.coins < cost) return prev;
+      const nextLevel = currentLevel + 1;
+      const nextAch = [...prev.stats.unlockedAchievements];
+      let bonusCoins = 0;
+      if (nextLevel >= MAX_ACCESSORY_LEVEL && !nextAch.includes('ach_max_acc_10')) {
+        const ach = ACHIEVEMENTS.find((a) => a.id === 'ach_max_acc_10');
+        if (ach) {
+          nextAch.push(ach.id);
+          bonusCoins += ach.reward;
+        }
+      }
       return {
         ...prev,
-        coins: prev.coins - cost,
+        coins: prev.coins - cost + bonusCoins,
         accessoryLevels: {
           ...prev.accessoryLevels,
-          [accId]: currentLevel + 1,
+          [accId]: nextLevel,
+        },
+        stats: {
+          ...prev.stats,
+          totalCoinsEarned: prev.stats.totalCoinsEarned + bonusCoins,
+          unlockedAchievements: nextAch,
         },
       };
     });
@@ -213,7 +236,7 @@ export default function App() {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
       );
-      const countBotProgress = result.mode === 'vs_bot' && result.botDifficulty !== 'easy';
+      const countBotProgress = result.mode !== 'local_1v1' && result.botDifficulty !== 'easy';
       return {
         ...prev,
         coins: prev.coins + result.coinsEarned,
@@ -228,6 +251,15 @@ export default function App() {
           totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
           totalCoinsEarned: prev.stats.totalCoinsEarned + result.coinsEarned,
           unlockedAchievements: nextAch,
+          bestSurvivalWave: result.survivalWave
+            ? Math.max(prev.stats.bestSurvivalWave, result.survivalWave)
+            : prev.stats.bestSurvivalWave,
+          kothWins:
+            prev.stats.kothWins +
+            (countBotProgress && result.mode === 'koth' && result.winner === 'p1' ? 1 : 0),
+          chaosWins:
+            prev.stats.chaosWins +
+            (countBotProgress && result.mode === 'random_chaos' && result.winner === 'p1' ? 1 : 0),
         },
         missions: applyMatchToMissions(prev.missions, result),
       };
