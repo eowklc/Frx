@@ -364,6 +364,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           {/* P1 Skills */}
           <div className="flex items-center gap-2">
             {p1Def.skills.map((sk, idx) => {
+              const locked = idx === 1 && Boolean(hud.p1.copyLockedThisRound);
               const cd = hud.p1.skillCooldowns[idx];
               const keyLabel = formatKeyCode(
                 idx === 0
@@ -376,12 +377,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <div
                   key={sk.id}
                   className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
-                    cd > 0 ? 'border-slate-800 opacity-70' : 'border-red-500/60'
+                    locked
+                      ? 'border-rose-500/50 opacity-60'
+                      : cd > 0
+                        ? 'border-slate-800 opacity-70'
+                        : 'border-red-500/60'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
                     <span className="font-bold text-white">{keyLabel}</span>
-                    <span>{cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}</span>
+                    <span className={locked ? 'text-rose-400 font-bold' : ''}>
+                      {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-semibold text-white truncate mt-0.5">
                     {sk.name}
@@ -394,6 +401,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           {/* P2 Skills */}
           <div className="flex items-center gap-2">
             {p2Def.skills.map((sk, idx) => {
+              const locked = idx === 1 && Boolean(hud.p2.copyLockedThisRound);
               const cd = hud.p2.skillCooldowns[idx];
               const keyLabel = formatKeyCode(
                 idx === 0
@@ -406,12 +414,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <div
                   key={sk.id}
                   className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
-                    cd > 0 ? 'border-slate-800 opacity-70' : 'border-blue-500/60'
+                    locked
+                      ? 'border-rose-500/50 opacity-60'
+                      : cd > 0
+                        ? 'border-slate-800 opacity-70'
+                        : 'border-blue-500/60'
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
                     <span className="font-bold text-white">{keyLabel}</span>
-                    <span>{cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}</span>
+                    <span className={locked ? 'text-rose-400 font-bold' : ''}>
+                      {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-semibold text-white truncate mt-0.5">
                     {sk.name}

@@ -197,6 +197,7 @@ export interface FighterHudSnapshot {
   milkCharge: number; // 0..5 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
+  copyLockedThisRound?: boolean; // for Mahoraga (locked in round after Copy is used)
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   roundsWon: number;

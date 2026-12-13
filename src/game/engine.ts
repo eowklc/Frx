@@ -242,6 +242,8 @@ export class GameEngine {
       copiedSkill: null,
       skillHitCounts: {},
       copyableSkills: [],
+      copyUsedThisRound: false,
+      copyLockedThisRound: false,
       adaptationCounts: {},
       adaptedSkills: new Set<string>(),
       history: [],
@@ -528,6 +530,7 @@ export class GameEngine {
 
     // Skill Cooldowns
     for (let i = 0; i < 3; i++) {
+      if (i === 1 && f.copyLockedThisRound) continue;
       f.skillCooldowns[i] = Math.max(0, f.skillCooldowns[i] - dt);
     }
 
@@ -988,14 +991,17 @@ export class GameEngine {
   }
 
   private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2): void {
-    const skillDef = f.def.skills[slot];
-    f.skillCooldowns[slot] = f.skillMaxCooldowns[slot];
-    f.skillsUsed += 1;
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
 
-    // Mahoraga Copy Skill Handling (ONLY copies skills that have hit Mahoraga 5+ times!)
+    // Mahoraga Copy Skill Handling (ONLY copies skills that have hit Mahoraga 5+ times, 45s CD, locked next round after use!)
     if (f.def.id === 'mahoraga' && slot === 1) {
+      if (f.copyLockedThisRound) {
+        f.skillCooldowns[1] = 999;
+        soundEngine.playSfx('block');
+        this.pool.spawnFloatingText(f.x, f.y - 102, 'COPY BỊ KHÓA ROUND NÀY!', '#EF4444', false, 1.0);
+        return;
+      }
       if (!f.copiedSkill) {
         if (f.copyableSkills.length === 0) {
           f.skillCooldowns[1] = 0.6;
@@ -1006,13 +1012,18 @@ export class GameEngine {
         }
         const pick = f.copyableSkills[f.skillsUsed % f.copyableSkills.length];
         f.copiedSkill = { sourceCharId: pick.sourceCharId, slot: pick.slot, name: pick.name };
+        f.skillCooldowns[1] = 0.6;
         f.actionLockTimer = 0.22;
+        f.skillsUsed += 1;
         soundEngine.playSfx('adapt');
         this.pool.spawnFloatingText(f.x, f.y - 102, `COPY: ${pick.name}!`, '#FBBF24', true, 1.15);
         return;
       } else {
         const stolenChar = getCharacterById(f.copiedSkill.sourceCharId);
         const stolenSlot = f.copiedSkill.slot;
+        f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        f.skillsUsed += 1;
+        f.copyUsedThisRound = true;
         const tempMult = f.isRageActive ? 1.35 : 1.05;
         this.pool.spawnFloatingText(f.x, f.y - 102, `THI TRIỂN: ${f.copiedSkill.name}`, '#FDE047', false, 1.1);
         f.copiedSkill = null;
@@ -1021,6 +1032,8 @@ export class GameEngine {
       }
     }
 
+    f.skillCooldowns[slot] = f.skillMaxCooldowns[slot];
+    f.skillsUsed += 1;
     this.dispatchCharacterSkill(f, opp, f.def.id, slot, 1.0);
   }
 
@@ -2939,6 +2952,12 @@ export class GameEngine {
       f.freezeTimer = 0;
       f.timeStopTimer = 0;
       f.skillCooldowns = [0, 0, 0];
+      f.copiedSkill = null;
+      f.copyLockedThisRound = f.copyUsedThisRound;
+      f.copyUsedThisRound = false;
+      if (f.copyLockedThisRound) {
+        f.skillCooldowns[1] = 999;
+      }
       f.milkCharge = 0;
       f.activeBeam = null;
       f.rollingTimer = 0;
@@ -3124,6 +3143,7 @@ export class GameEngine {
         milkCharge: f.milkCharge,
         copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
         copyReadySkills: f.copyableSkills.map((s) => s.name),
+        copyLockedThisRound: f.copyLockedThisRound,
         adaptedSkillNames: Array.from(f.adaptedSkills),
         isInvisible: f.invisTimer > 0,
         roundsWon: f.roundsWon,

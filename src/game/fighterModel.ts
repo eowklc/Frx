@@ -126,6 +126,8 @@ export interface FighterEntity {
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
   skillHitCounts: Record<string, number>;
   copyableSkills: { sourceCharId: string; slot: 0 | 1 | 2; name: string; skillId: string }[];
+  copyUsedThisRound: boolean;
+  copyLockedThisRound: boolean;
   adaptationCounts: Record<string, number>;
   adaptedSkills: Set<string>;
   history: FighterSnapshot[];
