@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins } from 'lucide-react';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -93,27 +93,64 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
   );
 };
 
-export const CreditsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+interface CreditsScreenProps {
+  coins: number;
+  onAddCoins: (amount: number) => void;
+  onBack: () => void;
+}
+
+export const CreditsScreen: React.FC<CreditsScreenProps> = ({
+  coins,
+  onAddCoins,
+  onBack,
+}) => {
+  const [codeInput, setCodeInput] = useState('');
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleSubmitCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (codeInput.trim() === 'minhdz') {
+      soundEngine.unlock();
+      soundEngine.playSfx('buy');
+      onAddCoins(10000);
+      setCodeInput('');
+      setFeedback({ ok: true, text: '+10,000 Coins!' });
+    } else {
+      soundEngine.playSfx('click');
+      setFeedback({ ok: false, text: 'Mã không đúng!' });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-5xl mx-auto flex flex-col gap-6">
-      <header className="flex items-center gap-4 pb-5 border-b border-slate-800">
-        <button
-          onClick={() => {
-            soundEngine.playSfx('click');
-            onBack();
-          }}
-          className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back
-        </button>
-        <div>
-          <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
-            Credits & Combat Guide
-          </h1>
-          <p className="text-xs text-slate-400">
-            Cơ chế Combo, Rage Mode và Tương tác Thời tiết động
-          </p>
+      <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => {
+              soundEngine.playSfx('click');
+              onBack();
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-[#141824] hover:bg-[#1E2436] border border-slate-700 rounded-lg text-sm font-medium transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <div>
+            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
+              Credits & Combat Guide
+            </h1>
+            <p className="text-xs text-slate-400">
+              Cơ chế Combo, Rage Mode và Tương tác Thời tiết động
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 px-3.5 py-2 bg-[#141824] border border-slate-800 rounded-lg">
+          <Coins className="w-4 h-4 text-amber-400" />
+          <span className="font-mono-num text-sm font-bold text-amber-300">
+            {coins.toLocaleString()}
+          </span>
+          <span className="text-xs text-slate-400">Coins</span>
         </div>
       </header>
 
@@ -153,8 +190,36 @@ export const CreditsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         </div>
       </div>
 
-      <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 text-sm text-slate-300 flex flex-wrap justify-between gap-2">
+      <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 text-sm text-slate-300 flex flex-wrap items-center justify-between gap-4">
         <span>Made by minh.taybe</span>
+
+        <form onSubmit={handleSubmitCode} className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={codeInput}
+            onChange={(e) => {
+              setCodeInput(e.target.value);
+              if (feedback) setFeedback(null);
+            }}
+            placeholder="Nhập mã..."
+            className="w-40 sm:w-48 px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white placeholder:text-slate-500"
+          />
+          <button
+            type="submit"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors"
+          >
+            Nhận
+          </button>
+          {feedback && (
+            <span
+              className={`text-xs font-mono-num font-bold ${
+                feedback.ok ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {feedback.text}
+            </span>
+          )}
+        </form>
       </div>
     </div>
   );

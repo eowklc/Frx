@@ -532,7 +532,22 @@ export default function App() {
     }
 
     if (screen === 'credits') {
-      return <CreditsScreen onBack={() => setScreen('menu')} />;
+      return (
+        <CreditsScreen
+          coins={saveData.coins}
+          onAddCoins={(amount) =>
+            setSaveData((prev) => ({
+              ...prev,
+              coins: prev.coins + amount,
+              stats: {
+                ...prev.stats,
+                totalCoinsEarned: prev.stats.totalCoinsEarned + amount,
+              },
+            }))
+          }
+          onBack={() => setScreen('menu')}
+        />
+      );
     }
 
     return (
