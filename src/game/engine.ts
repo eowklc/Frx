@@ -5,6 +5,7 @@ import { getCharacterById } from './characters';
 import { FighterEntity } from './fighterModel';
 import { InputManager, PlayerInputState } from './input';
 import { getMapById } from './maps';
+import { getCounterRelation } from './matchups';
 import { GroundZone, MinionEntity, ParticlePool, Projectile } from './particles';
 import { GameRenderer } from './renderer';
 import { ACHIEVEMENTS, getAccessoryById } from './shopData';
@@ -605,23 +606,45 @@ export class GameEngine {
       f.shadowExecTimer -= dt;
       if (f.shadowExecTimer <= 0 && f.hp > 0) {
         f.invisTimer = 0;
-        f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - opp.facing * 60));
-        f.y = opp.y;
-        f.facing = opp.x >= f.x ? 1 : -1;
-        this.pool.spawnSlashTrail(opp.x, opp.y - 45, 0, 60, '#C084FC');
-        soundEngine.playSfx('slash');
-        this.applyDamage(
-          f,
-          opp,
-          f.def.skills[2].damage * (f.isRageActive ? 1.35 : 1),
-          'ninja_exec',
-          'shadow',
-          f.facing * 320,
-          -260,
-          f.isRageActive,
-          f.isRageActive ? 1.0 : 0,
-          true
-        );
+        const botBlind = this.config.mode === 'vs_bot' && f.index === 1 && opp.invisTimer > 0;
+        if (botBlind) {
+          // Bot cannot wallhack-teleport onto an invisible player!
+          f.x = Math.max(60, Math.min(this.map.worldWidth - 60, f.x + f.facing * 130));
+          this.pool.spawnSlashTrail(f.x + f.facing * 35, f.y - 45, 0, 60, '#C084FC');
+          soundEngine.playSfx('slash');
+          if (Math.hypot(opp.x - f.x, opp.y - f.y) < 110) {
+            this.applyDamage(
+              f,
+              opp,
+              f.def.skills[2].damage * (f.isRageActive ? 1.35 : 1),
+              'ninja_exec',
+              'shadow',
+              f.facing * 320,
+              -260,
+              f.isRageActive,
+              f.isRageActive ? 1.0 : 0,
+              true
+            );
+          }
+        } else {
+          f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - opp.facing * 60));
+          f.y = opp.y;
+          f.facing = opp.x >= f.x ? 1 : -1;
+          this.pool.spawnSlashTrail(opp.x, opp.y - 45, 0, 60, '#C084FC');
+          soundEngine.playSfx('slash');
+          this.applyDamage(
+            f,
+            opp,
+            f.def.skills[2].damage * (f.isRageActive ? 1.35 : 1),
+            'ninja_exec',
+            'shadow',
+            f.facing * 320,
+            -260,
+            f.isRageActive,
+            f.isRageActive ? 1.0 : 0,
+            true
+          );
+        }
       }
     }
 
@@ -2151,6 +2174,18 @@ export class GameEngine {
   ): void {
     if (defender.hp <= 0 || defender.invulnTimer > 0) return;
 
+    // 0. Invisibility 70% Evasion in 1v1 Local!
+    if (
+      this.config.mode === 'local_1v1' &&
+      defender.invisTimer > 0 &&
+      attacker.index !== defender.index &&
+      Math.random() < 0.7
+    ) {
+      this.pool.spawnFloatingText(defender.x, defender.y - 96, 'MISS! (TÀNG HÌNH)', '#38BDF8', false, 1.05);
+      soundEngine.playSfx('dash');
+      return;
+    }
+
     // 1. Mahoraga Adaptation Check!
     if (defender.def.id === 'mahoraga' && skillId !== 'basic' && defender.adaptedSkills.has(skillId)) {
       this.pool.spawnFloatingText(defender.x, defender.y - 98, 'MIỄN NHIỄM (ADAPTED)!', '#FDE047', true, 1.15);
@@ -2204,8 +2239,30 @@ export class GameEngine {
       return;
     }
 
-    // 4. Calculate Multipliers (Passives, Rage, Weather, Combo Scaling)
+    // 4. Calculate Multipliers (Passives, Counter Matchup, Rage, Weather, Combo Scaling)
     let dmg = rawDamage;
+    const counter = getCounterRelation(attacker.def.id, defender.def.id);
+    dmg *= counter.damageMultiplier;
+
+    // Special Tactical Counter Interactions
+    if (attacker.def.id === 'pyra' && defender.def.id === 'bo_chien_binh' && defender.milkCharge > 0) {
+      defender.milkCharge = Math.max(0, defender.milkCharge - 0.9);
+    }
+    if (attacker.def.id === 'volt' && defender.def.isMetallic) {
+      dmg *= 1.12; // Natural electric conduction bonus vs metal fighters
+    }
+    if (attacker.def.id === 'titan' && defender.def.id === 'kensei' && skillId !== 'basic') {
+      dmg *= 1.08; // Heavy weapon crushes katana guard
+    }
+    if (attacker.def.id === 'chronos' && defender.def.id === 'mahoraga' && skillId === 'chro_rush') {
+      // Chronos temporal rush disrupts adaptation build-up
+      for (const k of Object.keys(defender.adaptationCounts)) {
+        if (!defender.adaptedSkills.has(k) && defender.adaptationCounts[k] > 0) {
+          defender.adaptationCounts[k] = Math.max(0, defender.adaptationCounts[k] - 1);
+          break;
+        }
+      }
+    }
 
     // Doraemon Passive (<25% HP: Skill Damage +50%, Defense -10%)
     if (attacker.def.id === 'doraemon' && attacker.hp < attacker.maxHp * 0.25 && skillId !== 'basic') {
@@ -2335,7 +2392,10 @@ export class GameEngine {
       }
 
       if (stunDur > 0) {
-        defender.stunTimer = Math.max(defender.stunTimer, stunDur * defender.statusResistFactor);
+        defender.stunTimer = Math.max(
+          defender.stunTimer,
+          stunDur * defender.statusResistFactor * counter.statusDurationMultiplier
+        );
       } else {
         defender.actionLockTimer = Math.max(defender.actionLockTimer, 0.14);
       }
@@ -2371,7 +2431,11 @@ export class GameEngine {
     if (this.config.rageEnabled) {
       const weatherRage = this.config.weatherEffectsEnabled ? WEATHER_CATALOG[this.weather].rageGainMultiplier : 1;
       if (!attacker.isRageActive) {
-        attacker.rage = Math.min(100, attacker.rage + (6 + attacker.comboCount * 0.8) * attacker.rageGainFactor * weatherRage);
+        attacker.rage = Math.min(
+          100,
+          attacker.rage +
+            (6 + attacker.comboCount * 0.8) * attacker.rageGainFactor * weatherRage * counter.rageGainMultiplier
+        );
       }
       if (!defender.isRageActive) {
         defender.rage = Math.min(100, defender.rage + (isCrit ? 15 : 8.5) * defender.rageGainFactor * weatherRage);
@@ -2389,8 +2453,9 @@ export class GameEngine {
       );
     }
 
-    const dmgLabel = blocked ? `${finalDmg} (ĐỠ)` : isCrit ? `${finalDmg} CRIT!` : `${finalDmg}`;
-    const dmgColor = blocked ? '#94A3B8' : isCrit ? '#FACC15' : '#FFFFFF';
+    const counterTag = counter.relation === 'advantage' && skillId !== 'basic' && !blocked ? ' [KHẮC]' : '';
+    const dmgLabel = blocked ? `${finalDmg} (ĐỠ)` : isCrit ? `${finalDmg} CRIT!${counterTag}` : `${finalDmg}${counterTag}`;
+    const dmgColor = blocked ? '#94A3B8' : isCrit ? '#FACC15' : counter.relation === 'advantage' ? '#34D399' : '#FFFFFF';
     this.pool.spawnFloatingText(defender.x, defender.y - 84, dmgLabel, dmgColor, isCrit, blocked ? 0.85 : 1);
 
     if (!blocked) {
@@ -2820,33 +2885,46 @@ export class GameEngine {
     soundEngine.playMusic('none');
     soundEngine.playSfx(winner === 'p1' ? 'victory' : 'defeat');
 
-    // Calculate Currency Rewards
+    // Calculate Hardcore Scarce Currency Rewards (Anti-farming)
     const breakdown: { label: string; amount: number }[] = [];
-    const diffBonus =
-      this.config.mode === 'vs_bot'
-        ? this.config.botDifficulty === 'expert'
-          ? 120
-          : this.config.botDifficulty === 'hard'
-            ? 80
-            : this.config.botDifficulty === 'normal'
-              ? 45
-              : 20
-        : 40;
+    const isBotMatch = this.config.mode === 'vs_bot';
+    const diff = this.config.botDifficulty;
 
-    if (winner === 'p1') {
-      breakdown.push({ label: 'Thắng trận', amount: 110 + diffBonus });
+    if (!isBotMatch) {
+      breakdown.push({ label: 'Chế độ 1v1 Local (Không thưởng xu)', amount: 0 });
+    } else if (winner !== 'p1') {
+      breakdown.push({ label: 'Thất bại / Hòa (Chỉ thắng Bot mới nhận xu)', amount: 0 });
     } else {
-      breakdown.push({ label: 'Tham chiến', amount: 45 });
+      const roundScale = this.config.totalRounds === 1 ? 0.5 : this.config.totalRounds === 5 ? 1.25 : 1;
+      const baseWin =
+        diff === 'expert' ? 30 : diff === 'hard' ? 16 : diff === 'normal' ? 8 : 3;
+      const scaledWin = Math.max(1, Math.floor(baseWin * roundScale));
+      breakdown.push({
+        label: `Thắng Bot ${diff.toUpperCase()} (BO${this.config.totalRounds})`,
+        amount: scaledWin,
+      });
+
+      if (diff !== 'easy' && p1.kills > 0) {
+        const killRate = diff === 'expert' ? 3 : diff === 'hard' ? 2 : 1;
+        const killBonus = Math.floor(p1.kills * killRate * (this.config.totalRounds === 1 ? 0.5 : 1));
+        if (killBonus > 0) {
+          breakdown.push({ label: `Hạ gục (${p1.kills})`, amount: killBonus });
+        }
+      }
+
+      if ((diff === 'hard' || diff === 'expert') && p1.maxCombo >= 12) {
+        breakdown.push({
+          label: `Combo kỹ thuật (${p1.maxCombo} Hits)`,
+          amount: diff === 'expert' ? 8 : 5,
+        });
+      }
+
+      if (diff !== 'easy' && this.config.totalRounds >= 3 && p2.kills === 0) {
+        breakdown.push({ label: 'Chiến thắng áp đảo (Không mất mạng)', amount: 4 });
+      }
     }
 
-    if (p1.kills > 0) {
-      breakdown.push({ label: `Hạ gục (${p1.kills})`, amount: p1.kills * 35 });
-    }
-    if (p1.maxCombo >= 5) {
-      breakdown.push({ label: `Combo cao nhất (${p1.maxCombo})`, amount: p1.maxCombo * 6 });
-    }
-
-    // Check newly unlocked Achievements
+    // Check newly unlocked Achievements (Strict Bot Normal+ validation)
     const unlockedAch: string[] = [];
     const checkAch = (id: string, cond: boolean) => {
       if (cond && !this.saveData.stats.unlockedAchievements.includes(id)) {
@@ -2858,14 +2936,20 @@ export class GameEngine {
       }
     };
 
-    checkAch('ach_first_win', winner === 'p1');
-    checkAch('ach_combo_10', p1.maxCombo >= 10);
-    checkAch('ach_combo_20', p1.maxCombo >= 20);
+    checkAch('ach_first_win', winner === 'p1' && isBotMatch && diff !== 'easy');
+    checkAch('ach_combo_10', isBotMatch && diff !== 'easy' && p1.maxCombo >= 12);
+    checkAch(
+      'ach_combo_20',
+      isBotMatch && (diff === 'hard' || diff === 'expert') && p1.maxCombo >= 22
+    );
     checkAch(
       'ach_expert_bot',
-      winner === 'p1' && this.config.mode === 'vs_bot' && this.config.botDifficulty === 'expert'
+      winner === 'p1' && isBotMatch && diff === 'expert' && this.config.totalRounds >= 3
     );
-    checkAch('ach_ten_kills', this.saveData.stats.totalKills + p1.kills >= 10);
+    checkAch(
+      'ach_ten_kills',
+      isBotMatch && diff !== 'easy' && this.saveData.stats.totalKills + p1.kills >= 50
+    );
 
     const coinsEarned = breakdown.reduce((sum, b) => sum + b.amount, 0);
 
@@ -2916,6 +3000,16 @@ export class GameEngine {
     if (f.chiliTimer > 0) {
       f.buffs.push({ id: 'chili', name: 'Ớt Cay', type: 'buff', remaining: f.chiliTimer, duration: 4, color: '#EF4444' });
     }
+    if (f.invisTimer > 0) {
+      f.buffs.push({
+        id: 'invis',
+        name: this.config.mode === 'local_1v1' ? 'Tàng Hình (70% Né)' : 'Tàng Hình',
+        type: 'buff',
+        remaining: f.invisTimer,
+        duration: 3,
+        color: '#38BDF8',
+      });
+    }
     if (f.stunTimer > 0) {
       f.buffs.push({ id: 'stun', name: 'Choáng', type: 'debuff', remaining: f.stunTimer, duration: 2, color: '#FACC15' });
     }
@@ -2934,27 +3028,32 @@ export class GameEngine {
   }
 
   private emitHud(): void {
-    const mapSnap = (f: FighterEntity) => ({
-      id: f.def.id,
-      name: f.def.name,
-      hp: Math.ceil(f.hp),
-      maxHp: f.maxHp,
-      delayedHp: Math.ceil(f.delayedHp),
-      rage: Math.round(f.rage),
-      isRageActive: f.isRageActive,
-      rageRemaining: f.rageRemaining,
-      skillCooldowns: [...f.skillCooldowns] as [number, number, number],
-      skillMaxCooldowns: [...f.skillMaxCooldowns] as [number, number, number],
-      dashCooldown: f.dashCooldown,
-      comboCount: f.comboCount,
-      comboMultiplier: f.comboMultiplier,
-      buffs: f.buffs,
-      milkCharge: f.milkCharge,
-      copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
-      adaptedSkillNames: Array.from(f.adaptedSkills),
-      isInvisible: f.invisTimer > 0,
-      roundsWon: f.roundsWon,
-    });
+    const mapSnap = (f: FighterEntity, opp: FighterEntity) => {
+      const rel = getCounterRelation(f.def.id, opp.def.id);
+      return {
+        id: f.def.id,
+        name: f.def.name,
+        hp: Math.ceil(f.hp),
+        maxHp: f.maxHp,
+        delayedHp: Math.ceil(f.delayedHp),
+        rage: Math.round(f.rage),
+        isRageActive: f.isRageActive,
+        rageRemaining: f.rageRemaining,
+        skillCooldowns: [...f.skillCooldowns] as [number, number, number],
+        skillMaxCooldowns: [...f.skillMaxCooldowns] as [number, number, number],
+        dashCooldown: f.dashCooldown,
+        comboCount: f.comboCount,
+        comboMultiplier: f.comboMultiplier,
+        buffs: f.buffs,
+        milkCharge: f.milkCharge,
+        copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
+        adaptedSkillNames: Array.from(f.adaptedSkills),
+        isInvisible: f.invisTimer > 0,
+        roundsWon: f.roundsWon,
+        counterStatus: rel.relation,
+        counterReason: rel.reason,
+      };
+    };
 
     let roundBanner: string | null = null;
     if (this.roundIntroTimer > 0.45) {
@@ -2966,8 +3065,8 @@ export class GameEngine {
     }
 
     this.onHudUpdate({
-      p1: mapSnap(this.fighters[0]),
-      p2: mapSnap(this.fighters[1]),
+      p1: mapSnap(this.fighters[0], this.fighters[1]),
+      p2: mapSnap(this.fighters[1], this.fighters[0]),
       currentRound: this.currentRound,
       totalRounds: this.config.totalRounds,
       timeRemaining: this.timeRemaining,
@@ -2993,7 +3092,8 @@ export class GameEngine {
       this.weather,
       this.screenFlashAlpha,
       this.screenFlashColor,
-      this.settings.graphicsQuality
+      this.settings.graphicsQuality,
+      this.config.mode === 'vs_bot' ? 'BOT' : 'P2'
     );
   }
 }

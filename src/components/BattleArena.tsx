@@ -114,6 +114,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide">
                     {hud.p1.name}
                   </span>
+                  {hud.p1.counterStatus === 'advantage' && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
+                      KHẮC +22%
+                    </span>
+                  )}
+                  {hud.p1.counterStatus === 'disadvantage' && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-[10px] font-bold text-rose-300">
+                      BỊ KHẮC -12%
+                    </span>
+                  )}
                   <div className="flex gap-1">
                     {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
                       <span
@@ -192,14 +202,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
             </div>
 
-            {/* CENTER TIMER & WEATHER */}
+            {/* CENTER SCOREBOARD, TIMER & WEATHER */}
             <div className="col-span-2 flex flex-col items-center gap-1">
-              <div className="bg-[#141824]/95 border-2 border-slate-700 rounded-lg px-3 py-1.5 text-center min-w-[78px]">
+              <div className="bg-[#141824]/95 border-2 border-slate-700 rounded-lg px-3 py-1.5 text-center min-w-[92px] shadow-lg">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
                   Round {hud.currentRound}/{hud.totalRounds}
                 </div>
-                <div className="font-mono-num text-2xl md:text-3xl font-extrabold text-white leading-none">
+                <div className="font-mono-num text-2xl md:text-3xl font-extrabold text-white leading-none my-0.5">
                   {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
+                </div>
+                <div className="flex items-center justify-center gap-1.5 pt-1 mt-1 border-t border-slate-700/80 font-mono-num text-sm md:text-base font-extrabold leading-none">
+                  <span className="text-red-400">{hud.p1.roundsWon}</span>
+                  <span className="text-slate-500 text-xs">-</span>
+                  <span className="text-blue-400">{hud.p2.roundsWon}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/85 border border-slate-700 text-[10px] font-medium whitespace-nowrap">
@@ -232,6 +247,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       />
                     ))}
                   </div>
+                  {hud.p2.counterStatus === 'advantage' && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
+                      KHẮC +22%
+                    </span>
+                  )}
+                  {hud.p2.counterStatus === 'disadvantage' && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-[10px] font-bold text-rose-300">
+                      BỊ KHẮC -12%
+                    </span>
+                  )}
                   <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide">
                     {hud.p2.name}
                   </span>

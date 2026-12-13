@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Lock, CheckCircle2, Flame } from 'lucide-react';
+import { ArrowLeft, Lock, CheckCircle2, Flame, Swords, ShieldAlert } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
+import { getCharacterMatchupSummary } from '../game/matchups';
 import { FighterAnimState } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
@@ -22,6 +23,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
 
   const selected = CHARACTERS.find((c) => c.id === selectedId) || CHARACTERS[0];
   const isUnlocked = unlockedCharacters.includes(selected.id);
+  const matchup = getCharacterMatchupSummary(selected.id);
 
   return (
     <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 flex flex-col max-w-7xl mx-auto">
@@ -190,6 +192,38 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                 Rage Mode · {selected.rageName}
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">{selected.rageDesc}</p>
+            </div>
+          </div>
+
+          {/* Counter Matchups */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-[#0F131F] border border-emerald-500/30 rounded-lg p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                <Swords className="w-3.5 h-3.5" />
+                Khắc chế mạnh (+22% DMG · +25% Khống chế)
+              </div>
+              <div className="space-y-1.5">
+                {matchup.strongAgainst.map((m) => (
+                  <div key={m.id} className="text-xs">
+                    <span className="font-semibold text-white">{m.name}: </span>
+                    <span className="text-slate-400">{m.reason}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="bg-[#0F131F] border border-rose-500/30 rounded-lg p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-rose-400 flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Bị khắc chế bởi (-12% DMG gây ra)
+              </div>
+              <div className="space-y-1.5">
+                {matchup.weakAgainst.map((m) => (
+                  <div key={m.id} className="text-xs">
+                    <span className="font-semibold text-white">{m.name}: </span>
+                    <span className="text-slate-400">{m.reason}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 

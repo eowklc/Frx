@@ -56,7 +56,7 @@ export const MissionsScreen: React.FC<MissionsScreenProps> = ({
               Missions & Rewards
             </h1>
             <p className="text-xs text-slate-400">
-              Hoàn thành nhiệm vụ hàng ngày và hàng tuần để nhận Chaos Coins
+              Chỉ tính tiến độ khi đấu 1P vs Bot (độ khó Normal trở lên) để nhận Chaos Coins
             </p>
           </div>
         </div>

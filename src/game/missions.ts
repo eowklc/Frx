@@ -5,36 +5,36 @@ export const DAILY_MISSIONS: MissionDef[] = [
     id: 'daily_play_2',
     frequency: 'daily',
     title: 'Khởi Động Đấu Trường',
-    description: 'Hoàn thành 2 trận đấu trong ngày.',
+    description: 'Hoàn thành 3 trận đấu với Bot (độ khó Normal trở lên).',
     metric: 'matches_played',
-    target: 2,
+    target: 3,
     reward: 20,
   },
   {
     id: 'daily_win_1',
     frequency: 'daily',
     title: 'Chiến Thắng Trong Ngày',
-    description: 'Giành 1 chiến thắng ở bất kỳ chế độ nào.',
+    description: 'Giành 2 chiến thắng trước Bot (độ khó Normal trở lên).',
     metric: 'matches_won',
-    target: 1,
-    reward: 30,
+    target: 2,
+    reward: 25,
   },
   {
     id: 'daily_skills_15',
     frequency: 'daily',
     title: 'Bậc Thầy Kỹ Năng',
-    description: 'Thi triển 15 lần kỹ năng trong trận đấu.',
+    description: 'Thi triển 25 lần kỹ năng khi đấu với Bot (Normal trở lên).',
     metric: 'skills_used',
-    target: 15,
+    target: 25,
     reward: 25,
   },
   {
     id: 'daily_combo_6',
     frequency: 'daily',
     title: 'Liên Hoàn Kích',
-    description: 'Đạt chuỗi Combo tối thiểu 6 hits trong một trận.',
+    description: 'Đạt chuỗi Combo tối thiểu 10 hits trước Bot (Normal trở lên).',
     metric: 'max_combo',
-    target: 6,
+    target: 10,
     reward: 30,
   },
 ];
@@ -44,91 +44,91 @@ export const WEEKLY_MISSIONS: MissionDef[] = [
     id: 'weekly_play_25',
     frequency: 'weekly',
     title: 'Chiến Binh Bền Bỉ',
-    description: 'Hoàn thành tổng cộng 25 trận đấu trong tuần.',
+    description: 'Hoàn thành 30 trận đấu với Bot (Normal trở lên) trong tuần.',
     metric: 'matches_played',
-    target: 25,
-    reward: 650,
+    target: 30,
+    reward: 90,
   },
   {
     id: 'weekly_win_18',
     frequency: 'weekly',
     title: 'Bá Chủ Đấu Trường',
-    description: 'Giành tổng cộng 18 chiến thắng trong tuần.',
+    description: 'Giành 25 chiến thắng trước Bot (Normal trở lên) trong tuần.',
     metric: 'matches_won',
-    target: 18,
-    reward: 950,
+    target: 25,
+    reward: 130,
   },
   {
     id: 'weekly_hard_10',
     frequency: 'weekly',
     title: 'Thử Thách Khắc Nghiệt',
-    description: 'Đánh bại Bot ở độ khó Hard hoặc Expert 10 lần.',
+    description: 'Đánh bại Bot ở độ khó Hard hoặc Expert 15 lần.',
     metric: 'hard_plus_wins',
-    target: 10,
-    reward: 1100,
+    target: 15,
+    reward: 160,
   },
   {
     id: 'weekly_expert_5',
     frequency: 'weekly',
     title: 'Ác Mộng Của AI',
-    description: 'Đánh bại Bot ở độ khó Expert 5 lần.',
+    description: 'Đánh bại Bot ở độ khó Expert 10 lần.',
     metric: 'expert_wins',
-    target: 5,
-    reward: 1600,
+    target: 10,
+    reward: 250,
   },
   {
     id: 'weekly_kills_45',
     frequency: 'weekly',
     title: 'Lưỡi Hái Tử Thần',
-    description: 'Hạ gục tổng cộng 45 đối thủ trong tuần.',
+    description: 'Hạ gục 60 lần trước Bot (Normal trở lên) trong tuần.',
     metric: 'kills',
-    target: 45,
-    reward: 850,
+    target: 60,
+    reward: 120,
   },
   {
     id: 'weekly_crits_100',
     frequency: 'weekly',
     title: 'Bậc Thầy Chí Mạng',
-    description: 'Gây ra tổng cộng 100 đòn Chí mạng (Critical).',
+    description: 'Gây 150 đòn Chí mạng (Critical) trước Bot (Normal trở lên).',
     metric: 'crits',
-    target: 100,
-    reward: 800,
+    target: 150,
+    reward: 110,
   },
   {
     id: 'weekly_skills_150',
     frequency: 'weekly',
     title: 'Bão Tố Kỹ Năng',
-    description: 'Thi triển 150 lần kỹ năng đặc biệt trong tuần.',
+    description: 'Thi triển 220 lần kỹ năng trước Bot (Normal trở lên).',
     metric: 'skills_used',
-    target: 150,
-    reward: 750,
+    target: 220,
+    reward: 100,
   },
   {
     id: 'weekly_dmg_100k',
     frequency: 'weekly',
     title: 'Hủy Diệt Toàn Diện',
-    description: 'Gây tổng cộng 100.000 sát thương lên đối thủ.',
+    description: 'Gây tổng cộng 150.000 sát thương trước Bot (Normal trở lên).',
     metric: 'damage_dealt',
-    target: 100000,
-    reward: 1400,
+    target: 150000,
+    reward: 190,
   },
   {
     id: 'weekly_combo_18',
     frequency: 'weekly',
     title: 'Vũ Điệu Vô Tận',
-    description: 'Thực hiện chuỗi Combo từ 18 hits trở lên trong một trận.',
+    description: 'Thực hiện chuỗi Combo 20 hits trở lên trước Bot (Normal trở lên).',
     metric: 'max_combo',
-    target: 18,
-    reward: 1200,
+    target: 20,
+    reward: 150,
   },
   {
     id: 'weekly_blitz_5',
     frequency: 'weekly',
     title: 'Tốc Chiến Tốc Thắng',
-    description: 'Giành 5 chiến thắng thần tốc dưới 45 giây.',
+    description: 'Thắng 8 trận trước Bot Hard hoặc Expert dưới 45 giây.',
     metric: 'fast_wins',
-    target: 5,
-    reward: 1250,
+    target: 8,
+    reward: 180,
   },
 ];
 
@@ -181,6 +181,11 @@ export function syncMissionPeriods(state?: Partial<MissionState>, date = new Dat
 export function applyMatchToMissions(prevState: MissionState, result: MatchResult): MissionState {
   const synced = syncMissionPeriods(prevState);
 
+  // Anti-exploit: Only 1P vs Bot (Normal+) counts toward coin-rewarding missions!
+  if (result.mode !== 'vs_bot' || result.botDifficulty === 'easy') {
+    return synced;
+  }
+
   const updateSet = (
     list: MissionDef[],
     progressMap: Record<string, number>
@@ -215,7 +220,6 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
           updated =
             curr +
             (result.winner === 'p1' &&
-            result.mode === 'vs_bot' &&
             (result.botDifficulty === 'hard' || result.botDifficulty === 'expert')
               ? 1
               : 0);
@@ -223,16 +227,16 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
         case 'expert_wins':
           updated =
             curr +
-            (result.winner === 'p1' &&
-            result.mode === 'vs_bot' &&
-            result.botDifficulty === 'expert'
-              ? 1
-              : 0);
+            (result.winner === 'p1' && result.botDifficulty === 'expert' ? 1 : 0);
           break;
         case 'fast_wins':
           updated =
             curr +
-            (result.winner === 'p1' && result.durationSeconds <= 45 ? 1 : 0);
+            (result.winner === 'p1' &&
+            (result.botDifficulty === 'hard' || result.botDifficulty === 'expert') &&
+            result.durationSeconds <= 45
+              ? 1
+              : 0);
           break;
       }
       next[mission.id] = Math.min(mission.target, updated);

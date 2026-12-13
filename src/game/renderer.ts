@@ -51,7 +51,8 @@ export class GameRenderer {
     weather: WeatherType,
     screenFlashAlpha: number,
     screenFlashColor: string,
-    quality: GraphicsQuality
+    quality: GraphicsQuality,
+    p2Tag = 'P2'
   ): void {
     ctx.save();
     // 1. Sky Background (screen-space gradient)
@@ -84,8 +85,9 @@ export class GameRenderer {
     }
 
     // 7. Fighters
+    const isBotMode = p2Tag === 'BOT';
     for (const f of fighters) {
-      this.drawFighter(ctx, f, time);
+      this.drawFighter(ctx, f, time, f.index === 0 ? 'P1' : p2Tag, isBotMode);
     }
 
     // 8. Active Beams (Bò Chiến Binh Milk Beam)
@@ -656,7 +658,13 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  public drawFighter(ctx: CanvasRenderingContext2D, f: FighterEntity, time: number): void {
+  public drawFighter(
+    ctx: CanvasRenderingContext2D,
+    f: FighterEntity,
+    time: number,
+    overheadLabel = f.index === 0 ? 'P1' : 'P2',
+    isBotMode = false
+  ): void {
     // Invisible handling (Ninja / Mít Tơ Bít)
     const isHidden = f.invisTimer > 0;
 
@@ -664,7 +672,7 @@ export class GameRenderer {
     ctx.translate(f.x, f.y);
 
     // Shadow on ground
-    if (f.grounded) {
+    if (f.grounded && !isHidden) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
       ctx.beginPath();
       ctx.ellipse(0, 2, 28, 7, 0, 0, Math.PI * 2);
@@ -672,7 +680,13 @@ export class GameRenderer {
     }
 
     if (isHidden) {
-      ctx.globalAlpha = 0.22;
+      if (isBotMode && f.index === 0) {
+        ctx.globalAlpha = 0.34; // Human P1 still sees self faintly while Bot is blind
+      } else if (isBotMode && f.index === 1) {
+        ctx.globalAlpha = 0.05; // Bot invisibility hides Bot almost completely
+      } else {
+        ctx.globalAlpha = 0.14; // 1v1 Local ghost silhouette + 70% dodge
+      }
     }
 
     // Rage Aura
@@ -707,7 +721,7 @@ export class GameRenderer {
       ctx.rotate(-Math.PI * 0.46);
     }
 
-    // BảoC Rolling Ball Form
+    // BảoC Rolling Ball Form vs Normal Rig
     if (f.rollingTimer > 0) {
       ctx.save();
       ctx.translate(0, -34);
@@ -727,83 +741,125 @@ export class GameRenderer {
       ctx.lineTo(0, 24);
       ctx.stroke();
       ctx.restore();
-      ctx.restore();
-      return;
-    }
+    } else {
+      // Render full procedural character rig
+      this.drawCharacterRig(ctx, f.def.id, f.animState, f.animTime, f.hitFlashTimer > 0, f.isRageActive, f.index);
 
-    // Render full procedural character rig
-    this.drawCharacterRig(ctx, f.def.id, f.animState, f.animTime, f.hitFlashTimer > 0, f.isRageActive, f.index);
-
-    // Protective / Counter Overlays
-    if (f.reflectTimer > 0) {
-      // Doraemon Cape Aura
-      ctx.strokeStyle = '#EF4444';
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(10, -45, 44, -1.2, 1.2);
-      ctx.stroke();
-      ctx.fill();
-    }
-    if (f.tankerTimer > 0) {
-      ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(0, -45, 48, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (f.parryTimer > 0) {
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(22, -80);
-      ctx.lineTo(22, -10);
-      ctx.stroke();
-    }
-    if (f.isBlocking) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(14, -78, 12, 68, 6);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Status Visuals (Root / Stun / Frozen / TimeStop)
-    if (f.freezeTimer > 0 || f.timeStopTimer > 0) {
-      ctx.fillStyle = f.timeStopTimer > 0 ? 'rgba(45, 212, 191, 0.32)' : 'rgba(56, 189, 248, 0.38)';
-      ctx.strokeStyle = f.timeStopTimer > 0 ? '#FDE047' : '#BAE6FD';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(-28, -92, 56, 94, 10);
-      ctx.fill();
-      ctx.stroke();
-    }
-    if (f.stunTimer > 0) {
-      ctx.scale(f.facing, 1);
-      ctx.fillStyle = '#FACC15';
-      for (let s = 0; s < 3; s++) {
-        const a = time * 8 + s * 2.1;
+      // Protective / Counter Overlays
+      if (f.reflectTimer > 0) {
+        // Doraemon Cape Aura
+        ctx.strokeStyle = '#EF4444';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * 20, -98 + Math.sin(a) * 5, 4, 0, Math.PI * 2);
+        ctx.arc(10, -45, 44, -1.2, 1.2);
+        ctx.stroke();
         ctx.fill();
+      }
+      if (f.tankerTimer > 0) {
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, -45, 48, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (f.parryTimer > 0) {
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(22, -80);
+        ctx.lineTo(22, -10);
+        ctx.stroke();
+      }
+      if (f.isBlocking) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(14, -78, 12, 68, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Status Visuals (Root / Stun / Frozen / TimeStop)
+      if (f.freezeTimer > 0 || f.timeStopTimer > 0) {
+        ctx.fillStyle = f.timeStopTimer > 0 ? 'rgba(45, 212, 191, 0.32)' : 'rgba(56, 189, 248, 0.38)';
+        ctx.strokeStyle = f.timeStopTimer > 0 ? '#FDE047' : '#BAE6FD';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-28, -92, 56, 94, 10);
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (f.stunTimer > 0) {
+        ctx.scale(f.facing, 1);
+        ctx.fillStyle = '#FACC15';
+        for (let s = 0; s < 3; s++) {
+          const a = time * 8 + s * 2.1;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 20, -98 + Math.sin(a) * 5, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
     ctx.restore();
 
-    // Player 1 / Player 2 overhead indicator (subtle chevron)
-    ctx.save();
-    ctx.translate(f.x, f.y - 106);
-    ctx.fillStyle = f.index === 0 ? '#EF4444' : '#3B82F6';
-    ctx.beginPath();
-    ctx.moveTo(0, 6);
-    ctx.lineTo(-7, -4);
-    ctx.lineTo(7, -4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    // Distinct Overhead Player Arrow & Tag (P1 vs P2 / BOT)
+    const arrowAlpha = isHidden ? (isBotMode && f.index === 0 ? 0.38 : 0) : 0.96;
+    if (f.hp > 0 && arrowAlpha > 0) {
+      ctx.save();
+      const floatY = Math.sin(time * 5.2 + f.index * Math.PI) * 3.5;
+      ctx.translate(f.x, f.y - 114 + floatY);
+      ctx.globalAlpha = arrowAlpha;
+
+      const isP1 = f.index === 0;
+      const fill = isP1 ? '#EF4444' : overheadLabel === 'BOT' ? '#06B6D4' : '#3B82F6';
+      const tagBg = isP1 ? '#7F1D1D' : overheadLabel === 'BOT' ? '#164E63' : '#1E3A8A';
+
+      // Tag Box (P1 / P2 / BOT)
+      ctx.font = '800 12px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const boxW = overheadLabel.length >= 3 ? 34 : 26;
+      ctx.fillStyle = tagBg;
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-boxW / 2, -26, boxW, 17, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(overheadLabel, 0, -17.5);
+
+      // Distinct Arrow Shapes:
+      // P1 = Solid Notched Pointer Arrow | P2/BOT = Double-Winged Chevron Arrow
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      if (isP1) {
+        ctx.moveTo(0, 8);
+        ctx.lineTo(-9, -4);
+        ctx.lineTo(-3, -4);
+        ctx.lineTo(-3, -7);
+        ctx.lineTo(3, -7);
+        ctx.lineTo(3, -4);
+        ctx.lineTo(9, -4);
+      } else {
+        ctx.moveTo(0, 8);
+        ctx.lineTo(-10, -2);
+        ctx.lineTo(-5, -6);
+        ctx.lineTo(0, -1);
+        ctx.lineTo(5, -6);
+        ctx.lineTo(10, -2);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   public drawCharacterRig(

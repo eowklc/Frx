@@ -53,6 +53,9 @@ export class BotController {
   private holdingMilkCharge = false;
   private milkHoldElapsed = 0;
   private comboStepCooldown = 0;
+  private lastSeenOppX: number | null = null;
+  private lastSeenOppY: number | null = null;
+  private blindWanderDir: -1 | 1 = 1;
   private prevState = emptyAiInput();
 
   public reset(): void {
@@ -64,6 +67,9 @@ export class BotController {
     this.holdingMilkCharge = false;
     this.milkHoldElapsed = 0;
     this.comboStepCooldown = 0;
+    this.lastSeenOppX = null;
+    this.lastSeenOppY = null;
+    this.blindWanderDir = 1;
     this.prevState = emptyAiInput();
   }
 
@@ -78,8 +84,23 @@ export class BotController {
     rageEnabled: boolean
   ): PlayerInputState {
     const out = emptyAiInput();
-    const dx = opp.x - self.x;
-    const dy = opp.y - self.y;
+    const oppInvisible = opp.invisTimer > 0;
+
+    // Update last known position ONLY when opponent is visible!
+    if (!oppInvisible) {
+      this.lastSeenOppX = opp.x;
+      this.lastSeenOppY = opp.y;
+    }
+
+    const targetX = oppInvisible
+      ? (this.lastSeenOppX ?? map.worldWidth * 0.5)
+      : opp.x;
+    const targetY = oppInvisible
+      ? (this.lastSeenOppY ?? map.groundY)
+      : opp.y;
+
+    const dx = targetX - self.x;
+    const dy = targetY - self.y;
     const dist = Math.abs(dx);
     const dirToOpp: 1 | -1 = dx >= 0 ? 1 : -1;
 
@@ -114,9 +135,9 @@ export class BotController {
       }
     }
 
-    // 2. React to opponent attacks (Block / Parry / Dash dodge)
+    // 2. React to opponent attacks ONLY if opponent is visible!
     const oppAttacking =
-      (opp.animState === 'attack' || opp.animState === 'skill') && dist < 170;
+      !oppInvisible && (opp.animState === 'attack' || opp.animState === 'skill') && dist < 170;
     if (oppAttacking && this.blockTimer <= 0 && self.actionLockTimer <= 0) {
       if (
         self.def.id === 'kensei' &&
@@ -145,9 +166,9 @@ export class BotController {
       this.wantBlock = false;
     }
 
-    // 3. Rage Activation
+    // 3. Rage Activation (only when opponent is visible or self HP is low)
     if (rageEnabled && self.rage >= 100 && !self.isRageActive) {
-      if (self.hp < self.maxHp * 0.65 || dist < 350 || difficulty === 'expert') {
+      if (self.hp < self.maxHp * 0.55 || (!oppInvisible && (dist < 350 || difficulty === 'expert'))) {
         out.rage = true;
       }
     }
@@ -157,9 +178,9 @@ export class BotController {
       this.milkHoldElapsed += dt;
       out.skill1 = true;
       out.holdDuration.skill1 = this.milkHoldElapsed;
-      // Release early if opponent gets right in face to punch, unless opponent is rooted/stunned
+      // Release early if visible opponent gets right in face to punch, unless rooted/stunned
       if (
-        (dist < 95 && opp.stunTimer <= 0 && opp.rootTimer <= 0 && difficulty !== 'easy') ||
+        (!oppInvisible && dist < 95 && opp.stunTimer <= 0 && opp.rootTimer <= 0 && difficulty !== 'easy') ||
         self.stunTimer > 0 ||
         self.milkCharge >= 5
       ) {
@@ -180,7 +201,27 @@ export class BotController {
               ? 0.14
               : 0.08;
 
-      if (hazardEscapeDir !== 0) {
+      // When opponent is invisible, AI loses sight! It patrols blindly, guards, or swings around last seen spot.
+      if (oppInvisible) {
+        if (hazardEscapeDir !== 0) {
+          this.moveDir = hazardEscapeDir;
+        } else {
+          if (Math.random() < 0.35) {
+            this.blindWanderDir = Math.random() < 0.5 ? -1 : 1;
+          }
+          this.moveDir = dist > 160 ? dirToOpp : Math.random() < 0.55 ? this.blindWanderDir : 0;
+
+          if (Math.random() < 0.22 * diffScale) {
+            this.wantBlock = true;
+            this.blockTimer = 0.4;
+          } else if (self.actionLockTimer <= 0 && Math.random() < 0.26) {
+            // Blindly swing or jump while searching
+            out.attack = true;
+          } else if (Math.random() < 0.15) {
+            this.wantJump = true;
+          }
+        }
+      } else if (hazardEscapeDir !== 0) {
         this.moveDir = hazardEscapeDir;
       } else {
         // Character-aware spacing
@@ -216,8 +257,8 @@ export class BotController {
       if (self.x < 110) this.moveDir = 1;
       if (self.x > map.worldWidth - 110) this.moveDir = -1;
 
-      // Skill & Attack decision
-      if (self.actionLockTimer <= 0 || self.canCancelToSkill) {
+      // Skill & Attack decision (only tracks and aims when opponent is visible!)
+      if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
         const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
         const skillReady = [
           self.skillCooldowns[0] <= 0,
@@ -333,8 +374,9 @@ export class BotController {
       }
     }
 
-    // Follow-up jump into aerial skill if opponent was launched!
+    // Follow-up jump into aerial skill if visible opponent was launched!
     if (
+      !oppInvisible &&
       opp.vy < -150 &&
       !opp.grounded &&
       dist < 170 &&

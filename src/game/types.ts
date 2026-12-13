@@ -198,6 +198,8 @@ export interface FighterHudSnapshot {
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   roundsWon: number;
+  counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
+  counterReason?: string;
 }
 
 export interface HudSnapshot {

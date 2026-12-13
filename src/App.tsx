@@ -128,16 +128,19 @@ export default function App() {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
       );
+      const countBotProgress = result.mode === 'vs_bot' && result.botDifficulty !== 'easy';
       return {
         ...prev,
         coins: prev.coins + result.coinsEarned,
         stats: {
           matchesPlayed: prev.stats.matchesPlayed + 1,
-          matchesWon: prev.stats.matchesWon + (result.winner === 'p1' ? 1 : 0),
-          totalKills: prev.stats.totalKills + result.p1Stats.kills,
-          highestCombo: Math.max(prev.stats.highestCombo, result.p1Stats.maxCombo),
+          matchesWon: prev.stats.matchesWon + (countBotProgress && result.winner === 'p1' ? 1 : 0),
+          totalKills: prev.stats.totalKills + (countBotProgress ? result.p1Stats.kills : 0),
+          highestCombo: countBotProgress
+            ? Math.max(prev.stats.highestCombo, result.p1Stats.maxCombo)
+            : prev.stats.highestCombo,
           totalDamageDealt: prev.stats.totalDamageDealt + result.p1Stats.damageDealt,
-          totalCrits: prev.stats.totalCrits + result.p1Stats.critsLanded,
+          totalCrits: prev.stats.totalCrits + (countBotProgress ? result.p1Stats.critsLanded : 0),
           totalCoinsEarned: prev.stats.totalCoinsEarned + result.coinsEarned,
           unlockedAchievements: nextAch,
         },
