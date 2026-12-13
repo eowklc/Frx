@@ -1,6 +1,13 @@
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { MAX_ACCESSORY_LEVEL } from './shopData';
-import { GameSettings, PlayerKeyBindings, SaveData } from './types';
+import {
+  GameSettings,
+  PlayerKeyBindings,
+  SaveData,
+  TouchButtonPos,
+  TouchControlId,
+  TouchControlsSettings,
+} from './types';
 
 const STORAGE_KEY = 'chaos_arena_save_v1';
 
@@ -32,6 +39,26 @@ export const DEFAULT_P2_KEYS: PlayerKeyBindings = {
   rage: 'KeyU',
 };
 
+export const DEFAULT_TOUCH_POSITIONS: Record<TouchControlId, TouchButtonPos> = {
+  move: { xPct: 14, yPct: 79 },
+  attack: { xPct: 90, yPct: 83 },
+  skill1: { xPct: 78, yPct: 86 },
+  skill2: { xPct: 80, yPct: 71 },
+  skill3: { xPct: 90, yPct: 66 },
+  block: { xPct: 68, yPct: 86 },
+  dash: { xPct: 70, yPct: 71 },
+  rage: { xPct: 90, yPct: 50 },
+};
+
+export const DEFAULT_TOUCH_CONTROLS: TouchControlsSettings = {
+  moveMode: 'joystick',
+  buttonScale: 0.85,
+  joystickScale: 0.88,
+  opacity: 0.82,
+  positions: { ...DEFAULT_TOUCH_POSITIONS },
+  individualScales: {},
+};
+
 export const DEFAULT_SETTINGS: GameSettings = {
   p1Keys: { ...DEFAULT_P1_KEYS },
   p2Keys: { ...DEFAULT_P2_KEYS },
@@ -44,6 +71,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.45,
   sfxVolume: 0.7,
   graphicsQuality: 'high',
+  touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
 };
 
 export const STARTER_CHARACTER_IDS = [
@@ -117,14 +145,61 @@ export function loadSaveData(): SaveData {
       equippedP2Accessories: Array.isArray(parsed.equippedP2Accessories)
         ? parsed.equippedP2Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, 2)
         : [],
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings || {}),
-        musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
-        sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
-        p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },
-        p2Keys: { ...DEFAULT_P2_KEYS, ...(parsed.settings?.p2Keys || {}) },
-      },
+      settings: (() => {
+        const rawTouch = parsed.settings?.touchControls;
+        const positions: Record<TouchControlId, TouchButtonPos> = structuredClone(DEFAULT_TOUCH_POSITIONS);
+        if (rawTouch?.positions && typeof rawTouch.positions === 'object') {
+          for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
+            const pos = rawTouch.positions[key];
+            if (
+              pos &&
+              typeof pos.xPct === 'number' &&
+              typeof pos.yPct === 'number' &&
+              Number.isFinite(pos.xPct) &&
+              Number.isFinite(pos.yPct)
+            ) {
+              positions[key] = {
+                xPct: Math.max(5, Math.min(95, pos.xPct)),
+                yPct: Math.max(15, Math.min(95, pos.yPct)),
+              };
+            }
+          }
+        }
+        const individualScales: Partial<Record<TouchControlId, number>> = {};
+        if (rawTouch?.individualScales && typeof rawTouch.individualScales === 'object') {
+          for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
+            const val = rawTouch.individualScales[key];
+            if (typeof val === 'number' && Number.isFinite(val)) {
+              individualScales[key] = Math.max(0.65, Math.min(1.45, val));
+            }
+          }
+        }
+        return {
+          ...DEFAULT_SETTINGS,
+          ...(parsed.settings || {}),
+          musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
+          sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
+          p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },
+          p2Keys: { ...DEFAULT_P2_KEYS, ...(parsed.settings?.p2Keys || {}) },
+          touchControls: {
+            moveMode: rawTouch?.moveMode === 'arrows' ? 'arrows' : 'joystick',
+            buttonScale: Math.max(
+              0.6,
+              Math.min(1.35, safeNum(rawTouch?.buttonScale, DEFAULT_TOUCH_CONTROLS.buttonScale, 0.6))
+            ),
+            joystickScale: Math.max(
+              0.6,
+              Math.min(1.35, safeNum(rawTouch?.joystickScale, DEFAULT_TOUCH_CONTROLS.joystickScale, 0.6))
+            ),
+            opacity: Math.max(
+              0.35,
+              Math.min(1.0, safeNum(rawTouch?.opacity, DEFAULT_TOUCH_CONTROLS.opacity, 0.35))
+            ),
+            positions,
+            individualScales,
+          },
+        };
+      })(),
       stats: {
         matchesPlayed: safeNum(parsed.stats?.matchesPlayed, 0),
         matchesWon: safeNum(parsed.stats?.matchesWon, 0),

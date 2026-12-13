@@ -8,13 +8,7 @@ import {
   Cloud,
   Coins,
   Gamepad2,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  Shield,
-  Zap,
-  Swords,
+  SlidersHorizontal,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -23,6 +17,7 @@ import { getCharacterById } from '../game/characters';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
+import { MobileTouchControls } from './MobileTouchControls';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -40,6 +35,7 @@ import {
   RemoteInputFlags,
   RemoteInputPacket,
   SaveData,
+  TouchControlsSettings,
 } from '../game/types';
 
 interface BattleArenaProps {
@@ -48,6 +44,7 @@ interface BattleArenaProps {
   saveData: SaveData;
   onlineNames?: { hostName: string; guestName: string };
   onFinishSave: (result: MatchResult) => void;
+  onUpdateSettings: (next: GameSettings) => void;
   onSpendCoin: (amount: number) => void;
   onOnlineReturnLobby?: () => void;
   onOnlineLeave?: () => void;
@@ -60,6 +57,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   saveData,
   onlineNames,
   onFinishSave,
+  onUpdateSettings,
   onSpendCoin,
   onOnlineReturnLobby,
   onOnlineLeave,
@@ -85,6 +83,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
   );
+  const [editingTouchLayout, setEditingTouchLayout] = useState(false);
   const [touchPlayer, setTouchPlayer] = useState<0 | 1>(0);
 
   const p1Def = getCharacterById(config.p1CharacterId);
@@ -126,6 +125,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         onSpendCoin
       );
       engineRef.current = engine;
+      engine.setCompactMobileView(showTouchControls);
       engine.start();
     } catch {
       onExitMenu();
@@ -245,12 +245,45 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     engineRef.current?.updateSettings(settings);
   }, [settings]);
 
+  useEffect(() => {
+    engineRef.current?.setCompactMobileView(showTouchControls);
+  }, [showTouchControls]);
+
   const togglePause = () => {
+    if (editingTouchLayout) {
+      setEditingTouchLayout(false);
+      if (!isOnline) engineRef.current?.setPaused(false);
+      return;
+    }
     const next = !paused;
     setPaused(next);
     if (!isOnline) {
       engineRef.current?.setPaused(next);
     }
+  };
+
+  const openTouchEditor = () => {
+    soundEngine.playSfx('click');
+    setShowTouchControls(true);
+    setPaused(false);
+    if (!isOnline) {
+      engineRef.current?.setPaused(true);
+    }
+    setEditingTouchLayout(true);
+  };
+
+  const closeTouchEditor = () => {
+    setEditingTouchLayout(false);
+    if (!isOnline) {
+      engineRef.current?.setPaused(false);
+    }
+  };
+
+  const handleTouchSettingsChange = (nextTouch: TouchControlsSettings) => {
+    onUpdateSettings({
+      ...settings,
+      touchControls: nextTouch,
+    });
   };
 
   const activeTouchPlayer: 0 | 1 = config.mode === 'local_1v1' ? touchPlayer : 0;
@@ -259,25 +292,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     engineRef.current?.setVirtualInput(activeTouchPlayer, action, pressed);
   };
 
-  const bindTouch = (action: ControlAction) => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      e.preventDefault();
-      try {
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if pointer capture is unavailable
-      }
-      soundEngine.unlock();
-      sendVirtual(action, true);
-    },
-    onPointerUp: (e: React.PointerEvent) => {
-      e.preventDefault();
-      sendVirtual(action, false);
-    },
-    onPointerCancel: () => sendVirtual(action, false),
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  });
-
+  const compactHud = showTouchControls;
   const weatherMeta = hud ? WEATHER_CATALOG[hud.weather] : WEATHER_CATALOG.sunny;
   const activeTouchDef = activeTouchPlayer === 0 ? p1Def : p2Def;
   const activeTouchHud = hud ? (activeTouchPlayer === 0 ? hud.p1 : hud.p2) : null;
@@ -287,35 +302,47 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       {/* Main 60FPS HTML5 Canvas */}
       <canvas ref={canvasRef} className="block w-full h-full touch-none" />
 
-      {/* Top Fighting HUD */}
+      {/* Top Fighting HUD (auto-scales down in mobile/touch mode so arena stays unobstructed) */}
       {hud && (
-        <div className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 md:p-5 max-w-7xl mx-auto">
-          <div className="grid grid-cols-12 items-start gap-2 md:gap-4">
+        <div
+          className={`pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto transition-opacity ${
+            compactHud ? 'p-1.5 sm:p-2.5 max-w-4xl' : 'p-3 md:p-5 max-w-7xl'
+          } ${editingTouchLayout ? 'opacity-45' : 'opacity-100'}`}
+        >
+          <div className={`grid grid-cols-12 items-start ${compactHud ? 'gap-1.5 sm:gap-2.5' : 'gap-2 md:gap-4'}`}>
             {/* PLAYER 1 BAR */}
-            <div className="col-span-5 space-y-1.5">
-              <div className="flex items-center justify-between text-xs md:text-sm font-bold">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide truncate">
+            <div className={`col-span-5 ${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'}`}>
+              <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`text-red-400 uppercase font-display tracking-wide truncate ${
+                      compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
+                    }`}
+                  >
                     {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
                   </span>
-                  <div className="flex gap-1">
+                  <div className="flex gap-0.5 sm:gap-1 shrink-0">
                     {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
                       <span
                         key={i}
-                        className={`w-2.5 h-2.5 rounded-full border border-amber-400 ${
-                          i < hud.p1.roundsWon ? 'bg-amber-400' : 'bg-transparent'
-                        }`}
+                        className={`rounded-full border border-amber-400 ${
+                          compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
+                        } ${i < hud.p1.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
                       />
                     ))}
                   </div>
                 </div>
-                <span className="font-mono-num text-white">
+                <span className="font-mono-num text-white shrink-0 ml-1">
                   {hud.p1.hp}/{hud.p1.maxHp}
                 </span>
               </div>
 
               {/* P1 HP Bar with Delayed Damage Trail */}
-              <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[-10deg] overflow-hidden">
+              <div
+                className={`relative bg-slate-900/90 border-slate-700 rounded skew-x-[-10deg] overflow-hidden ${
+                  compactHud ? 'h-2.5 sm:h-3.5 border' : 'h-5 md:h-6 border-2'
+                }`}
+              >
                 <div
                   className="absolute inset-y-0 left-0 bg-amber-400/75"
                   style={{ width: `${Math.max(0, (hud.p1.delayedHp / hud.p1.maxHp) * 100)}%` }}
@@ -327,8 +354,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {/* P1 Rage Bar + Buffs */}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 h-2.5 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden">
+              <div className="flex items-center gap-1.5">
+                <div
+                  className={`flex-1 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden ${
+                    compactHud ? 'h-1.5 sm:h-2' : 'h-2.5'
+                  }`}
+                >
                   <div
                     className={`h-full transition-all ${
                       hud.p1.rage >= 100 || hud.p1.isRageActive
@@ -338,17 +369,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     style={{ width: `${hud.p1.rage}%` }}
                   />
                 </div>
-                <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                <span className={`font-mono-num font-bold text-amber-300 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px]'}`}>
                   {hud.p1.isRageActive
                     ? `RAGE ${hud.p1.rageRemaining.toFixed(1)}s`
                     : hud.p1.rage >= 100
-                      ? `READY (${formatKeyCode(settings.p1Keys.rage)})`
+                      ? compactHud
+                        ? 'READY'
+                        : `READY (${formatKeyCode(settings.p1Keys.rage)})`
                       : `${hud.p1.rage}%`}
                 </span>
               </div>
 
               {/* P1 Buffs / Character Specials */}
-              <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <div className={`flex flex-wrap gap-1 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px] gap-1.5'}`}>
                 {hud.p1.buffs.map((b) => (
                   <span
                     key={b.id}
@@ -359,22 +392,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 ))}
                 {hud.p1.milkCharge > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
-                    Beam Sữa: {Math.round((hud.p1.milkCharge / 5) * 100)}%
+                  <span className="px-1.5 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
+                    Beam: {Math.round((hud.p1.milkCharge / 5) * 100)}%
                   </span>
                 )}
                 {hud.p1.copiedSkillName && (
-                  <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
                     Copied: {hud.p1.copiedSkillName}
                   </span>
                 )}
                 {!hud.p1.copiedSkillName && hud.p1.copyReadySkills && hud.p1.copyReadySkills.length > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
-                    Copy Sẵn Sàng: {hud.p1.copyReadySkills.join(', ')}
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
+                    Copy: {hud.p1.copyReadySkills.join(', ')}
                   </span>
                 )}
                 {hud.p1.adaptedSkillNames.length > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
+                  <span className="px-1.5 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p1.adaptedSkillNames[0]}
                   </span>
                 )}
@@ -382,38 +415,58 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             {/* CENTER SCOREBOARD, TIMER & WEATHER */}
-            <div className="col-span-2 flex flex-col items-center gap-1">
-              <div className="bg-[#141824]/95 border-2 border-slate-700 rounded-lg px-3 py-1.5 text-center min-w-[92px] shadow-lg">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+            <div className="col-span-2 flex flex-col items-center gap-0.5 sm:gap-1">
+              <div
+                className={`bg-[#141824]/95 border-slate-700 rounded-lg text-center shadow-lg ${
+                  compactHud
+                    ? 'border px-2 py-0.5 min-w-[60px] sm:min-w-[74px]'
+                    : 'border-2 px-3 py-1.5 min-w-[92px]'
+                }`}
+              >
+                <div className={`uppercase tracking-wider text-slate-400 ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
                   {hud.mode === 'survival'
                     ? `Wave ${hud.survivalWave || 1}`
-                    : `Round ${hud.currentRound}/${hud.totalRounds}`}
+                    : `R${hud.currentRound}/${hud.totalRounds}`}
                 </div>
-                <div className="font-mono-num text-2xl md:text-3xl font-extrabold text-white leading-none my-0.5">
+                <div
+                  className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
+                    compactHud ? 'text-base sm:text-xl' : 'text-2xl md:text-3xl'
+                  }`}
+                >
                   {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
                 </div>
-                <div className="flex items-center justify-center gap-1.5 pt-1 mt-1 border-t border-slate-700/80 font-mono-num text-sm md:text-base font-extrabold leading-none">
+                <div
+                  className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
+                    compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
+                  }`}
+                >
                   <span className="text-red-400">{hud.p1.roundsWon}</span>
-                  <span className="text-slate-500 text-xs">-</span>
+                  <span className="text-slate-500 text-[10px]">-</span>
                   <span className="text-blue-400">{hud.p2.roundsWon}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/85 border border-slate-700 text-[10px] font-medium whitespace-nowrap">
-                <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
+              <div
+                className={`flex items-center gap-1 rounded bg-slate-900/85 border border-slate-700 font-medium whitespace-nowrap ${
+                  compactHud ? 'px-1.5 py-0 text-[9px]' : 'px-2 py-0.5 text-[10px]'
+                }`}
+              >
+                <Cloud className={compactHud ? 'w-2.5 h-2.5' : 'w-3 h-3'} style={{ color: weatherMeta.color }} />
                 <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
               </div>
               {isOnline && (
                 <div
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold whitespace-nowrap ${
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                    compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                  } ${
                     onlineConn.connected
                       ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300'
                       : 'bg-red-950/85 border-red-500/40 text-red-300'
                   }`}
                 >
                   {onlineConn.connected ? (
-                    <Wifi className="w-3 h-3" />
+                    <Wifi className="w-2.5 h-2.5" />
                   ) : (
-                    <WifiOff className="w-3 h-3" />
+                    <WifiOff className="w-2.5 h-2.5" />
                   )}
                   {onlineConn.connected
                     ? `${onlineConn.pingMs ?? '--'}ms`
@@ -421,7 +474,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               )}
               {hud.kothProgress && (
-                <div className="px-2 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5">
+                <div className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[9px] sm:text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1">
                   <span className="text-red-400">{Math.round(hud.kothProgress[0])}%</span>
                   <span className="text-amber-300">
                     {hud.kothContested ? 'TRANH CHẤP' : 'HILL'}
@@ -430,33 +483,46 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               )}
               {hud.chaosModifierName && (
-                <div className="px-2 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[10px] font-bold text-purple-200 whitespace-nowrap">
+                <div className="px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[9px] sm:text-[10px] font-bold text-purple-200 whitespace-nowrap">
                   {hud.chaosModifierName}
                 </div>
               )}
-              <div className="pointer-events-auto flex items-center gap-1.5 mt-0.5">
+              <div className="pointer-events-auto flex items-center gap-1 mt-0.5">
                 <button
                   onClick={togglePause}
-                  className="p-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                  className={`rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300 ${
+                    compactHud ? 'p-1' : 'p-1.5'
+                  }`}
                   title="Tạm dừng (ESC)"
                 >
-                  <Pause className="w-3.5 h-3.5" />
+                  <Pause className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
                 </button>
                 <button
                   onClick={() => setShowTouchControls((prev) => !prev)}
-                  className={`p-1.5 rounded border transition-colors ${
+                  className={`rounded border transition-colors ${compactHud ? 'p-1' : 'p-1.5'} ${
                     showTouchControls
                       ? 'bg-sky-500/25 border-sky-400 text-sky-300'
                       : 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-400'
                   }`}
                   title="Bật/Tắt nút bấm Mobile"
                 >
-                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <Gamepad2 className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
                 </button>
+                {showTouchControls && !editingTouchLayout && (
+                  <button
+                    onClick={openTouchEditor}
+                    className={`rounded border bg-slate-900/80 hover:bg-slate-800 border-amber-500/60 text-amber-300 transition-colors ${
+                      compactHud ? 'p-1' : 'p-1.5'
+                    }`}
+                    title="Tùy chỉnh vị trí & kích cỡ nút bấm"
+                  >
+                    <SlidersHorizontal className={compactHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+                  </button>
+                )}
                 {showTouchControls && config.mode === 'local_1v1' && (
                   <button
                     onClick={() => setTouchPlayer((p) => (p === 0 ? 1 : 0))}
-                    className={`px-2 py-1 rounded border text-[10px] font-bold ${
+                    className={`px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold ${
                       touchPlayer === 0
                         ? 'bg-red-600/30 border-red-400 text-red-200'
                         : 'bg-blue-600/30 border-blue-400 text-blue-200'
@@ -469,30 +535,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             {/* PLAYER 2 BAR */}
-            <div className="col-span-5 space-y-1.5">
-              <div className="flex items-center justify-between text-xs md:text-sm font-bold">
-                <span className="font-mono-num text-white">
+            <div className={`col-span-5 ${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'}`}>
+              <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
+                <span className="font-mono-num text-white shrink-0 mr-1">
                   {hud.p2.hp}/{hud.p2.maxHp}
                 </span>
-                <div className="flex items-center gap-2">
-                  <div className="flex gap-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex gap-0.5 sm:gap-1 shrink-0">
                     {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
                       <span
                         key={i}
-                        className={`w-2.5 h-2.5 rounded-full border border-amber-400 ${
-                          i < hud.p2.roundsWon ? 'bg-amber-400' : 'bg-transparent'
-                        }`}
+                        className={`rounded-full border border-amber-400 ${
+                          compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
+                        } ${i < hud.p2.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
                       />
                     ))}
                   </div>
-                  <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide truncate">
+                  <span
+                    className={`text-blue-400 uppercase font-display tracking-wide truncate ${
+                      compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
+                    }`}
+                  >
                     {onlineNames ? `${onlineNames.guestName} (${hud.p2.name})` : hud.p2.name}
                   </span>
                 </div>
               </div>
 
               {/* P2 HP Bar (right-aligned drain) */}
-              <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[10deg] overflow-hidden">
+              <div
+                className={`relative bg-slate-900/90 border-slate-700 rounded skew-x-[10deg] overflow-hidden ${
+                  compactHud ? 'h-2.5 sm:h-3.5 border' : 'h-5 md:h-6 border-2'
+                }`}
+              >
                 <div
                   className="absolute inset-y-0 right-0 bg-amber-400/75"
                   style={{ width: `${Math.max(0, (hud.p2.delayedHp / hud.p2.maxHp) * 100)}%` }}
@@ -504,15 +578,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {/* P2 Rage Bar */}
-              <div className="flex items-center gap-2">
-                <span className="font-mono-num text-[11px] font-bold text-amber-300">
+              <div className="flex items-center gap-1.5">
+                <span className={`font-mono-num font-bold text-amber-300 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px]'}`}>
                   {hud.p2.isRageActive
                     ? `RAGE ${hud.p2.rageRemaining.toFixed(1)}s`
                     : hud.p2.rage >= 100
-                      ? `READY (${formatKeyCode(settings.p2Keys.rage)})`
+                      ? compactHud
+                        ? 'READY'
+                        : `READY (${formatKeyCode(settings.p2Keys.rage)})`
                       : `${hud.p2.rage}%`}
                 </span>
-                <div className="flex-1 h-2.5 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden">
+                <div
+                  className={`flex-1 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden ${
+                    compactHud ? 'h-1.5 sm:h-2' : 'h-2.5'
+                  }`}
+                >
                   <div
                     className={`h-full ml-auto transition-all ${
                       hud.p2.rage >= 100 || hud.p2.isRageActive
@@ -525,7 +605,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {/* P2 Buffs */}
-              <div className="flex flex-wrap justify-end gap-1.5 text-[11px]">
+              <div className={`flex flex-wrap justify-end gap-1 ${compactHud ? 'text-[9px] sm:text-[10px]' : 'text-[11px] gap-1.5'}`}>
                 {hud.p2.buffs.map((b) => (
                   <span
                     key={b.id}
@@ -536,17 +616,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 ))}
                 {hud.p2.copiedSkillName && (
-                  <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
                     Copied: {hud.p2.copiedSkillName}
                   </span>
                 )}
                 {!hud.p2.copiedSkillName && hud.p2.copyReadySkills && hud.p2.copyReadySkills.length > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
-                    Copy Sẵn Sàng: {hud.p2.copyReadySkills.join(', ')}
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
+                    Copy: {hud.p2.copyReadySkills.join(', ')}
                   </span>
                 )}
                 {hud.p2.adaptedSkillNames.length > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
+                  <span className="px-1.5 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p2.adaptedSkillNames[0]}
                   </span>
                 )}
@@ -555,27 +635,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
 
           {/* Combo Counters */}
-          <div className="flex justify-between pt-4 px-2">
+          <div className={`flex justify-between px-1 ${compactHud ? 'pt-1' : 'pt-4 px-2'}`}>
             <div>
               {hud.p1.comboCount >= 2 && (
-                <div className="bg-red-950/80 border border-red-500/60 px-3 py-1.5 rounded-lg inline-block">
-                  <div className="font-display text-3xl font-extrabold italic text-amber-300 leading-none">
+                <div className={`bg-red-950/80 border border-red-500/60 rounded-lg inline-block ${compactHud ? 'px-2 py-0.5' : 'px-3 py-1.5'}`}>
+                  <div className={`font-display font-extrabold italic text-amber-300 leading-none ${compactHud ? 'text-lg sm:text-xl' : 'text-3xl'}`}>
                     {hud.p1.comboCount} HITS!
                   </div>
-                  <div className="font-mono-num text-[11px] text-slate-200">
-                    Multiplier {hud.p1.comboMultiplier}x
+                  <div className={`font-mono-num text-slate-200 ${compactHud ? 'text-[9px]' : 'text-[11px]'}`}>
+                    {hud.p1.comboMultiplier}x
                   </div>
                 </div>
               )}
             </div>
             <div>
               {hud.p2.comboCount >= 2 && (
-                <div className="bg-blue-950/80 border border-blue-500/60 px-3 py-1.5 rounded-lg inline-block text-right">
-                  <div className="font-display text-3xl font-extrabold italic text-amber-300 leading-none">
+                <div className={`bg-blue-950/80 border border-blue-500/60 rounded-lg inline-block text-right ${compactHud ? 'px-2 py-0.5' : 'px-3 py-1.5'}`}>
+                  <div className={`font-display font-extrabold italic text-amber-300 leading-none ${compactHud ? 'text-lg sm:text-xl' : 'text-3xl'}`}>
                     {hud.p2.comboCount} HITS!
                   </div>
-                  <div className="font-mono-num text-[11px] text-slate-200">
-                    Multiplier {hud.p2.comboMultiplier}x
+                  <div className={`font-mono-num text-slate-200 ${compactHud ? 'text-[9px]' : 'text-[11px]'}`}>
+                    {hud.p2.comboMultiplier}x
                   </div>
                 </div>
               )}
@@ -672,144 +752,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
-      {/* Mobile Touch Controls */}
+      {/* Mobile Touch Controls (Customizable Joystick / Arrows + Ergonomic Arc Buttons) */}
       {hud && activeTouchHud && showTouchControls && !paused && !matchResult && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 sm:p-5 flex items-end justify-between gap-2 touch-none select-none">
-          {/* Left Directional Pad */}
-          <div className="pointer-events-auto flex flex-col items-center gap-1.5 touch-none">
-            <button
-              type="button"
-              {...bindTouch('up')}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
-              aria-label="Nhảy"
-            >
-              <ArrowUp className="w-6 h-6" />
-            </button>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                {...bindTouch('left')}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
-                aria-label="Trái"
-              >
-                <ArrowLeft className="w-6 h-6" />
-              </button>
-              <button
-                type="button"
-                {...bindTouch('down')}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-slate-300 flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
-                aria-label="Xuống"
-              >
-                <ArrowDown className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                {...bindTouch('right')}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#141824]/80 active:bg-slate-700 border border-slate-600/80 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
-                aria-label="Phải"
-              >
-                <ArrowRight className="w-6 h-6" />
-              </button>
-            </div>
-          </div>
-
-          {/* Right Combat & Skills Pad */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none">
-            {/* Row 1: 3 Skills + Rage */}
-            <div className="flex items-center gap-1.5">
-              {activeTouchDef.skills.map((sk, idx) => {
-                const action: ControlAction =
-                  idx === 0 ? 'skill1' : idx === 1 ? 'skill2' : 'skill3';
-                const locked = idx === 1 && Boolean(activeTouchHud.copyLockedThisRound);
-                const cd = activeTouchHud.skillCooldowns[idx];
-                const ready = !locked && cd <= 0;
-
-                return (
-                  <button
-                    key={sk.id}
-                    type="button"
-                    {...bindTouch(action)}
-                    className={`w-16 h-12 sm:w-20 sm:h-14 px-1.5 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
-                      locked
-                        ? 'bg-[#141824]/75 border-rose-500/50 text-rose-400 opacity-70'
-                        : ready
-                          ? 'bg-[#141824]/90 active:bg-amber-500/30 border-amber-400/70 text-white'
-                          : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
-                    }`}
-                  >
-                    <span className="text-[10px] font-bold truncate w-full text-center leading-tight">
-                      {sk.name}
-                    </span>
-                    <span className="font-mono-num text-[10px] font-bold leading-tight mt-0.5">
-                      {locked ? 'LOCKED' : cd > 0 ? `${cd.toFixed(1)}s` : `S${idx + 1}`}
-                    </span>
-                  </button>
-                );
-              })}
-
-              {config.rageEnabled && (
-                <button
-                  type="button"
-                  {...bindTouch('rage')}
-                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
-                    activeTouchHud.isRageActive
-                      ? 'bg-amber-500/35 border-amber-300 text-amber-200'
-                      : activeTouchHud.rage >= 100
-                        ? 'bg-amber-500 border-amber-300 text-slate-950 animate-pulse'
-                        : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
-                  }`}
-                >
-                  <Flame className="w-4 h-4" />
-                  <span className="font-mono-num text-[9px] font-extrabold leading-none mt-0.5">
-                    {activeTouchHud.isRageActive
-                      ? `${activeTouchHud.rageRemaining.toFixed(0)}s`
-                      : activeTouchHud.rage >= 100
-                        ? 'NỘ'
-                        : `${activeTouchHud.rage}%`}
-                  </span>
-                </button>
-              )}
-            </div>
-
-            {/* Row 2: Block + Dash + Basic Attack */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                {...bindTouch('block')}
-                className="w-14 h-12 sm:w-16 sm:h-14 rounded-xl bg-[#141824]/85 active:bg-sky-600/40 border border-sky-500/60 text-sky-200 flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none"
-              >
-                <Shield className="w-4 h-4" />
-                <span className="text-[10px] font-bold mt-0.5">ĐỠ</span>
-              </button>
-
-              <button
-                type="button"
-                {...bindTouch('dash')}
-                className={`w-14 h-12 sm:w-16 sm:h-14 rounded-xl border flex flex-col items-center justify-center shadow-lg active:scale-95 transition-transform touch-none ${
-                  activeTouchHud.dashCooldown <= 0
-                    ? 'bg-[#141824]/85 active:bg-emerald-600/40 border-emerald-500/60 text-emerald-200'
-                    : 'bg-[#141824]/75 border-slate-700 text-slate-400 opacity-80'
-                }`}
-              >
-                <Zap className="w-4 h-4" />
-                <span className="font-mono-num text-[10px] font-bold mt-0.5">
-                  {activeTouchHud.dashCooldown > 0
-                    ? `${activeTouchHud.dashCooldown.toFixed(1)}s`
-                    : 'LƯỚT'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                {...bindTouch('attack')}
-                className="w-20 h-14 sm:w-24 sm:h-14 rounded-xl bg-red-600/90 active:bg-red-500 border-2 border-red-400 text-white flex flex-col items-center justify-center shadow-lg shadow-red-600/25 active:scale-95 transition-transform touch-none"
-              >
-                <Swords className="w-5 h-5" />
-                <span className="text-[11px] font-extrabold tracking-wide mt-0.5">ĐẤM</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <MobileTouchControls
+          touchSettings={settings.touchControls}
+          activeTouchDef={activeTouchDef}
+          activeTouchHud={activeTouchHud}
+          rageEnabled={config.rageEnabled}
+          editing={editingTouchLayout}
+          onVirtualInput={sendVirtual}
+          onChangeTouchSettings={handleTouchSettingsChange}
+          onFinishEditing={closeTouchEditor}
+        />
       )}
 
       {/* Online Reconnect / Disconnect Alerts */}
@@ -851,6 +805,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               >
                 <Play className="w-4 h-4" />
                 Tiếp tục trận đấu
+              </button>
+              <button
+                onClick={openTouchEditor}
+                className="w-full py-3 bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/50 text-sky-200 font-semibold rounded-lg flex items-center justify-center gap-2"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                Chỉnh nút Mobile (Joystick / Vị trí)
               </button>
               {!isOnline && (
                 <button

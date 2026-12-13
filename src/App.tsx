@@ -430,6 +430,7 @@ export default function App() {
           saveData={saveData}
           onlineNames={onlineNames}
           onFinishSave={handleMatchFinishSave}
+          onUpdateSettings={handleSettingsChange}
           onSpendCoin={(amount) =>
             setSaveData((prev) => ({ ...prev, coins: Math.max(0, prev.coins - amount) }))
           }

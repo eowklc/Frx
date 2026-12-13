@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
-import { DEFAULT_P1_KEYS, DEFAULT_P2_KEYS, DEFAULT_SETTINGS, formatKeyCode } from '../game/storage';
+import {
+  DEFAULT_P1_KEYS,
+  DEFAULT_P2_KEYS,
+  DEFAULT_SETTINGS,
+  DEFAULT_TOUCH_CONTROLS,
+  formatKeyCode,
+} from '../game/storage';
 import { soundEngine } from '../game/audio';
 import { ControlAction, GameSettings, GraphicsQuality } from '../game/types';
 
@@ -289,6 +295,131 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             >
               Khôi phục toàn bộ cài đặt mặc định
             </button>
+          </div>
+
+          <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <h2 className="font-display text-xl font-bold uppercase text-white">
+                Mobile Touch Controls
+              </h2>
+              <button
+                onClick={() =>
+                  onChange({
+                    ...settings,
+                    touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
+                  })
+                }
+                className="text-[11px] font-semibold text-amber-400 hover:text-amber-300"
+              >
+                Reset vị trí
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-200">Kiểu di chuyển</span>
+              <div className="flex items-center gap-1 p-1 bg-[#0F131F] border border-slate-800 rounded-lg">
+                {(['joystick', 'arrows'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() =>
+                      onChange({
+                        ...settings,
+                        touchControls: { ...settings.touchControls, moveMode: mode },
+                      })
+                    }
+                    className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                      settings.touchControls.moveMode === mode
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {mode === 'joystick' ? 'Joystick' : 'Arrow Buttons'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Kích cỡ nút bấm</span>
+                <span className="font-mono-num text-white">
+                  {Math.round(settings.touchControls.buttonScale * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.65}
+                max={1.3}
+                step={0.05}
+                value={settings.touchControls.buttonScale}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: {
+                      ...settings.touchControls,
+                      buttonScale: Number(e.target.value),
+                    },
+                  })
+                }
+                className="w-full accent-sky-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Kích cỡ Joystick / Mũi tên</span>
+                <span className="font-mono-num text-white">
+                  {Math.round(settings.touchControls.joystickScale * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.65}
+                max={1.35}
+                step={0.05}
+                value={settings.touchControls.joystickScale}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: {
+                      ...settings.touchControls,
+                      joystickScale: Number(e.target.value),
+                    },
+                  })
+                }
+                className="w-full accent-emerald-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Độ mờ nút bấm</span>
+                <span className="font-mono-num text-white">
+                  {Math.round(settings.touchControls.opacity * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.4}
+                max={1.0}
+                step={0.05}
+                value={settings.touchControls.opacity}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: {
+                      ...settings.touchControls,
+                      opacity: Number(e.target.value),
+                    },
+                  })
+                }
+                className="w-full accent-amber-500"
+              />
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              Bạn cũng có thể kéo thả vị trí từng nút và chỉnh cỡ riêng ngay trong trận đấu bằng nút Chỉnh nút.
+            </p>
           </div>
         </div>
       </div>

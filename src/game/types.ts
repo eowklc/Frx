@@ -59,6 +59,32 @@ export type ControlAction =
 
 export type PlayerKeyBindings = Record<ControlAction, string>;
 
+export type TouchMoveMode = 'joystick' | 'arrows';
+
+export type TouchControlId =
+  | 'move'
+  | 'attack'
+  | 'skill1'
+  | 'skill2'
+  | 'skill3'
+  | 'block'
+  | 'dash'
+  | 'rage';
+
+export interface TouchButtonPos {
+  xPct: number;
+  yPct: number;
+}
+
+export interface TouchControlsSettings {
+  moveMode: TouchMoveMode;
+  buttonScale: number;
+  joystickScale: number;
+  opacity: number;
+  positions: Record<TouchControlId, TouchButtonPos>;
+  individualScales: Partial<Record<TouchControlId, number>>;
+}
+
 export interface GameSettings {
   p1Keys: PlayerKeyBindings;
   p2Keys: PlayerKeyBindings;
@@ -71,6 +97,7 @@ export interface GameSettings {
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
   graphicsQuality: GraphicsQuality;
+  touchControls: TouchControlsSettings;
 }
 
 export interface AccessoryDef {

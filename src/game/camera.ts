@@ -42,7 +42,8 @@ export class DynamicCamera {
     worldHeight: number,
     viewportW: number,
     viewportH: number,
-    shakeEnabled: boolean
+    shakeEnabled: boolean,
+    compactMobile = false
   ): void {
     if (
       viewportW <= 0 ||
@@ -59,13 +60,17 @@ export class DynamicCamera {
     }
 
     const midX = (p1x + p2x) * 0.5;
-    const midY = (p1y + p2y) * 0.5 - 80;
+    const midY = (p1y + p2y) * 0.5 + (compactMobile ? 18 : -80);
     const dist = Math.hypot(p1x - p2x, p1y - p2y);
 
-    // Zoom in when close, zoom out smoothly when far apart
-    const minZoom = Math.max(viewportW / worldWidth, 0.58);
-    const maxZoom = 1.24;
-    const desiredSpan = Math.max(520, dist + 440);
+    // Zoom in when close, zoom out smoothly when far apart (and scale down on mobile touch view)
+    const minZoom = Math.max(viewportW / worldWidth, compactMobile ? 0.44 : 0.58);
+    const maxZoom = compactMobile ? 0.86 : 1.24;
+    const baseSpan = compactMobile ? Math.max(660, dist + 580) : Math.max(520, dist + 440);
+    const verticalSpan = compactMobile
+      ? (460 * viewportW) / Math.max(240, viewportH)
+      : 0;
+    const desiredSpan = Math.max(baseSpan, verticalSpan);
     const computedZoom = viewportW / desiredSpan;
     this.targetZoom = Math.max(minZoom, Math.min(maxZoom, computedZoom));
 
@@ -83,14 +88,15 @@ export class DynamicCamera {
       this.reset(worldWidth, worldHeight * 0.8);
     }
 
-    // Clamp camera so viewport stays inside world bounds
+    // Clamp camera so viewport stays inside world bounds (allow bottom skirt padding in mobile compact view)
     const halfViewW = (viewportW * 0.5) / this.zoom;
     const halfViewH = (viewportH * 0.5) / this.zoom;
 
     const minX = halfViewW;
     const maxX = Math.max(minX, worldWidth - halfViewW);
     const minY = halfViewH;
-    const maxY = Math.max(minY, worldHeight - halfViewH);
+    const bottomPad = compactMobile ? 160 : 0;
+    const maxY = Math.max(minY, worldHeight + bottomPad - halfViewH);
 
     this.x = Math.max(minX, Math.min(maxX, this.x));
     this.y = Math.max(minY, Math.min(maxY, this.y));

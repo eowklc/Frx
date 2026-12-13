@@ -111,6 +111,7 @@ export class GameEngine {
   private previewSlot: 0 | 1 | 2 = 0;
   private previewRage = false;
   private previewLoopTimer = 0;
+  private compactMobileView = false;
 
   private rafId: number | null = null;
   private destroyed = false;
@@ -664,6 +665,10 @@ export class GameEngine {
 
   public setVirtualInput(player: 0 | 1, action: ControlAction, pressed: boolean): void {
     this.input.setVirtualAction(player, action, pressed);
+  }
+
+  public setCompactMobileView(enabled: boolean): void {
+    this.compactMobileView = enabled;
   }
 
   private loop = (timestamp: number): void => {
@@ -1405,7 +1410,8 @@ export class GameEngine {
       this.map.worldHeight,
       this.canvas.width,
       this.canvas.height,
-      this.settings.cameraShake
+      this.settings.cameraShake,
+      this.compactMobileView
     );
   }
 
@@ -1953,11 +1959,30 @@ export class GameEngine {
     this.pool.spawnExplosion(f.x, f.y - 45, 95, '#F59E0B', this.settings.graphicsQuality);
     this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
 
-    // Special instant Rage effects
-    if (f.def.id === 'seraphina') {
-      const heal = Math.round(f.maxHp * 0.15);
-      f.hp = Math.min(f.maxHp, f.hp + heal);
-      this.pool.spawnFloatingText(f.x, f.y - 80, `+${heal} HP`, '#34D399', false, 1.1);
+    // Universal Rage heal: +40% based on current HP (+ Seraphina's 15% maxHP bonus)
+    const prevHp = f.hp;
+    const baseRageHeal = f.hp > 0 ? Math.round(f.hp * 0.4) : 0;
+    const seraphinaBonus = f.def.id === 'seraphina' ? Math.round(f.maxHp * 0.15) : 0;
+    const targetHp = Math.min(f.maxHp, f.hp + baseRageHeal + seraphinaBonus);
+    const actualHeal = Math.max(0, targetHp - prevHp);
+    f.hp = targetHp;
+    f.delayedHp = Math.max(f.delayedHp, f.hp);
+    if (actualHeal > 0) {
+      this.pool.spawnBurst(
+        f.x,
+        f.y - 45,
+        12,
+        '#34D399',
+        60,
+        180,
+        3,
+        6,
+        0.45,
+        this.settings.graphicsQuality,
+        'circle',
+        -40
+      );
+      this.pool.spawnFloatingText(f.x, f.y - 80, `+${actualHeal} HP`, '#34D399', false, 1.15);
     }
   }
 
