@@ -324,7 +324,7 @@ export const CHARACTERS: CharacterDef[] = [
       weight: 1.15,
     },
     passiveName: 'Bánh Xe Thích Nghi',
-    passiveDesc: 'Mỗi khi nhận 5 lần Critical Damage từ cùng một kỹ năng của đối thủ, Mahoraga thích nghi và miễn nhiễm hoàn toàn kỹ năng đó suốt phần còn lại của trận đấu.',
+    passiveDesc: 'Mỗi khi nhận đủ 15 lần cùng một kỹ năng của đối thủ, Mahoraga thích nghi và miễn nhiễm kỹ năng đó trong round hiện tại (sang round sau phải thích nghi lại).',
     rageName: 'Thức Tỉnh Thần Tướng',
     rageDesc: '8 nhát chém hủy diệt, kỹ năng sao chép được cường hóa và Last Man Standing hút máu.',
     skills: [
