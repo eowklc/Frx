@@ -346,7 +346,7 @@ export const CHARACTERS: CharacterDef[] = [
         cooldown: 5.5,
         damage: 80,
         element: 'chaos',
-        description: 'Sao chép ngẫu nhiên 1 kỹ năng của đối thủ. Lần kích hoạt C/K tiếp theo sẽ tung ra kỹ năng đó.',
+        description: 'Chỉ sao chép được kỹ năng của đối thủ sau khi Mahoraga bị dính kỹ năng đó đủ 5 lần. Lần kích hoạt C/K tiếp theo sẽ tung ra kỹ năng đã học.',
         rageDescription: 'Sao chép ngay lập tức và tăng +35% sát thương kỹ năng đã sao chép.',
         color: '#FBBF24',
       },

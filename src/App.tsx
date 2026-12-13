@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react';
 import { MainMenu, ScreenName } from './components/MainMenu';
 import { PlaySetup } from './components/PlaySetup';
 import { CharacterGallery } from './components/CharacterGallery';
@@ -9,7 +9,12 @@ import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
-import { ACHIEVEMENTS } from './game/shopData';
+import {
+  ACCESSORIES,
+  ACHIEVEMENTS,
+  getAccessoryUpgradeCost,
+  MAX_ACCESSORY_LEVEL,
+} from './game/shopData';
 import {
   applyMatchToMissions,
   countClaimableMissions,
@@ -18,6 +23,62 @@ import {
   WEEKLY_MISSIONS,
 } from './game/missions';
 import { GameSettings, MatchConfig, MatchResult, MissionFrequency, SaveData } from './game/types';
+
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  onResetScreen?: () => void;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  public state: ErrorBoundaryState = { hasError: false };
+
+  public static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  public componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Prevent unhandled crash from unmounting the entire UI cleanly
+  }
+
+  public render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex items-center justify-center p-6">
+          <div className="bg-[#141824] border border-slate-700 rounded-2xl p-6 max-w-md w-full text-center space-y-4">
+            <h1 className="font-display text-3xl font-bold uppercase text-amber-400">
+              Frx Arena!
+            </h1>
+            <p className="text-sm text-slate-300">
+              Trò chơi vừa gặp sự cố tạm thời và đã tự động bảo vệ dữ liệu của bạn.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  this.props.onResetScreen?.();
+                  this.setState({ hasError: false });
+                }}
+                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-lg text-sm"
+              >
+                Quay về Menu
+              </button>
+              <button
+                onClick={() => window.location.reload()}
+                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg text-sm"
+              >
+                Tải lại trang
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [saveData, setSaveData] = useState<SaveData>(() => loadSaveData());
@@ -94,6 +155,30 @@ export default function App() {
         ...prev,
         coins: prev.coins - price,
         unlockedAccessories: [...prev.unlockedAccessories, accId],
+        accessoryLevels: {
+          ...prev.accessoryLevels,
+          [accId]: Math.max(1, prev.accessoryLevels[accId] || 1),
+        },
+      };
+    });
+  };
+
+  const handleUpgradeAccessory = (accId: string) => {
+    const acc = ACCESSORIES.find((a) => a.id === accId);
+    if (!acc) return;
+    setSaveData((prev) => {
+      if (!prev.unlockedAccessories.includes(accId)) return prev;
+      const currentLevel = Math.max(1, prev.accessoryLevels[accId] || 1);
+      if (currentLevel >= MAX_ACCESSORY_LEVEL) return prev;
+      const cost = getAccessoryUpgradeCost(acc, currentLevel);
+      if (prev.coins < cost) return prev;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        accessoryLevels: {
+          ...prev.accessoryLevels,
+          [accId]: currentLevel + 1,
+        },
       };
     });
   };
@@ -218,100 +303,111 @@ export default function App() {
     });
   };
 
-  if (screen === 'battle' && activeMatchConfig) {
-    return (
-      <BattleArena
-        config={activeMatchConfig}
-        settings={saveData.settings}
-        saveData={saveData}
-        onFinishSave={handleMatchFinishSave}
-        onSpendCoin={(amount) =>
-          setSaveData((prev) => ({ ...prev, coins: Math.max(0, prev.coins - amount) }))
-        }
-        onExitMenu={() => setScreen('menu')}
-      />
-    );
-  }
+  const renderScreen = () => {
+    if (screen === 'battle' && activeMatchConfig) {
+      return (
+        <BattleArena
+          config={activeMatchConfig}
+          settings={saveData.settings}
+          saveData={saveData}
+          onFinishSave={handleMatchFinishSave}
+          onSpendCoin={(amount) =>
+            setSaveData((prev) => ({ ...prev, coins: Math.max(0, prev.coins - amount) }))
+          }
+          onExitMenu={() => setScreen('menu')}
+        />
+      );
+    }
 
-  if (screen === 'play_setup') {
-    return (
-      <PlaySetup
-        unlockedCharacters={saveData.unlockedCharacters}
-        unlockedAccessories={saveData.unlockedAccessories}
-        equippedP1={saveData.equippedP1Accessories}
-        equippedP2={saveData.equippedP2Accessories}
-        settings={saveData.settings}
-        onStartBattle={handleStartBattle}
-        onBack={() => setScreen('menu')}
-      />
-    );
-  }
+    if (screen === 'play_setup') {
+      return (
+        <PlaySetup
+          unlockedCharacters={saveData.unlockedCharacters}
+          unlockedAccessories={saveData.unlockedAccessories}
+          accessoryLevels={saveData.accessoryLevels}
+          equippedP1={saveData.equippedP1Accessories}
+          equippedP2={saveData.equippedP2Accessories}
+          settings={saveData.settings}
+          onStartBattle={handleStartBattle}
+          onBack={() => setScreen('menu')}
+        />
+      );
+    }
 
-  if (screen === 'characters') {
-    return (
-      <CharacterGallery
-        unlockedCharacters={saveData.unlockedCharacters}
-        onBack={() => setScreen('menu')}
-        onGoToShop={() => setScreen('shop')}
-      />
-    );
-  }
+    if (screen === 'characters') {
+      return (
+        <CharacterGallery
+          unlockedCharacters={saveData.unlockedCharacters}
+          onBack={() => setScreen('menu')}
+          onGoToShop={() => setScreen('shop')}
+        />
+      );
+    }
 
-  if (screen === 'shop') {
+    if (screen === 'shop') {
+      return (
+        <ShopScreen
+          coins={saveData.coins}
+          unlockedCharacters={saveData.unlockedCharacters}
+          unlockedAccessories={saveData.unlockedAccessories}
+          accessoryLevels={saveData.accessoryLevels}
+          equippedP1={saveData.equippedP1Accessories}
+          equippedP2={saveData.equippedP2Accessories}
+          onBuyCharacter={handleBuyCharacter}
+          onBuyAccessory={handleBuyAccessory}
+          onUpgradeAccessory={handleUpgradeAccessory}
+          onToggleEquipAccessory={handleToggleEquipAccessory}
+          onBack={() => setScreen('menu')}
+        />
+      );
+    }
+
+    if (screen === 'settings') {
+      return (
+        <SettingsScreen
+          settings={saveData.settings}
+          onChange={handleSettingsChange}
+          onBack={() => setScreen('menu')}
+        />
+      );
+    }
+
+    if (screen === 'statistics') {
+      return (
+        <StatisticsScreen stats={saveData.stats} onBack={() => setScreen('menu')} />
+      );
+    }
+
+    if (screen === 'missions') {
+      return (
+        <MissionsScreen
+          coins={saveData.coins}
+          missions={saveData.missions}
+          onClaimMission={handleClaimMission}
+          onClaimAll={handleClaimAllMissions}
+          onBack={() => setScreen('menu')}
+        />
+      );
+    }
+
+    if (screen === 'credits') {
+      return <CreditsScreen onBack={() => setScreen('menu')} />;
+    }
+
     return (
-      <ShopScreen
+      <MainMenu
         coins={saveData.coins}
-        unlockedCharacters={saveData.unlockedCharacters}
-        unlockedAccessories={saveData.unlockedAccessories}
-        equippedP1={saveData.equippedP1Accessories}
-        equippedP2={saveData.equippedP2Accessories}
-        onBuyCharacter={handleBuyCharacter}
-        onBuyAccessory={handleBuyAccessory}
-        onToggleEquipAccessory={handleToggleEquipAccessory}
-        onBack={() => setScreen('menu')}
+        claimableMissionsCount={countClaimableMissions(saveData.missions)}
+        soundEnabled={saveData.settings.soundEnabled}
+        onToggleSound={handleToggleSound}
+        onNavigate={setScreen}
       />
     );
-  }
-
-  if (screen === 'settings') {
-    return (
-      <SettingsScreen
-        settings={saveData.settings}
-        onChange={handleSettingsChange}
-        onBack={() => setScreen('menu')}
-      />
-    );
-  }
-
-  if (screen === 'statistics') {
-    return (
-      <StatisticsScreen stats={saveData.stats} onBack={() => setScreen('menu')} />
-    );
-  }
-
-  if (screen === 'missions') {
-    return (
-      <MissionsScreen
-        coins={saveData.coins}
-        missions={saveData.missions}
-        onClaimMission={handleClaimMission}
-        onClaimAll={handleClaimAllMissions}
-        onBack={() => setScreen('menu')}
-      />
-    );
-  }
-
-  if (screen === 'credits') {
-    return <CreditsScreen onBack={() => setScreen('menu')} />;
-  }
+  };
 
   return (
-    <MainMenu
-      coins={saveData.coins}
-      claimableMissionsCount={countClaimableMissions(saveData.missions)}
-      soundEnabled={saveData.settings.soundEnabled}
-      onToggleSound={handleToggleSound}
-      onNavigate={setScreen}
-    />
+    <ErrorBoundary onResetScreen={() => setScreen('menu')}>
+      {renderScreen()}
+    </ErrorBoundary>
   );
 }

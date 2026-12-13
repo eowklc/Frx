@@ -54,6 +54,9 @@ export class GameRenderer {
     quality: GraphicsQuality,
     p2Tag = 'P2'
   ): void {
+    if (viewportW <= 0 || viewportH <= 0 || !Number.isFinite(camera.zoom) || camera.zoom <= 0) {
+      return;
+    }
     ctx.save();
     // 1. Sky Background (screen-space gradient)
     const skyGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
@@ -110,7 +113,7 @@ export class GameRenderer {
       ctx.save();
       ctx.globalAlpha = p.alpha;
       if (p.shape === 'ring') {
-        const progress = 1 - p.life / p.maxLife;
+        const progress = 1 - p.life / Math.max(0.01, p.maxLife);
         const r = Math.max(2, p.size * (0.25 + progress * 0.85));
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.max(1.5, 5 * (1 - progress));
@@ -121,20 +124,21 @@ export class GameRenderer {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.angle);
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 6 * p.alpha;
+        ctx.lineWidth = Math.max(0.5, 6 * p.alpha);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, 0, p.size, -0.85, 0.85);
+        ctx.arc(0, 0, Math.max(2, p.size), -0.85, 0.85);
         ctx.stroke();
       } else if (p.shape === 'spark') {
         ctx.translate(p.x, p.y);
         ctx.rotate(Math.atan2(p.vy, p.vx));
         ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size * 1.5, -p.size * 0.35, p.size * 3, p.size * 0.7);
+        const sz = Math.max(1, p.size);
+        ctx.fillRect(-sz * 1.5, -sz * 0.35, sz * 3, sz * 0.7);
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, Math.max(0.5, p.size), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

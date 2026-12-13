@@ -44,6 +44,20 @@ export class DynamicCamera {
     viewportH: number,
     shakeEnabled: boolean
   ): void {
+    if (
+      viewportW <= 0 ||
+      viewportH <= 0 ||
+      worldWidth <= 0 ||
+      worldHeight <= 0 ||
+      !Number.isFinite(dt) ||
+      dt <= 0
+    ) {
+      return;
+    }
+    if (!Number.isFinite(p1x) || !Number.isFinite(p1y) || !Number.isFinite(p2x) || !Number.isFinite(p2y)) {
+      return;
+    }
+
     const midX = (p1x + p2x) * 0.5;
     const midY = (p1y + p2y) * 0.5 - 80;
     const dist = Math.hypot(p1x - p2x, p1y - p2y);
@@ -61,9 +75,13 @@ export class DynamicCamera {
     const smoothPos = 1 - Math.exp(-7.5 * dt);
     const smoothZoom = 1 - Math.exp(-5.0 * dt);
 
-    this.zoom += (this.targetZoom - this.zoom) * smoothZoom;
+    this.zoom = Math.max(0.2, this.zoom + (this.targetZoom - this.zoom) * smoothZoom);
     this.x += (this.targetX - this.x) * smoothPos;
     this.y += (this.targetY - this.y) * smoothPos;
+
+    if (!Number.isFinite(this.zoom) || !Number.isFinite(this.x) || !Number.isFinite(this.y)) {
+      this.reset(worldWidth, worldHeight * 0.8);
+    }
 
     // Clamp camera so viewport stays inside world bounds
     const halfViewW = (viewportW * 0.5) / this.zoom;

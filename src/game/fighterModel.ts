@@ -124,6 +124,8 @@ export interface FighterEntity {
   milkCharge: number; // Bò Chiến Binh X hold (0..5)
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
+  skillHitCounts: Record<string, number>;
+  copyableSkills: { sourceCharId: string; slot: 0 | 1 | 2; name: string; skillId: string }[];
   adaptationCounts: Record<string, number>;
   adaptedSkills: Set<string>;
   history: FighterSnapshot[];

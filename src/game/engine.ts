@@ -8,7 +8,7 @@ import { getMapById } from './maps';
 import { getCounterRelation } from './matchups';
 import { GroundZone, MinionEntity, ParticlePool, Projectile } from './particles';
 import { GameRenderer } from './renderer';
-import { ACHIEVEMENTS, getAccessoryById } from './shopData';
+import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById } from './shopData';
 import {
   BotDifficulty,
   CharacterDef,
@@ -60,6 +60,7 @@ export class GameEngine {
   private globalTime = 0;
 
   private rafId: number | null = null;
+  private destroyed = false;
   private lastTimestamp = 0;
   private hudEmitAccum = 0;
 
@@ -127,28 +128,32 @@ export class GameEngine {
     let rageMult = 1;
     let resist = 1;
 
+    const levelsMap = this.config.accessoryLevels || this.saveData.accessoryLevels || {};
     for (const accId of accessoryIds) {
       const acc = getAccessoryById(accId);
       if (!acc) continue;
-      if (acc.bonuses.damagePct) dmgMult += acc.bonuses.damagePct;
-      if (acc.bonuses.speedPct) spdMult += acc.bonuses.speedPct;
-      if (acc.bonuses.defensePct) defMult += acc.bonuses.defensePct;
-      if (acc.bonuses.hpPct) hpMult += acc.bonuses.hpPct;
-      if (acc.bonuses.critRatePct) critAdd += acc.bonuses.critRatePct;
-      if (acc.bonuses.cooldownReductionPct) cdr -= acc.bonuses.cooldownReductionPct;
-      if (acc.bonuses.rageGainPct) rageMult += acc.bonuses.rageGainPct;
-      if (acc.bonuses.statusResistPct) resist -= acc.bonuses.statusResistPct;
+      const lvl = Math.max(1, Math.min(10, Math.floor(Number(levelsMap[accId]) || 1)));
+      const scale = getAccessoryBonusScale(lvl);
+      if (acc.bonuses.damagePct) dmgMult += acc.bonuses.damagePct * scale;
+      if (acc.bonuses.speedPct) spdMult += acc.bonuses.speedPct * scale;
+      if (acc.bonuses.defensePct) defMult += acc.bonuses.defensePct * scale;
+      if (acc.bonuses.hpPct) hpMult += acc.bonuses.hpPct * scale;
+      if (acc.bonuses.critRatePct) critAdd += acc.bonuses.critRatePct * scale;
+      if (acc.bonuses.cooldownReductionPct) cdr -= acc.bonuses.cooldownReductionPct * scale;
+      if (acc.bonuses.rageGainPct) rageMult += acc.bonuses.rageGainPct * scale;
+      if (acc.bonuses.statusResistPct) resist -= acc.bonuses.statusResistPct * scale;
     }
 
     if (def.id === 'chronos') {
       cdr -= 0.15;
     }
 
+    const clampedCdr = Math.max(0.5, cdr);
     const maxHp = Math.round(def.stats.hp * hpMult);
     const maxCds: [number, number, number] = [
-      Number((def.skills[0].cooldown * Math.max(0.55, cdr)).toFixed(2)),
-      Number((def.skills[1].cooldown * Math.max(0.55, cdr)).toFixed(2)),
-      Number((def.skills[2].cooldown * Math.max(0.55, cdr)).toFixed(2)),
+      Number((def.skills[0].cooldown * clampedCdr).toFixed(2)),
+      Number((def.skills[1].cooldown * clampedCdr).toFixed(2)),
+      Number((def.skills[2].cooldown * clampedCdr).toFixed(2)),
     ];
 
     return {
@@ -172,9 +177,9 @@ export class GameEngine {
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce,
       weight: def.stats.weight,
-      cdrFactor: Math.max(0.55, cdr),
+      cdrFactor: clampedCdr,
       rageGainFactor: rageMult,
-      statusResistFactor: Math.max(0.4, resist),
+      statusResistFactor: Math.max(0.3, resist),
       rage: 0,
       isRageActive: false,
       rageRemaining: 0,
@@ -235,6 +240,8 @@ export class GameEngine {
       milkCharge: 0,
       activeBeam: null,
       copiedSkill: null,
+      skillHitCounts: {},
+      copyableSkills: [],
       adaptationCounts: {},
       adaptedSkills: new Set<string>(),
       history: [],
@@ -251,6 +258,7 @@ export class GameEngine {
   }
 
   public start(): void {
+    this.destroyed = false;
     window.addEventListener('keydown', this.input.handleKeyDown);
     window.addEventListener('keyup', this.input.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
@@ -261,6 +269,7 @@ export class GameEngine {
   }
 
   public destroy(): void {
+    this.destroyed = true;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -285,15 +294,23 @@ export class GameEngine {
   }
 
   private loop = (timestamp: number): void => {
+    if (this.destroyed) return;
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0.001, rawDt)) : 0.016;
 
-    if (!this.paused) {
-      this.update(dt);
+    try {
+      if (!this.paused) {
+        this.update(dt);
+      }
+      this.render();
+    } catch (err) {
+      console.error('GameEngine frame recovered:', err);
     }
-    this.render();
-    this.rafId = requestAnimationFrame(this.loop);
+
+    if (!this.destroyed) {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
   };
 
   private update(dt: number): void {
@@ -830,6 +847,12 @@ export class GameEngine {
   }
 
   private applyPhysics(dt: number, f: FighterEntity): void {
+    if (!Number.isFinite(f.x)) f.x = this.map.worldWidth * 0.5;
+    if (!Number.isFinite(f.y)) f.y = this.map.groundY;
+    if (!Number.isFinite(f.vx)) f.vx = 0;
+    if (!Number.isFinite(f.vy)) f.vy = 0;
+    if (!Number.isFinite(f.hp)) f.hp = f.maxHp;
+
     const baseGrav = f.def.id === 'graviton' ? 1280 : 1650;
     const juggleGravBoost = 1 + f.juggleHitsTaken * 0.08;
     const grav = baseGrav * this.map.gravityScale * juggleGravBoost;
@@ -845,8 +868,9 @@ export class GameEngine {
     f.x += f.vx * dt;
     f.y += f.vy * dt;
 
-    // World X Bounds
+    // World X Bounds & Y ceiling safety
     f.x = Math.max(42, Math.min(this.map.worldWidth - 42, f.x));
+    f.y = Math.max(-250, f.y);
 
     // Platform Collision (one-way top)
     let landed = false;
@@ -970,15 +994,21 @@ export class GameEngine {
     f.canCancelToSkill = false;
     f.activeHitbox.active = false;
 
-    // Mahoraga Copy Skill Handling
+    // Mahoraga Copy Skill Handling (ONLY copies skills that have hit Mahoraga 5+ times!)
     if (f.def.id === 'mahoraga' && slot === 1) {
       if (!f.copiedSkill) {
-        const oppSlot = Math.floor(Math.random() * 3) as 0 | 1 | 2;
-        const stolen = opp.def.skills[oppSlot];
-        f.copiedSkill = { sourceCharId: opp.def.id, slot: oppSlot, name: stolen.name };
+        if (f.copyableSkills.length === 0) {
+          f.skillCooldowns[1] = 0.6;
+          f.actionLockTimer = 0.14;
+          soundEngine.playSfx('block');
+          this.pool.spawnFloatingText(f.x, f.y - 102, 'CẦN DÍNH CHIÊU ĐỦ 5 LẦN!', '#94A3B8', false, 1.0);
+          return;
+        }
+        const pick = f.copyableSkills[f.skillsUsed % f.copyableSkills.length];
+        f.copiedSkill = { sourceCharId: pick.sourceCharId, slot: pick.slot, name: pick.name };
         f.actionLockTimer = 0.22;
         soundEngine.playSfx('adapt');
-        this.pool.spawnFloatingText(f.x, f.y - 102, `COPY: ${stolen.name}!`, '#FBBF24', true, 1.15);
+        this.pool.spawnFloatingText(f.x, f.y - 102, `COPY: ${pick.name}!`, '#FBBF24', true, 1.15);
         return;
       } else {
         const stolenChar = getCharacterById(f.copiedSkill.sourceCharId);
@@ -2368,17 +2398,50 @@ export class GameEngine {
       }
     }
 
-    // Mahoraga Adaptation Tracking: 5 Critical Hits from a specific skill -> Immune!
-    if (defender.def.id === 'mahoraga' && isCrit && skillId !== 'basic') {
-      const nextCount = (defender.adaptationCounts[skillId] || 0) + 1;
-      defender.adaptationCounts[skillId] = nextCount;
-      if (nextCount >= 5 && !defender.adaptedSkills.has(skillId)) {
-        defender.adaptedSkills.add(skillId);
-        soundEngine.playSfx('adapt');
-        this.pool.spawnBurst(defender.x, defender.y - 80, 18, '#FDE047', 90, 280, 4, 8, 0.5, this.settings.graphicsQuality);
-        this.pool.spawnFloatingText(defender.x, defender.y - 118, 'BÁNH XE XOAY — ĐÃ THÍCH NGHI!', '#FDE047', true, 1.25);
-      } else {
-        this.pool.spawnFloatingText(defender.x, defender.y - 104, `Thích nghi ${nextCount}/5`, '#FBBF24', false, 0.9);
+    // Mahoraga Copy Skill Learning (5 hits taken from a skill) & Adaptation Tracking (5 Crits -> Immune!)
+    if (defender.def.id === 'mahoraga' && skillId !== 'basic' && skillId !== 'maho_copy') {
+      const canonicalSkill = attacker.def.skills.find(
+        (s) =>
+          s.id === skillId ||
+          (skillId === 'bomb' && s.id === 'boom_toss') ||
+          (skillId === 'bo_milk_beam' && s.id === 'bo_milk')
+      );
+      if (canonicalSkill && canonicalSkill.id !== 'maho_copy') {
+        const nextHits = (defender.skillHitCounts[canonicalSkill.id] || 0) + 1;
+        defender.skillHitCounts[canonicalSkill.id] = nextHits;
+        if (
+          nextHits >= 5 &&
+          !defender.copyableSkills.some((c) => c.skillId === canonicalSkill.id)
+        ) {
+          defender.copyableSkills.push({
+            sourceCharId: attacker.def.id,
+            slot: canonicalSkill.slot,
+            name: canonicalSkill.name,
+            skillId: canonicalSkill.id,
+          });
+          soundEngine.playSfx('adapt');
+          this.pool.spawnFloatingText(
+            defender.x,
+            defender.y - 122,
+            `COPY SẴN SÀNG: ${canonicalSkill.name}!`,
+            '#38BDF8',
+            true,
+            1.1
+          );
+        }
+      }
+
+      if (isCrit) {
+        const nextCount = (defender.adaptationCounts[skillId] || 0) + 1;
+        defender.adaptationCounts[skillId] = nextCount;
+        if (nextCount >= 5 && !defender.adaptedSkills.has(skillId)) {
+          defender.adaptedSkills.add(skillId);
+          soundEngine.playSfx('adapt');
+          this.pool.spawnBurst(defender.x, defender.y - 80, 18, '#FDE047', 90, 280, 4, 8, 0.5, this.settings.graphicsQuality);
+          this.pool.spawnFloatingText(defender.x, defender.y - 118, 'BÁNH XE XOAY — ĐÃ THÍCH NGHI!', '#FDE047', true, 1.25);
+        } else {
+          this.pool.spawnFloatingText(defender.x, defender.y - 104, `Thích nghi ${nextCount}/5`, '#FBBF24', false, 0.9);
+        }
       }
     }
 
@@ -2453,9 +2516,8 @@ export class GameEngine {
       );
     }
 
-    const counterTag = counter.relation === 'advantage' && skillId !== 'basic' && !blocked ? ' [KHẮC]' : '';
-    const dmgLabel = blocked ? `${finalDmg} (ĐỠ)` : isCrit ? `${finalDmg} CRIT!${counterTag}` : `${finalDmg}${counterTag}`;
-    const dmgColor = blocked ? '#94A3B8' : isCrit ? '#FACC15' : counter.relation === 'advantage' ? '#34D399' : '#FFFFFF';
+    const dmgLabel = blocked ? `${finalDmg} (ĐỠ)` : isCrit ? `${finalDmg} CRIT!` : `${finalDmg}`;
+    const dmgColor = blocked ? '#94A3B8' : isCrit ? '#FACC15' : '#FFFFFF';
     this.pool.spawnFloatingText(defender.x, defender.y - 84, dmgLabel, dmgColor, isCrit, blocked ? 0.85 : 1);
 
     if (!blocked) {
@@ -2638,6 +2700,11 @@ export class GameEngine {
   }
 
   private updateZones(dt: number): void {
+    // Hard cap to prevent runaway entity growth
+    if (this.zones.length > 40) {
+      this.zones.splice(0, this.zones.length - 40);
+    }
+
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       z.life -= dt;
@@ -2696,7 +2763,13 @@ export class GameEngine {
         } else if (z.kind === 'grass_trap' || z.kind === 'black_hole' || z.kind === 'gravity_field') {
           z.tickTimer = 0.45;
           if (z.damagePerTick > 0 && Math.abs(enemy.x - z.x) < z.radius) {
-            this.applyDamage(owner, enemy, z.damagePerTick, 'zone_dot', 'chaos', 0, 0, false, 0, false);
+            const canonicalId =
+              z.kind === 'grass_trap'
+                ? 'bo_grass'
+                : z.kind === 'black_hole'
+                  ? 'grav_hole'
+                  : 'grav_field';
+            this.applyDamage(owner, enemy, z.damagePerTick, canonicalId, 'chaos', 0, 0, false, 0, false);
           }
         }
       }
@@ -2736,6 +2809,9 @@ export class GameEngine {
   }
 
   private updateMinions(dt: number): void {
+    if (this.minions.length > 24) {
+      this.minions.splice(0, this.minions.length - 24);
+    }
     for (let i = this.minions.length - 1; i >= 0; i--) {
       const m = this.minions[i];
       m.life -= dt;
@@ -3047,6 +3123,7 @@ export class GameEngine {
         buffs: f.buffs,
         milkCharge: f.milkCharge,
         copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
+        copyReadySkills: f.copyableSkills.map((s) => s.name),
         adaptedSkillNames: Array.from(f.adaptedSkills),
         isInvisible: f.invisTimer > 0,
         roundsWon: f.roundsWon,

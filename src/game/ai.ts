@@ -348,9 +348,13 @@ export class BotController {
             choseSkill = true;
           } else {
             // General skill selection by range
+            const canMahoCopy =
+              self.def.id !== 'mahoraga' ||
+              Boolean(self.copiedSkill) ||
+              self.copyableSkills.length > 0;
             const candidates: (0 | 1 | 2)[] = [];
             if (skillReady[0] && dist < 560) candidates.push(0);
-            if (skillReady[1] && dist < 440) candidates.push(1);
+            if (skillReady[1] && dist < 440 && canMahoCopy) candidates.push(1);
             if (skillReady[2] && dist < 380) candidates.push(2);
 
             if (candidates.length > 0 && (!canPunch || Math.random() < 0.52)) {

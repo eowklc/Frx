@@ -46,8 +46,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     if (!canvas) return;
 
     const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      canvas.width = Math.max(320, window.innerWidth);
+      canvas.height = Math.max(240, window.innerHeight);
     };
     resize();
     window.addEventListener('resize', resize);
@@ -55,23 +55,31 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setPaused(false);
     setMatchResult(null);
 
-    const engine = new GameEngine(
-      canvas,
-      config,
-      settings,
-      saveData,
-      (snapshot) => setHud(snapshot),
-      (result) => {
-        setMatchResult(result);
-        onFinishSave(result);
-      },
-      onSpendCoin
-    );
-    engineRef.current = engine;
-    engine.start();
+    let engine: GameEngine | null = null;
+    try {
+      engine = new GameEngine(
+        canvas,
+        config,
+        settings,
+        saveData,
+        (snapshot) => setHud(snapshot),
+        (result) => {
+          setMatchResult(result);
+          onFinishSave(result);
+        },
+        onSpendCoin
+      );
+      engineRef.current = engine;
+      engine.start();
+    } catch {
+      onExitMenu();
+      return () => {
+        window.removeEventListener('resize', resize);
+      };
+    }
 
     const onEsc = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') {
+      if (e.code === 'Escape' && engine) {
         setPaused((prev) => {
           const next = !prev;
           engine.setPaused(next);
@@ -84,7 +92,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     return () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onEsc);
-      engine.destroy();
+      engine?.destroy();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,16 +122,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide">
                     {hud.p1.name}
                   </span>
-                  {hud.p1.counterStatus === 'advantage' && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
-                      KHẮC +22%
-                    </span>
-                  )}
-                  {hud.p1.counterStatus === 'disadvantage' && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-[10px] font-bold text-rose-300">
-                      BỊ KHẮC -12%
-                    </span>
-                  )}
                   <div className="flex gap-1">
                     {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
                       <span
@@ -194,6 +192,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     Copied: {hud.p1.copiedSkillName}
                   </span>
                 )}
+                {!hud.p1.copiedSkillName && hud.p1.copyReadySkills && hud.p1.copyReadySkills.length > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
+                    Copy Sẵn Sàng: {hud.p1.copyReadySkills.join(', ')}
+                  </span>
+                )}
                 {hud.p1.adaptedSkillNames.length > 0 && (
                   <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p1.adaptedSkillNames.length}
@@ -247,16 +250,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       />
                     ))}
                   </div>
-                  {hud.p2.counterStatus === 'advantage' && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300">
-                      KHẮC +22%
-                    </span>
-                  )}
-                  {hud.p2.counterStatus === 'disadvantage' && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/50 text-[10px] font-bold text-rose-300">
-                      BỊ KHẮC -12%
-                    </span>
-                  )}
                   <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide">
                     {hud.p2.name}
                   </span>
@@ -310,6 +303,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {hud.p2.copiedSkillName && (
                   <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
                     Copied: {hud.p2.copiedSkillName}
+                  </span>
+                )}
+                {!hud.p2.copiedSkillName && hud.p2.copyReadySkills && hud.p2.copyReadySkills.length > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200">
+                    Copy Sẵn Sàng: {hud.p2.copyReadySkills.join(', ')}
                   </span>
                 )}
                 {hud.p2.adaptedSkillNames.length > 0 && (

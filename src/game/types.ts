@@ -161,6 +161,7 @@ export interface MatchConfig {
   p2CharacterId: string;
   p1Accessories: string[];
   p2Accessories: string[];
+  accessoryLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
   totalRounds: number; // 1, 3, or 5
   weather: WeatherType | 'random';
@@ -195,6 +196,7 @@ export interface FighterHudSnapshot {
   buffs: BuffInstance[];
   milkCharge: number; // 0..5 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
+  copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   roundsWon: number;
@@ -297,6 +299,7 @@ export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
   unlockedAccessories: string[];
+  accessoryLevels: Record<string, number>;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
   settings: GameSettings;

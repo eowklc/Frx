@@ -49,9 +49,11 @@ export class MenuBattleShowcase {
   }));
 
   public updateAndDraw(ctx: CanvasRenderingContext2D, w: number, h: number, dt: number): void {
-    this.elapsed += dt;
-    this.phaseTimer += dt;
-    this.shakeMag = Math.max(0, this.shakeMag - dt * 28);
+    if (w <= 0 || h <= 0 || !Number.isFinite(dt) || dt <= 0) return;
+    const safeDt = Math.min(0.05, dt);
+    this.elapsed += safeDt;
+    this.phaseTimer += safeDt;
+    this.shakeMag = Math.max(0, this.shakeMag - safeDt * 28);
 
     const cycleDuration = 9.5;
     if (this.phaseTimer >= cycleDuration) {
@@ -275,8 +277,8 @@ export class MenuBattleShowcase {
 
     // Floating Embers
     for (const e of this.embers) {
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
+      e.x += e.vx * safeDt;
+      e.y += e.vy * safeDt;
       if (e.y < -0.02) {
         e.y = 1.02;
         e.x = Math.random();
@@ -284,7 +286,7 @@ export class MenuBattleShowcase {
       ctx.globalAlpha = e.a;
       ctx.fillStyle = e.c;
       ctx.beginPath();
-      ctx.arc(e.x * w, e.y * h, e.r, 0, Math.PI * 2);
+      ctx.arc(e.x * w, e.y * h, Math.max(0.5, e.r), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -321,23 +323,24 @@ export class MenuBattleShowcase {
 
     // Draw Projectiles
     for (const b of this.bolts) {
+      const r = Math.max(1, b.radius);
       ctx.fillStyle = b.color;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.radius * 0.45, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, r * 0.45, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Draw Particles (Slashes, Explosions, Sparks)
     for (const p of this.pool.particles) {
-      if (!p.active) continue;
+      if (!p.active || p.maxLife <= 0) continue;
       ctx.save();
-      ctx.globalAlpha = p.alpha;
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
       if (p.shape === 'ring') {
-        const progress = 1 - p.life / p.maxLife;
+        const progress = Math.max(0, Math.min(1, 1 - p.life / p.maxLife));
         const r = Math.max(2, p.size * (0.25 + progress * 0.9));
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.max(2, 6 * (1 - progress));
@@ -348,10 +351,10 @@ export class MenuBattleShowcase {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.angle);
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 7 * p.alpha;
+        ctx.lineWidth = Math.max(1, 7 * p.alpha);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, 0, p.size, -0.85, 0.85);
+        ctx.arc(0, 0, Math.max(2, p.size), -0.85, 0.85);
         ctx.stroke();
       } else if (p.shape === 'spark') {
         ctx.translate(p.x, p.y);
@@ -361,7 +364,7 @@ export class MenuBattleShowcase {
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, Math.max(0.5, p.size), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

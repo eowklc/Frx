@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ArrowLeft, Swords, Lock, Bot, Users, CloudSun } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import { MAPS } from '../game/maps';
-import { getCounterRelation } from '../game/matchups';
 import { ACCESSORIES } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -12,6 +11,7 @@ import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 interface PlaySetupProps {
   unlockedCharacters: string[];
   unlockedAccessories: string[];
+  accessoryLevels: Record<string, number>;
   equippedP1: string[];
   equippedP2: string[];
   settings: GameSettings;
@@ -22,6 +22,7 @@ interface PlaySetupProps {
 export const PlaySetup: React.FC<PlaySetupProps> = ({
   unlockedCharacters,
   unlockedAccessories,
+  accessoryLevels,
   equippedP1,
   equippedP2,
   settings,
@@ -45,7 +46,6 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
 
   const p1Def = getCharacterById(p1Id);
   const p2Def = getCharacterById(p2Id);
-  const p1VsP2 = getCounterRelation(p1Id, p2Id);
   const selectedMap = MAPS.find((m) => m.id === mapId) || MAPS[0];
 
   const toggleAcc = (player: 0 | 1, accId: string) => {
@@ -68,6 +68,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
       p2CharacterId: p2Id,
       p1Accessories: p1Acc,
       p2Accessories: p2Acc,
+      accessoryLevels,
       roundTime,
       totalRounds,
       weather,
@@ -353,7 +354,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                           : 'bg-slate-900 border-slate-700 text-slate-400'
                       }`}
                     >
-                      {acc.name}
+                      {acc.name} Lv.{accessoryLevels[accId] || 1}
                     </button>
                   );
                 })}
@@ -391,34 +392,6 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
             </div>
           </div>
 
-          {/* Live Matchup Counter Banner */}
-          <div
-            className={`rounded-lg px-3 py-2 border text-xs ${
-              p1VsP2.relation === 'advantage'
-                ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-300'
-                : p1VsP2.relation === 'disadvantage'
-                  ? 'bg-rose-950/35 border-rose-500/40 text-rose-300'
-                  : 'bg-[#0F131F] border-slate-800 text-slate-300'
-            }`}
-          >
-            {p1VsP2.relation === 'advantage' ? (
-              <div>
-                <span className="font-bold">KHẮC CHẾ (P1 lợi thế +22% DMG): </span>
-                <span className="text-slate-200">{p1VsP2.reason}</span>
-              </div>
-            ) : p1VsP2.relation === 'disadvantage' ? (
-              <div>
-                <span className="font-bold">BỊ KHẮC CHẾ (P2 lợi thế +22% DMG): </span>
-                <span className="text-slate-200">{p1VsP2.reason}</span>
-              </div>
-            ) : (
-              <div>
-                <span className="font-semibold text-slate-200">Kèo Cân Bằng: </span>
-                <span>Không có chênh lệch hệ khắc chế trực tiếp giữa {p1Def.name} và {p2Def.name}.</span>
-              </div>
-            )}
-          </div>
-
           <div className="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-4 gap-2 max-h-[250px] overflow-y-auto pr-1">
             {CHARACTERS.map((char) => {
               const owned = unlockedCharacters.includes(char.id);
@@ -426,8 +399,6 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
               const isP2 = p2Id === char.id;
               // Bot can pick any character in vs_bot mode so you can fight against shop bosses too, or player can pick owned chars!
               const selectable = owned || (selectingFor === 1 && mode === 'vs_bot');
-              const oppId = selectingFor === 0 ? p2Id : p1Id;
-              const rel = getCounterRelation(char.id, oppId);
 
               return (
                 <button
@@ -454,16 +425,6 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                   <span className="text-[11px] font-semibold text-white truncate w-full text-center">
                     {char.name}
                   </span>
-                  {rel.relation === 'advantage' && (
-                    <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 absolute top-1 left-1 leading-none">
-                      KHẮC
-                    </span>
-                  )}
-                  {rel.relation === 'disadvantage' && (
-                    <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 absolute top-1 left-1 leading-none">
-                      YẾU
-                    </span>
-                  )}
                   {!owned && (
                     <Lock className="w-3 h-3 text-slate-400 absolute top-1.5 right-1.5" />
                   )}
@@ -521,7 +482,7 @@ export const PlaySetup: React.FC<PlaySetupProps> = ({
                           : 'bg-slate-900 border-slate-700 text-slate-400'
                       }`}
                     >
-                      {acc.name}
+                      {acc.name} Lv.{accessoryLevels[accId] || 1}
                     </button>
                   );
                 })}

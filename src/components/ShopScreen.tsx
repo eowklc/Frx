@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Coins, Check, ShoppingBag, Shield } from 'lucide-react';
+import { ArrowLeft, ArrowUpCircle, Coins, Check, ShoppingBag, Shield } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
-import { ACCESSORIES } from '../game/shopData';
+import {
+  ACCESSORIES,
+  formatAccessoryBonuses,
+  getAccessoryUpgradeCost,
+  MAX_ACCESSORY_LEVEL,
+} from '../game/shopData';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
@@ -9,10 +14,12 @@ interface ShopScreenProps {
   coins: number;
   unlockedCharacters: string[];
   unlockedAccessories: string[];
+  accessoryLevels: Record<string, number>;
   equippedP1: string[];
   equippedP2: string[];
   onBuyCharacter: (charId: string, price: number) => void;
   onBuyAccessory: (accId: string, price: number) => void;
+  onUpgradeAccessory: (accId: string) => void;
   onToggleEquipAccessory: (player: 0 | 1, accId: string) => void;
   onBack: () => void;
 }
@@ -21,10 +28,12 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   coins,
   unlockedCharacters,
   unlockedAccessories,
+  accessoryLevels,
   equippedP1,
   equippedP2,
   onBuyCharacter,
   onBuyAccessory,
+  onUpgradeAccessory,
   onToggleEquipAccessory,
   onBack,
 }) => {
@@ -52,7 +61,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Chaos Shop
             </h1>
             <p className="text-xs text-slate-400">
-              Mở khóa 10 chiến binh độc đáo và phụ kiện cân bằng trận đấu
+              Mở khóa 10 chiến binh độc đáo và nâng cấp phụ kiện tối đa cấp 10
             </p>
           </div>
         </div>
@@ -165,7 +174,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         <div className="pt-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 bg-[#141824] border border-slate-800 rounded-xl p-4">
             <div className="text-sm text-slate-300">
-              Mỗi đấu sĩ có thể mang tối đa <span className="font-bold text-white">2 phụ kiện</span> cùng lúc.
+              Mỗi đấu sĩ mang tối đa <span className="font-bold text-white">2 phụ kiện</span>. Nâng cấp tối đa{' '}
+              <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span> (giá nâng cấp tăng cấp số nhân 1.25x).
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">Trang bị cho:</span>
@@ -195,7 +205,11 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {ACCESSORIES.map((acc) => {
               const owned = unlockedAccessories.includes(acc.id);
+              const level = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, accessoryLevels[acc.id] || 1));
+              const isMaxLevel = level >= MAX_ACCESSORY_LEVEL;
+              const upgradeCost = getAccessoryUpgradeCost(acc, level);
               const canAfford = coins >= acc.price;
+              const canUpgrade = owned && !isMaxLevel && coins >= upgradeCost;
               const currentList = equipTarget === 0 ? equippedP1 : equippedP2;
               const isEquipped = currentList.includes(acc.id);
 
@@ -212,28 +226,62 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       >
                         <Shield className="w-4 h-4" style={{ color: acc.color }} />
                       </span>
-                      <span className="text-xs text-slate-400 capitalize">{acc.category}</span>
+                      <div className="flex items-center gap-2">
+                        {owned && (
+                          <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                            Lv.{level}/{MAX_ACCESSORY_LEVEL}
+                          </span>
+                        )}
+                        <span className="text-xs text-slate-400 capitalize">{acc.category}</span>
+                      </div>
                     </div>
                     <h3 className="font-display text-xl font-bold text-white">{acc.name}</h3>
                     <p className="text-xs text-slate-300 leading-relaxed">{acc.description}</p>
+                    <div className="text-[11px] font-mono-num font-semibold text-sky-300 bg-[#0B0D14] border border-slate-800 rounded-md px-2.5 py-1.5">
+                      Hiệu lực Lv.{owned ? level : 1}: {formatAccessoryBonuses(acc, owned ? level : 1)}
+                    </div>
                   </div>
 
                   {owned ? (
-                    <button
-                      onClick={() => {
-                        soundEngine.playSfx('click');
-                        onToggleEquipAccessory(equipTarget, acc.id);
-                      }}
-                      className={`w-full py-2.5 rounded-lg text-sm font-semibold transition-colors ${
-                        isEquipped
-                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                          : 'bg-slate-800 text-white hover:bg-slate-700'
-                      }`}
-                    >
-                      {isEquipped
-                        ? `Đang trang bị (P${equipTarget + 1})`
-                        : `Trang bị cho P${equipTarget + 1}`}
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => {
+                          soundEngine.playSfx('click');
+                          onToggleEquipAccessory(equipTarget, acc.id);
+                        }}
+                        className={`w-full py-2 rounded-lg text-sm font-semibold transition-colors ${
+                          isEquipped
+                            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                            : 'bg-slate-800 text-white hover:bg-slate-700'
+                        }`}
+                      >
+                        {isEquipped
+                          ? `Đang trang bị (P${equipTarget + 1})`
+                          : `Trang bị cho P${equipTarget + 1}`}
+                      </button>
+
+                      {isMaxLevel ? (
+                        <div className="w-full py-2 rounded-lg text-xs font-semibold text-center bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                          Tối Đa Lv.{MAX_ACCESSORY_LEVEL}
+                        </div>
+                      ) : (
+                        <button
+                          disabled={!canUpgrade}
+                          onClick={() => {
+                            soundEngine.playSfx('buy');
+                            onUpgradeAccessory(acc.id);
+                          }}
+                          className={`w-full py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                            canUpgrade
+                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                              : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowUpCircle className="w-3.5 h-3.5" />
+                          Nâng cấp Lv.{level + 1} · {upgradeCost} Coins
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       disabled={!canAfford}
