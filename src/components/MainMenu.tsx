@@ -1,11 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { MenuBattleShowcase } from '../game/menuShowcase';
 
 export type ScreenName =
   | 'menu'
   | 'play_setup'
+  | 'online_lobby'
   | 'characters'
   | 'shop'
   | 'missions'
@@ -106,6 +107,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             >
               <Swords className="w-6 h-6 transition-transform group-hover:rotate-12" />
               Play Battle
+            </button>
+
+            <button
+              onClick={() => navClick('online_lobby')}
+              className="flex items-center gap-2.5 px-6 py-4 bg-sky-600 hover:bg-sky-500 text-white font-display text-2xl font-bold tracking-wide uppercase rounded-lg shadow-lg shadow-sky-600/20 transition-all active:scale-[0.98] whitespace-nowrap"
+            >
+              <Globe className="w-5 h-5" />
+              Play Online
             </button>
 
             <button

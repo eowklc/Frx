@@ -6,7 +6,7 @@ import { FighterEntity } from './fighterModel';
 import { InputManager, PlayerInputState } from './input';
 import { getMapById } from './maps';
 import { getCounterRelation } from './matchups';
-import { GroundZone, MinionEntity, ParticlePool, Projectile } from './particles';
+import { GroundZone, MinionEntity, ParticlePool, PoolCombatEvent, Projectile } from './particles';
 import { GameRenderer } from './renderer';
 import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById } from './shopData';
 import {
@@ -14,11 +14,17 @@ import {
   CharacterDef,
   ControlAction,
   ElementType,
+  GameMode,
   GameSettings,
   HudSnapshot,
   MapDef,
   MatchConfig,
   MatchResult,
+  NetBattleSnapshot,
+  NetCombatEvent,
+  NetFighterState,
+  RemoteInputFlags,
+  RemoteInputPacket,
   SaveData,
   WeatherType,
 } from './types';
@@ -39,6 +45,17 @@ export class GameEngine {
   private botAi = new BotController();
   private demoAiP1 = new BotController();
   private isDemo = false;
+  private isOnlineHost = false;
+  private isOnlineGuest = false;
+  private pendingNetEvents: NetCombatEvent[] = [];
+  private netEventSeq = 0;
+  private netSnapshotTick = 0;
+  private lastAppliedSnapshotTick = -1;
+  private lastAppliedEventSeq = 0;
+  private guestFighterTargets: [{ x: number; y: number }, { x: number; y: number }] = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
 
   private fighters: [FighterEntity, FighterEntity];
   private zones: GroundZone[] = [];
@@ -118,9 +135,31 @@ export class GameEngine {
     this.onMatchComplete = onMatchComplete;
     this.onSpendCoin = onSpendCoin;
     this.isDemo = isDemo;
+    this.isOnlineHost = config.mode === 'online_host' && !isDemo;
+    this.isOnlineGuest = config.mode === 'online_guest' && !isDemo;
 
     this.map = getMapById(config.mapId);
     this.input = new InputManager(settings.p1Keys, settings.p2Keys);
+
+    if (this.isOnlineHost) {
+      this.pool.onEvent = (ev) => this.pushNetEvent(ev);
+      this.input.setRemoteInput(1, {
+        seq: 0,
+        actions: {
+          up: false,
+          down: false,
+          left: false,
+          right: false,
+          attack: false,
+          skill1: false,
+          skill2: false,
+          skill3: false,
+          block: false,
+          dash: false,
+          rage: false,
+        },
+      });
+    }
 
     this.weather = this.pickWeather(config.weather);
     this.timeRemaining = config.roundTime === 0 ? -1 : config.roundTime;
@@ -133,19 +172,63 @@ export class GameEngine {
       this.createFighter(1, p2Def, config.p2Accessories, this.map.worldWidth * 0.64),
     ];
     this.fighters[1].facing = -1;
+    this.guestFighterTargets = [
+      { x: this.fighters[0].x, y: this.fighters[0].y },
+      { x: this.fighters[1].x, y: this.fighters[1].y },
+    ];
 
     this.initModeForRound();
     this.camera.reset(this.map.worldWidth, this.map.groundY);
   }
 
+  private getRuleMode(): GameMode {
+    if (this.isOnlineHost || this.isOnlineGuest) {
+      if (this.config.onlineVariant === 'koth') return 'koth';
+      if (this.config.onlineVariant === 'random_chaos') return 'random_chaos';
+      if (this.config.onlineVariant === 'sudden_death') return 'sudden_death';
+      return 'local_1v1';
+    }
+    return this.config.mode;
+  }
+
+  private pushNetEvent(ev: PoolCombatEvent): void {
+    this.pendingNetEvents.push({ seq: ++this.netEventSeq, ...ev } as NetCombatEvent);
+    if (this.pendingNetEvents.length > 140) {
+      this.pendingNetEvents.splice(0, this.pendingNetEvents.length - 140);
+    }
+  }
+
   private playSfx(type: Parameters<typeof soundEngine.playSfx>[0]): void {
     if (!this.isDemo) {
       soundEngine.playSfx(type);
+      if (this.isOnlineHost) {
+        this.pushNetEvent({ kind: 'sfx', sound: type });
+      }
+    }
+  }
+
+  private triggerShake(intensity: number, duration: number): void {
+    if (this.settings.cameraShake) {
+      this.camera.addShake(intensity, duration);
+    }
+    if (this.isOnlineHost) {
+      this.pushNetEvent({ kind: 'shake', intensity, duration });
+    }
+  }
+
+  private triggerFlash(color: string, alpha: number): void {
+    if (this.settings.screenFlash) {
+      this.screenFlashColor = color;
+      this.screenFlashAlpha = alpha;
+    }
+    if (this.isOnlineHost) {
+      this.pushNetEvent({ kind: 'flash', color, alpha });
     }
   }
 
   private initModeForRound(): void {
-    if (this.config.mode === 'koth') {
+    const ruleMode = this.getRuleMode();
+    if (ruleMode === 'koth') {
       this.kothZone = {
         x: this.map.worldWidth * 0.5,
         y: this.map.groundY,
@@ -159,14 +242,14 @@ export class GameEngine {
       this.kothZone = null;
     }
 
-    if (this.config.mode === 'sudden_death') {
+    if (ruleMode === 'sudden_death') {
       for (const f of this.fighters) {
         f.hp = Math.max(1, Math.round(f.maxHp * 0.45));
         f.delayedHp = f.hp;
       }
     }
 
-    if (this.config.mode === 'random_chaos') {
+    if (ruleMode === 'random_chaos') {
       this.rollChaosModifier(false);
     } else {
       this.chaosModifier = null;
@@ -453,7 +536,467 @@ export class GameEngine {
     }
   };
 
+  public setRemoteInput(packet: RemoteInputPacket): void {
+    if (!this.isOnlineHost) return;
+    this.input.setRemoteInput(1, packet);
+  }
+
+  public exportLocalInput(): {
+    actions: RemoteInputFlags;
+    doubleTapDashDir: -1 | 0 | 1;
+  } {
+    return this.input.exportLocalActions(0);
+  }
+
+  public applyAuthoritativeMatchResult(result: MatchResult): void {
+    if (!this.isOnlineGuest || this.isMatchOver) return;
+    this.isMatchOver = true;
+    const isGuestWinner = result.winner === 'p2';
+    soundEngine.playMusic('none');
+    if (result.winner !== 'draw') {
+      soundEngine.playSfx(isGuestWinner ? 'victory' : 'defeat');
+    }
+    this.emitHud();
+    this.onMatchComplete(result);
+  }
+
+  public exportNetSnapshot(): NetBattleSnapshot {
+    const serializeFighter = (f: FighterEntity): NetFighterState => ({
+      index: f.index,
+      id: f.def.id,
+      x: Math.round(f.x * 10) / 10,
+      y: Math.round(f.y * 10) / 10,
+      vx: Math.round(f.vx),
+      vy: Math.round(f.vy),
+      facing: f.facing,
+      grounded: f.grounded,
+      hp: f.hp,
+      maxHp: f.maxHp,
+      delayedHp: f.delayedHp,
+      rage: Math.round(f.rage * 10) / 10,
+      isRageActive: f.isRageActive,
+      rageRemaining: f.rageRemaining,
+      animState: f.animState,
+      animTime: f.animTime,
+      actionLockTimer: f.actionLockTimer,
+      hitFlashTimer: f.hitFlashTimer,
+      squashX: f.squashX,
+      squashY: f.squashY,
+      attackStep: f.attackStep,
+      activeHitbox: {
+        active: f.activeHitbox.active,
+        offsetX: f.activeHitbox.offsetX,
+        offsetY: f.activeHitbox.offsetY,
+        w: f.activeHitbox.w,
+        h: f.activeHitbox.h,
+        skillId: f.activeHitbox.skillId,
+        isHeavy: f.activeHitbox.isHeavy,
+      },
+      skillCooldowns: [...f.skillCooldowns] as [number, number, number],
+      skillMaxCooldowns: [...f.skillMaxCooldowns] as [number, number, number],
+      dashCooldown: f.dashCooldown,
+      comboCount: f.comboCount,
+      comboMultiplier: f.comboMultiplier,
+      isBlocking: f.isBlocking,
+      invulnTimer: f.invulnTimer,
+      stunTimer: f.stunTimer,
+      rootTimer: f.rootTimer,
+      slowTimer: f.slowTimer,
+      burnTimer: f.burnTimer,
+      freezeTimer: f.freezeTimer,
+      timeStopTimer: f.timeStopTimer,
+      tankerTimer: f.tankerTimer,
+      reflectTimer: f.reflectTimer,
+      parryTimer: f.parryTimer,
+      invisTimer: f.invisTimer,
+      lmsTimer: f.lmsTimer,
+      chiliTimer: f.chiliTimer,
+      rollingTimer: f.rollingTimer,
+      milkCharge: f.milkCharge,
+      activeBeam: f.activeBeam
+        ? {
+            timer: f.activeBeam.timer,
+            maxTimer: f.activeBeam.maxTimer,
+            dir: f.activeBeam.dir,
+            length: f.activeBeam.length,
+            thickness: f.activeBeam.thickness,
+            color: f.activeBeam.color,
+          }
+        : null,
+      copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
+      copyReadySkills: f.copyableSkills.map((s) => s.name),
+      copyLockedThisRound: f.copyLockedThisRound,
+      adaptedSkillNames: Array.from(f.adaptedSkills).map(
+        (id) => this.fighters[1 - f.index].def.skills.find((s) => s.id === id)?.name || id
+      ),
+      roundsWon: f.roundsWon,
+      damageDealt: f.damageDealt,
+      maxCombo: f.maxCombo,
+      critsLanded: f.critsLanded,
+      kills: f.kills,
+      skillsUsed: f.skillsUsed,
+      buffs: f.buffs,
+    });
+
+    const events = this.pendingNetEvents.splice(0, this.pendingNetEvents.length);
+
+    return {
+      tick: ++this.netSnapshotTick,
+      globalTime: this.globalTime,
+      roundIntroTimer: this.roundIntroTimer,
+      roundEndTimer: this.roundEndTimer,
+      currentRound: this.currentRound,
+      totalRounds: this.config.totalRounds,
+      timeRemaining: this.timeRemaining,
+      weather: this.weather,
+      isMatchOver: this.isMatchOver,
+      fighters: [serializeFighter(this.fighters[0]), serializeFighter(this.fighters[1])],
+      projectiles: this.pool.projectiles
+        .filter((pr) => pr.active)
+        .map((pr) => ({
+          id: pr.id,
+          ownerIndex: pr.ownerIndex,
+          kind: pr.kind,
+          x: Math.round(pr.x * 10) / 10,
+          y: Math.round(pr.y * 10) / 10,
+          vx: Math.round(pr.vx),
+          vy: Math.round(pr.vy),
+          radius: pr.radius,
+          color: pr.color,
+          angle: pr.angle,
+        })),
+      zones: this.zones.map((z) => ({
+        id: z.id,
+        ownerIndex: z.ownerIndex,
+        kind: z.kind,
+        x: Math.round(z.x * 10) / 10,
+        y: Math.round(z.y * 10) / 10,
+        radius: z.radius,
+        life: z.life,
+        maxLife: z.maxLife,
+        color: z.color,
+      })),
+      minions: this.minions.map((m) => ({
+        id: m.id,
+        ownerIndex: m.ownerIndex,
+        kind: m.kind,
+        x: Math.round(m.x * 10) / 10,
+        y: Math.round(m.y * 10) / 10,
+        hp: m.hp,
+        maxHp: m.maxHp,
+        facing: m.facing,
+        color: m.color,
+      })),
+      kothZone: this.kothZone
+        ? {
+            x: this.kothZone.x,
+            y: this.kothZone.y,
+            radius: this.kothZone.radius,
+            owner: this.kothZone.owner,
+            contested: this.kothZone.contested,
+            progress: [...this.kothZone.progress] as [number, number],
+          }
+        : null,
+      chaosModifierName: this.chaosModifier ? this.chaosModifier.name : null,
+      events,
+    };
+  }
+
+  public applyNetSnapshot(snapshot: NetBattleSnapshot): void {
+    if (!this.isOnlineGuest) return;
+    if (snapshot.tick <= this.lastAppliedSnapshotTick) return;
+    this.lastAppliedSnapshotTick = snapshot.tick;
+
+    this.currentRound = snapshot.currentRound;
+    this.timeRemaining = snapshot.timeRemaining;
+    this.weather = snapshot.weather;
+    this.roundIntroTimer = snapshot.roundIntroTimer;
+    this.roundEndTimer = snapshot.roundEndTimer;
+    this.isMatchOver = snapshot.isMatchOver;
+
+    for (let i = 0; i < 2; i++) {
+      const nf = snapshot.fighters[i];
+      const f = this.fighters[i];
+      const dist = Math.hypot(nf.x - f.x, nf.y - f.y);
+      this.guestFighterTargets[i] = { x: nf.x, y: nf.y };
+      if (dist > 220) {
+        f.x = nf.x;
+        f.y = nf.y;
+      }
+      f.vx = nf.vx;
+      f.vy = nf.vy;
+      f.facing = nf.facing;
+      f.grounded = nf.grounded;
+      f.hp = nf.hp;
+      f.maxHp = nf.maxHp;
+      f.delayedHp = nf.delayedHp;
+      f.rage = nf.rage;
+      f.isRageActive = nf.isRageActive;
+      f.rageRemaining = nf.rageRemaining;
+      f.animState = nf.animState;
+      f.animTime = nf.animTime;
+      f.actionLockTimer = nf.actionLockTimer;
+      f.hitFlashTimer = nf.hitFlashTimer;
+      f.squashX = nf.squashX;
+      f.squashY = nf.squashY;
+      f.attackStep = nf.attackStep;
+      f.activeHitbox = {
+        ...f.activeHitbox,
+        active: nf.activeHitbox.active,
+        offsetX: nf.activeHitbox.offsetX,
+        offsetY: nf.activeHitbox.offsetY,
+        w: nf.activeHitbox.w,
+        h: nf.activeHitbox.h,
+        skillId: nf.activeHitbox.skillId,
+        isHeavy: nf.activeHitbox.isHeavy,
+      };
+      f.skillCooldowns = [...nf.skillCooldowns] as [number, number, number];
+      f.skillMaxCooldowns = [...nf.skillMaxCooldowns] as [number, number, number];
+      f.dashCooldown = nf.dashCooldown;
+      f.comboCount = nf.comboCount;
+      f.comboMultiplier = nf.comboMultiplier;
+      f.isBlocking = nf.isBlocking;
+      f.invulnTimer = nf.invulnTimer;
+      f.stunTimer = nf.stunTimer;
+      f.rootTimer = nf.rootTimer;
+      f.slowTimer = nf.slowTimer;
+      f.burnTimer = nf.burnTimer;
+      f.freezeTimer = nf.freezeTimer;
+      f.timeStopTimer = nf.timeStopTimer;
+      f.tankerTimer = nf.tankerTimer;
+      f.reflectTimer = nf.reflectTimer;
+      f.parryTimer = nf.parryTimer;
+      f.invisTimer = nf.invisTimer;
+      f.lmsTimer = nf.lmsTimer;
+      f.chiliTimer = nf.chiliTimer;
+      f.rollingTimer = nf.rollingTimer;
+      f.milkCharge = nf.milkCharge;
+      f.activeBeam = nf.activeBeam
+        ? {
+            timer: nf.activeBeam.timer,
+            maxTimer: nf.activeBeam.maxTimer,
+            dir: nf.activeBeam.dir,
+            length: nf.activeBeam.length,
+            thickness: nf.activeBeam.thickness,
+            damagePerSecond: 0,
+            tickAccum: 0,
+            color: nf.activeBeam.color,
+            skillId: 'bo_milk_beam',
+          }
+        : null;
+      f.copiedSkill = nf.copiedSkillName
+        ? { sourceCharId: this.fighters[1 - i].def.id, slot: 0, name: nf.copiedSkillName }
+        : null;
+      f.copyableSkills = nf.copyReadySkills.map((name, idx) => ({
+        sourceCharId: this.fighters[1 - i].def.id,
+        slot: (idx % 3) as 0 | 1 | 2,
+        name,
+        skillId: name,
+      }));
+      f.copyLockedThisRound = nf.copyLockedThisRound;
+      f.adaptedSkills = new Set(nf.adaptedSkillNames);
+      f.roundsWon = nf.roundsWon;
+      f.damageDealt = nf.damageDealt;
+      f.maxCombo = nf.maxCombo;
+      f.critsLanded = nf.critsLanded;
+      f.kills = nf.kills;
+      f.skillsUsed = nf.skillsUsed;
+      f.buffs = nf.buffs;
+    }
+
+    // Reconstruct active projectiles
+    for (let i = 0; i < this.pool.projectiles.length; i++) {
+      const pr = this.pool.projectiles[i];
+      if (i < snapshot.projectiles.length) {
+        const np = snapshot.projectiles[i];
+        pr.active = true;
+        pr.id = np.id;
+        pr.ownerIndex = np.ownerIndex;
+        pr.kind = np.kind as Projectile['kind'];
+        pr.x = np.x;
+        pr.y = np.y;
+        pr.vx = np.vx;
+        pr.vy = np.vy;
+        pr.radius = np.radius;
+        pr.color = np.color;
+        pr.angle = np.angle;
+      } else {
+        pr.active = false;
+      }
+    }
+
+    // Reconstruct ground zones
+    this.zones = snapshot.zones.map((nz) => ({
+      id: nz.id,
+      ownerIndex: nz.ownerIndex,
+      kind: nz.kind as GroundZone['kind'],
+      x: nz.x,
+      y: nz.y,
+      radius: nz.radius,
+      life: nz.life,
+      maxLife: nz.maxLife,
+      tickTimer: 0,
+      damagePerTick: 0,
+      color: nz.color,
+    }));
+
+    // Reconstruct minions
+    this.minions = snapshot.minions.map((nm) => ({
+      id: nm.id,
+      ownerIndex: nm.ownerIndex,
+      kind: nm.kind,
+      x: nm.x,
+      y: nm.y,
+      vx: 0,
+      vy: 0,
+      hp: nm.hp,
+      maxHp: nm.maxHp,
+      damage: 0,
+      life: 1,
+      attackCooldown: 0,
+      facing: nm.facing,
+      color: nm.color,
+    }));
+
+    this.kothZone = snapshot.kothZone
+      ? {
+          ...snapshot.kothZone,
+          relocateTimer: 18,
+        }
+      : null;
+
+    this.chaosModifier = snapshot.chaosModifierName
+      ? {
+          id: 'remote',
+          name: snapshot.chaosModifierName,
+          gravityMult: 1,
+          speedMult: 1,
+          critBonus: 0,
+          cdrRate: 1,
+          dmgMult: 1,
+          meteors: false,
+        }
+      : null;
+
+    // Replay authoritative combat FX / SFX idempotently
+    for (const ev of snapshot.events) {
+      if (ev.seq <= this.lastAppliedEventSeq) continue;
+      this.lastAppliedEventSeq = ev.seq;
+
+      if (ev.kind === 'hit') {
+        this.pool.spawnHitEffect(ev.x, ev.y, ev.color, ev.isCrit, this.settings.graphicsQuality, false);
+      } else if (ev.kind === 'explosion') {
+        this.pool.spawnExplosion(ev.x, ev.y, ev.radius, ev.color, this.settings.graphicsQuality, false);
+      } else if (ev.kind === 'slash') {
+        this.pool.spawnSlashTrail(ev.x, ev.y, ev.angle, ev.size, ev.color, false);
+      } else if (ev.kind === 'burst') {
+        this.pool.spawnBurst(
+          ev.x,
+          ev.y,
+          ev.count,
+          ev.color,
+          ev.speedMin,
+          ev.speedMax,
+          ev.sizeMin,
+          ev.sizeMax,
+          ev.life,
+          this.settings.graphicsQuality,
+          ev.shape,
+          ev.gravity,
+          false
+        );
+      } else if (ev.kind === 'text') {
+        this.pool.spawnFloatingText(ev.x, ev.y, ev.text, ev.color, ev.isCrit, ev.scale, false);
+      } else if (ev.kind === 'sfx') {
+        soundEngine.playSfx(ev.sound as Parameters<typeof soundEngine.playSfx>[0]);
+      } else if (ev.kind === 'shake') {
+        if (this.settings.cameraShake) this.camera.addShake(ev.intensity, ev.duration);
+      } else if (ev.kind === 'flash') {
+        if (this.settings.screenFlash) {
+          this.screenFlashColor = ev.color;
+          this.screenFlashAlpha = ev.alpha;
+        }
+      }
+    }
+
+    this.emitHud();
+  }
+
+  private updateOnlineGuest(dt: number): void {
+    this.globalTime += dt;
+    this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
+    this.input.poll(dt);
+
+    if (this.roundIntroTimer > 0) {
+      this.roundIntroTimer = Math.max(0, this.roundIntroTimer - dt);
+    }
+    if (this.roundEndTimer > 0) {
+      this.roundEndTimer = Math.max(0, this.roundEndTimer - dt);
+    }
+    if (this.timeRemaining > 0 && this.roundIntroTimer <= 0 && this.roundEndTimer <= 0 && !this.isMatchOver) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    }
+
+    const posAlpha = 1 - Math.exp(-24 * dt);
+    for (let i = 0; i < 2; i++) {
+      const f = this.fighters[i];
+      const tgt = this.guestFighterTargets[i];
+      f.x += (tgt.x - f.x) * posAlpha;
+      f.y += (tgt.y - f.y) * posAlpha;
+      f.animTime += dt;
+      f.hitFlashTimer = Math.max(0, f.hitFlashTimer - dt);
+      f.squashX += (1 - f.squashX) * Math.min(1, dt * 12);
+      f.squashY += (1 - f.squashY) * Math.min(1, dt * 12);
+      if (f.isRageActive && Math.random() < 0.35) {
+        this.pool.spawnParticle(
+          f.x + (Math.random() - 0.5) * 38,
+          f.y - Math.random() * 75,
+          0,
+          -65,
+          3.5,
+          '#F59E0B',
+          0.35,
+          'circle',
+          0
+        );
+      }
+      if (f.burnTimer > 0 && Math.random() < 0.25) {
+        this.pool.spawnParticle(
+          f.x + (Math.random() - 0.5) * 26,
+          f.y - 30 - Math.random() * 45,
+          0,
+          -55,
+          3.5,
+          '#F97316',
+          0.35,
+          'circle',
+          0
+        );
+      }
+    }
+
+    for (const pr of this.pool.projectiles) {
+      if (!pr.active) continue;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      pr.angle += dt * 10;
+    }
+
+    this.pool.update(dt);
+    this.updateCamera(dt);
+
+    this.hudEmitAccum += dt;
+    if (this.hudEmitAccum >= 0.05) {
+      this.hudEmitAccum = 0;
+      this.emitHud();
+    }
+  }
+
   private update(dt: number): void {
+    if (this.isOnlineGuest) {
+      this.updateOnlineGuest(dt);
+      return;
+    }
     this.globalTime += dt;
     this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.4);
 
@@ -562,18 +1105,20 @@ export class GameEngine {
           : this.config.botDifficulty;
 
     const p2Input =
-      this.config.mode !== 'local_1v1' || this.isDemo
-        ? this.botAi.computeInput(
-            dt,
-            this.fighters[1],
-            this.fighters[0],
-            aiDiff,
-            this.map,
-            this.zones,
-            this.weather,
-            this.config.rageEnabled
-          )
-        : this.input.getPlayerInput(1);
+      this.isOnlineHost
+        ? this.input.getPlayerInput(1)
+        : this.config.mode !== 'local_1v1' || this.isDemo
+          ? this.botAi.computeInput(
+              dt,
+              this.fighters[1],
+              this.fighters[0],
+              aiDiff,
+              this.map,
+              this.zones,
+              this.weather,
+              this.config.rageEnabled
+            )
+          : this.input.getPlayerInput(1);
 
     // Update both fighters
     this.updateFighter(dt, this.fighters[0], this.fighters[1], p1Input);
@@ -658,7 +1203,7 @@ export class GameEngine {
       }
     }
 
-    if (this.config.mode === 'random_chaos') {
+    if (this.getRuleMode() === 'random_chaos') {
       this.chaosRotateTimer -= dt;
       if (this.chaosRotateTimer <= 0) {
         this.rollChaosModifier(true);
@@ -1238,11 +1783,8 @@ export class GameEngine {
     f.squashX = 1.28;
     f.squashY = 1.28;
     this.playSfx('rage');
-    if (this.settings.cameraShake) this.camera.addShake(11, 0.3);
-    if (this.settings.screenFlash) {
-      this.screenFlashColor = '#F59E0B';
-      this.screenFlashAlpha = 0.35;
-    }
+    this.triggerShake(11, 0.3);
+    this.triggerFlash('#F59E0B', 0.35);
     this.pool.spawnExplosion(f.x, f.y - 45, 95, '#F59E0B', this.settings.graphicsQuality);
     this.pool.spawnFloatingText(f.x, f.y - 108, `NỘ: ${f.def.rageName}!`, '#FACC15', true, 1.3);
 
@@ -1277,7 +1819,7 @@ export class GameEngine {
       skillId: 'bo_milk_beam',
     };
     this.playSfx('explosion');
-    if (this.settings.cameraShake) this.camera.addShake(13, 0.45);
+    this.triggerShake(13, 0.45);
     this.pool.spawnFloatingText(f.x, f.y - 110, 'BEAM SỮA CỰC MẠNH!', '#38BDF8', true, 1.25);
   }
 
@@ -2505,9 +3047,9 @@ export class GameEngine {
   ): void {
     if (defender.hp <= 0 || defender.invulnTimer > 0) return;
 
-    // 0. Invisibility 70% Evasion in 1v1 Local!
+    // 0. Invisibility 70% Evasion in 1v1 PvP (Local & Online)
     if (
-      this.config.mode === 'local_1v1' &&
+      (this.config.mode === 'local_1v1' || this.isOnlineHost) &&
       defender.invisTimer > 0 &&
       attacker.index !== defender.index &&
       Math.random() < 0.7
@@ -2630,7 +3172,7 @@ export class GameEngine {
     }
 
     // Mode & Chaos Damage Multipliers
-    if (this.config.mode === 'sudden_death') {
+    if (this.getRuleMode() === 'sudden_death') {
       dmg *= 2.0;
     }
     if (this.chaosModifier) {
@@ -2848,15 +3390,12 @@ export class GameEngine {
       if (isCrit) {
         this.playSfx('crit');
         this.hitStopTimer = 0.075;
-        if (this.settings.cameraShake) this.camera.addShake(9, 0.2);
-        if (this.settings.screenFlash) {
-          this.screenFlashColor = '#FFFFFF';
-          this.screenFlashAlpha = 0.18;
-        }
+        this.triggerShake(9, 0.2);
+        this.triggerFlash('#FFFFFF', 0.18);
       } else {
         this.playSfx(Math.abs(kbX) > 260 ? 'heavy' : 'punch');
         this.hitStopTimer = 0.036;
-        if (this.settings.cameraShake) this.camera.addShake(4.5, 0.12);
+        this.triggerShake(4.5, 0.12);
       }
     }
   }
@@ -3001,7 +3540,7 @@ export class GameEngine {
     const rad = pr.explodeRadius || 90;
     this.playSfx('explosion');
     this.pool.spawnExplosion(pr.x, pr.y, rad, pr.color, this.settings.graphicsQuality);
-    if (this.settings.cameraShake) this.camera.addShake(7, 0.2);
+    this.triggerShake(7, 0.2);
 
     if (Math.hypot(target.x - pr.x, target.y - 44 - pr.y) <= rad + 22) {
       this.applyDamage(
@@ -3103,7 +3642,7 @@ export class GameEngine {
         if (z.kind === 'lightning_warn') {
           this.playSfx('thunder');
           this.pool.spawnExplosion(z.x, z.y - 25, z.radius * 1.4, '#FDE047', this.settings.graphicsQuality);
-          if (this.settings.cameraShake) this.camera.addShake(8, 0.22);
+          this.triggerShake(8, 0.22);
           for (const f of this.fighters) {
             if (Math.abs(f.x - z.x) < z.radius + 16 && f.y > z.y - 160) {
               const metalMult = f.def.isMetallic ? 1.35 : 1.0;
@@ -3184,7 +3723,7 @@ export class GameEngine {
 
   private handleRoundKO(): void {
     this.playSfx('heavy');
-    if (this.settings.cameraShake) this.camera.addShake(14, 0.4);
+    this.triggerShake(14, 0.4);
     const p1 = this.fighters[0];
     const p2 = this.fighters[1];
 
@@ -3368,11 +3907,20 @@ export class GameEngine {
 
     // Calculate Hardcore Scarce Currency Rewards (Anti-farming)
     const breakdown: { label: string; amount: number }[] = [];
-    const isBotMatch = this.config.mode !== 'local_1v1';
+    const isBotMatch =
+      this.config.mode !== 'local_1v1' &&
+      this.config.mode !== 'online_host' &&
+      this.config.mode !== 'online_guest';
     const diff = this.config.botDifficulty;
 
     if (!isBotMatch) {
-      breakdown.push({ label: 'Chế độ 1v1 Đối Kháng (Không thưởng xu)', amount: 0 });
+      breakdown.push({
+        label:
+          this.isOnlineHost || this.isOnlineGuest
+            ? 'Đấu Online 1v1 (Không tính xu)'
+            : 'Chế độ 1v1 Đối Kháng (Không thưởng xu)',
+        amount: 0,
+      });
     } else if (this.config.mode === 'survival') {
       const wavesCleared = Math.max(0, this.survivalWave - (p1.hp <= 0 ? 1 : 0));
       if (diff === 'easy') {
@@ -3551,7 +4099,10 @@ export class GameEngine {
     if (f.invisTimer > 0) {
       f.buffs.push({
         id: 'invis',
-        name: this.config.mode === 'local_1v1' ? 'Tàng Hình (70% Né)' : 'Tàng Hình',
+        name:
+          this.config.mode === 'local_1v1' || this.isOnlineHost || this.isOnlineGuest
+            ? 'Tàng Hình (70% Né)'
+            : 'Tàng Hình',
         type: 'buff',
         remaining: f.invisTimer,
         duration: 3,
@@ -3667,7 +4218,7 @@ export class GameEngine {
       this.screenFlashAlpha,
       this.screenFlashColor,
       this.settings.graphicsQuality,
-      this.config.mode !== 'local_1v1' ? 'BOT' : 'P2',
+      this.config.mode === 'local_1v1' || this.isOnlineHost || this.isOnlineGuest ? 'P2' : 'BOT',
       this.kothZone
     );
   }

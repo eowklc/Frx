@@ -1,4 +1,7 @@
-import { ElementType, GraphicsQuality } from './types';
+import { ElementType, GraphicsQuality, NetCombatEvent } from './types';
+
+type OmitSeq<T> = T extends unknown ? Omit<T, 'seq'> : never;
+export type PoolCombatEvent = OmitSeq<NetCombatEvent>;
 
 export interface Particle {
   active: boolean;
@@ -124,6 +127,7 @@ export class ParticlePool {
   public floatingTexts: FloatingText[];
   public projectiles: Projectile[];
   private maxParticles: number;
+  public onEvent?: (ev: PoolCombatEvent) => void;
 
   constructor(maxParticles = 420) {
     this.maxParticles = maxParticles;
@@ -236,8 +240,12 @@ export class ParticlePool {
     life: number,
     quality: GraphicsQuality,
     shape: Particle['shape'] = 'spark',
-    gravity = 260
+    gravity = 260,
+    emitNet = true
   ): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'burst', x, y, count, color, speedMin, speedMax, sizeMin, sizeMax, life, shape, gravity });
+    }
     const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.65 : 1;
     const total = Math.max(1, Math.round(count * mult));
     for (let i = 0; i < total; i++) {
@@ -260,23 +268,32 @@ export class ParticlePool {
     }
   }
 
-  public spawnHitEffect(x: number, y: number, color: string, isCrit: boolean, quality: GraphicsQuality): void {
+  public spawnHitEffect(x: number, y: number, color: string, isCrit: boolean, quality: GraphicsQuality, emitNet = true): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'hit', x, y, color, isCrit });
+    }
     // Expanding shock ring
     this.spawnParticle(x, y, 0, 0, isCrit ? 62 : 40, color, 0.24, 'ring', 0, 0, 0);
     // Impact sparks
-    this.spawnBurst(x, y, isCrit ? 18 : 10, color, 140, isCrit ? 520 : 340, 3, 7, 0.36, quality, 'spark', 180);
+    this.spawnBurst(x, y, isCrit ? 18 : 10, color, 140, isCrit ? 520 : 340, 3, 7, 0.36, quality, 'spark', 180, false);
     // Blood/impact droplets
-    this.spawnBurst(x, y, isCrit ? 12 : 6, '#EF4444', 90, 290, 2.5, 5.5, 0.45, quality, 'circle', 680);
+    this.spawnBurst(x, y, isCrit ? 12 : 6, '#EF4444', 90, 290, 2.5, 5.5, 0.45, quality, 'circle', 680, false);
   }
 
-  public spawnExplosion(x: number, y: number, radius: number, color: string, quality: GraphicsQuality): void {
+  public spawnExplosion(x: number, y: number, radius: number, color: string, quality: GraphicsQuality, emitNet = true): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'explosion', x, y, radius, color });
+    }
     this.spawnParticle(x, y, 0, 0, radius * 1.15, color, 0.34, 'ring', 0, 0, 0);
-    this.spawnBurst(x, y, 24, color, 160, 560, 5, 13, 0.48, quality, 'circle', 120);
-    this.spawnBurst(x, y, 14, '#FEF08A', 200, 620, 3, 8, 0.35, quality, 'spark', 80);
-    this.spawnBurst(x, y, 10, '#475569', 40, 180, 12, 24, 0.65, quality, 'smoke', -60);
+    this.spawnBurst(x, y, 24, color, 160, 560, 5, 13, 0.48, quality, 'circle', 120, false);
+    this.spawnBurst(x, y, 14, '#FEF08A', 200, 620, 3, 8, 0.35, quality, 'spark', 80, false);
+    this.spawnBurst(x, y, 10, '#475569', 40, 180, 12, 24, 0.65, quality, 'smoke', -60, false);
   }
 
-  public spawnSlashTrail(x: number, y: number, angle: number, size: number, color: string): void {
+  public spawnSlashTrail(x: number, y: number, angle: number, size: number, color: string, emitNet = true): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'slash', x, y, angle, size, color });
+    }
     this.spawnParticle(x, y, 0, 0, size, color, 0.22, 'slash', 0, angle, 0);
   }
 
@@ -286,8 +303,12 @@ export class ParticlePool {
     text: string,
     color: string,
     isCrit = false,
-    scale = 1
+    scale = 1,
+    emitNet = true
   ): void {
+    if (emitNet && this.onEvent) {
+      this.onEvent({ kind: 'text', x, y, text, color, isCrit, scale });
+    }
     for (let i = 0; i < this.floatingTexts.length; i++) {
       const t = this.floatingTexts[i];
       if (!t.active) {

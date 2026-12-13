@@ -15,6 +15,8 @@ import {
   Shield,
   Zap,
   Swords,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
@@ -22,11 +24,21 @@ import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import {
+  onlineClient,
+  OnlineConnectionSnapshot,
+  PeerDisconnectNotice,
+  PeerLeftNotice,
+  RoomClosedNotice,
+} from '../game/onlineClient';
+import {
   ControlAction,
   GameSettings,
   HudSnapshot,
   MatchConfig,
   MatchResult,
+  NetBattleSnapshot,
+  RemoteInputFlags,
+  RemoteInputPacket,
   SaveData,
 } from '../game/types';
 
@@ -34,8 +46,11 @@ interface BattleArenaProps {
   config: MatchConfig;
   settings: GameSettings;
   saveData: SaveData;
+  onlineNames?: { hostName: string; guestName: string };
   onFinishSave: (result: MatchResult) => void;
   onSpendCoin: (amount: number) => void;
+  onOnlineReturnLobby?: () => void;
+  onOnlineLeave?: () => void;
   onExitMenu: () => void;
 }
 
@@ -43,17 +58,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   config,
   settings,
   saveData,
+  onlineNames,
   onFinishSave,
   onSpendCoin,
+  onOnlineReturnLobby,
+  onOnlineLeave,
   onExitMenu,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const matchEndedRef = useRef(false);
+
+  const isOnlineHost = config.mode === 'online_host';
+  const isOnlineGuest = config.mode === 'online_guest';
+  const isOnline = isOnlineHost || isOnlineGuest;
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [rematchCounter, setRematchCounter] = useState(0);
+  const [onlineConn, setOnlineConn] = useState<OnlineConnectionSnapshot>(() =>
+    onlineClient.getState()
+  );
+  const [netAlert, setNetAlert] = useState<{ fatal: boolean; text: string } | null>(null);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 1024)
@@ -76,6 +103,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     setPaused(false);
     setMatchResult(null);
+    setNetAlert(null);
+    matchEndedRef.current = false;
 
     let engine: GameEngine | null = null;
     try {
@@ -86,6 +115,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         saveData,
         (snapshot) => setHud(snapshot),
         (result) => {
+          matchEndedRef.current = true;
+          if (isOnlineHost && engine) {
+            onlineClient.sendSnapshot(engine.exportNetSnapshot());
+            onlineClient.sendMatchOver(result);
+          }
           setMatchResult(result);
           onFinishSave(result);
         },
@@ -100,11 +134,95 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       };
     }
 
+    let snapshotTimer: ReturnType<typeof setInterval> | null = null;
+    let inputTimer: ReturnType<typeof setInterval> | null = null;
+    const unsubs: (() => void)[] = [];
+
+    if (isOnline && engine) {
+      unsubs.push(onlineClient.subscribeState(setOnlineConn));
+      unsubs.push(
+        onlineClient.onEvent<PeerDisconnectNotice>('room:peer_disconnected', (p) => {
+          setNetAlert({
+            fatal: false,
+            text: `${p.name} mất kết nối. Đang chờ kết nối lại (${p.graceSeconds}s)...`,
+          });
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<{ name: string }>('room:peer_reconnected', () => {
+          setNetAlert(null);
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<PeerLeftNotice>('room:peer_left', (p) => {
+          setNetAlert({ fatal: true, text: p.message });
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<RoomClosedNotice>('room:closed', (c) => {
+          setNetAlert({ fatal: true, text: c.message });
+        })
+      );
+
+      if (isOnlineHost) {
+        unsubs.push(
+          onlineClient.onEvent<RemoteInputPacket>('battle:input', (pkt) => {
+            engine?.setRemoteInput(pkt);
+          })
+        );
+        snapshotTimer = setInterval(() => {
+          if (!engine || matchEndedRef.current) return;
+          onlineClient.sendSnapshot(engine.exportNetSnapshot());
+        }, 40);
+      } else if (isOnlineGuest) {
+        let seq = 0;
+        let lastSentAt = 0;
+        let prevActions: RemoteInputFlags | null = null;
+
+        unsubs.push(
+          onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
+            engine?.applyNetSnapshot(snap);
+          })
+        );
+        unsubs.push(
+          onlineClient.onEvent<MatchResult>('battle:match_over', (res) => {
+            engine?.applyAuthoritativeMatchResult(res);
+          })
+        );
+
+        inputTimer = setInterval(() => {
+          if (!engine || matchEndedRef.current) return;
+          const { actions, doubleTapDashDir } = engine.exportLocalInput();
+          const now = performance.now();
+          let changed = prevActions === null || doubleTapDashDir !== 0;
+          if (!changed && prevActions) {
+            for (const k of Object.keys(actions) as ControlAction[]) {
+              if (actions[k] !== prevActions[k]) {
+                changed = true;
+                break;
+              }
+            }
+          }
+          if (changed || now - lastSentAt >= 50) {
+            prevActions = { ...actions };
+            lastSentAt = now;
+            onlineClient.sendInput({
+              seq: ++seq,
+              actions,
+              doubleTapDashDir,
+            });
+          }
+        }, 16);
+      }
+    }
+
     const onEsc = (e: KeyboardEvent) => {
       if (e.code === 'Escape' && engine) {
         setPaused((prev) => {
           const next = !prev;
-          engine.setPaused(next);
+          if (!isOnline) {
+            engine.setPaused(next);
+          }
           return next;
         });
       }
@@ -112,6 +230,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     window.addEventListener('keydown', onEsc);
 
     return () => {
+      if (snapshotTimer) clearInterval(snapshotTimer);
+      if (inputTimer) clearInterval(inputTimer);
+      for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onEsc);
       engine?.destroy();
@@ -123,7 +244,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const togglePause = () => {
     const next = !paused;
     setPaused(next);
-    engineRef.current?.setPaused(next);
+    if (!isOnline) {
+      engineRef.current?.setPaused(next);
+    }
   };
 
   const activeTouchPlayer: 0 | 1 = config.mode === 'local_1v1' ? touchPlayer : 0;
@@ -167,9 +290,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             {/* PLAYER 1 BAR */}
             <div className="col-span-5 space-y-1.5">
               <div className="flex items-center justify-between text-xs md:text-sm font-bold">
-                <div className="flex items-center gap-2">
-                  <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide">
-                    {hud.p1.name}
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide truncate">
+                    {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
                   </span>
                   <div className="flex gap-1">
                     {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
@@ -275,6 +398,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
                 <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
               </div>
+              {isOnline && (
+                <div
+                  className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold whitespace-nowrap ${
+                    onlineConn.connected
+                      ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300'
+                      : 'bg-red-950/85 border-red-500/40 text-red-300'
+                  }`}
+                >
+                  {onlineConn.connected ? (
+                    <Wifi className="w-3 h-3" />
+                  ) : (
+                    <WifiOff className="w-3 h-3" />
+                  )}
+                  {onlineConn.connected
+                    ? `${onlineConn.pingMs ?? '--'}ms`
+                    : 'RECONNECTING'}
+                </div>
+              )}
               {hud.kothProgress && (
                 <div className="px-2 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5">
                   <span className="text-red-400">{Math.round(hud.kothProgress[0])}%</span>
@@ -340,8 +481,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       />
                     ))}
                   </div>
-                  <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide">
-                    {hud.p2.name}
+                  <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide truncate">
+                    {onlineNames ? `${onlineNames.guestName} (${hud.p2.name})` : hud.p2.name}
                   </span>
                 </div>
               </div>
@@ -667,12 +808,37 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
+      {/* Online Reconnect / Disconnect Alerts */}
+      {isOnline && netAlert && !matchResult && (
+        <div className="fixed inset-x-0 top-28 z-40 flex justify-center px-4">
+          <div
+            className={`max-w-md w-full rounded-xl border px-4 py-3 shadow-2xl text-center space-y-2.5 ${
+              netAlert.fatal
+                ? 'bg-[#141824]/95 border-red-500 text-red-200'
+                : 'bg-[#141824]/95 border-amber-500 text-amber-200'
+            }`}
+          >
+            <div className="text-sm font-semibold">{netAlert.text}</div>
+            {netAlert.fatal && (
+              <button
+                onClick={() => {
+                  onOnlineLeave?.();
+                }}
+                className="px-5 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase rounded-lg"
+              >
+                Quay lại sảnh
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Pause Modal */}
       {paused && !matchResult && (
         <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
           <div className="bg-[#141824] border border-slate-700 rounded-xl p-6 w-full max-w-sm space-y-4 text-center">
             <h2 className="font-display text-4xl font-extrabold uppercase text-white">
-              Paused
+              {isOnline ? 'Online Match' : 'Paused'}
             </h2>
             <div className="space-y-2.5">
               <button
@@ -682,25 +848,31 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <Play className="w-4 h-4" />
                 Tiếp tục trận đấu
               </button>
+              {!isOnline && (
+                <button
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    setRematchCounter((c) => c + 1);
+                  }}
+                  className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Đấu lại từ đầu
+                </button>
+              )}
               <button
                 onClick={() => {
                   soundEngine.playSfx('click');
-                  setRematchCounter((c) => c + 1);
-                }}
-                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Đấu lại từ đầu
-              </button>
-              <button
-                onClick={() => {
-                  soundEngine.playSfx('click');
-                  onExitMenu();
+                  if (isOnline && onOnlineLeave) {
+                    onOnlineLeave();
+                  } else {
+                    onExitMenu();
+                  }
                 }}
                 className="w-full py-3 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold rounded-lg flex items-center justify-center gap-2"
               >
                 <Home className="w-4 h-4" />
-                Thoát về Menu
+                {isOnline ? (isOnlineHost ? 'Đóng phòng & Thoát' : 'Rời phòng đấu') : 'Thoát về Menu'}
               </button>
             </div>
           </div>
@@ -717,26 +889,34 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
               <h2
                 className={`font-display text-5xl md:text-6xl font-extrabold italic uppercase ${
-                  matchResult.winner === 'p1'
+                  (isOnlineGuest ? matchResult.winner === 'p2' : matchResult.winner === 'p1')
                     ? 'text-amber-400'
-                    : matchResult.winner === 'p2'
-                      ? 'text-red-400'
-                      : 'text-slate-200'
+                    : matchResult.winner === 'draw'
+                      ? 'text-slate-200'
+                      : 'text-red-400'
                 }`}
               >
                 {matchResult.mode === 'survival'
                   ? `WAVE ${matchResult.survivalWave || 1}`
-                  : matchResult.mode !== 'local_1v1'
-                    ? matchResult.winner === 'p1'
+                  : isOnline
+                    ? (isOnlineGuest
+                        ? matchResult.winner === 'p2'
+                        : matchResult.winner === 'p1')
                       ? 'VICTORY!'
-                      : matchResult.winner === 'p2'
-                        ? 'DEFEAT!'
-                        : 'DRAW!'
-                    : matchResult.winner === 'p1'
-                      ? 'PLAYER 1 WINS!'
-                      : matchResult.winner === 'p2'
-                        ? 'PLAYER 2 WINS!'
-                        : 'DRAW!'}
+                      : matchResult.winner === 'draw'
+                        ? 'DRAW!'
+                        : 'DEFEAT!'
+                    : matchResult.mode !== 'local_1v1'
+                      ? matchResult.winner === 'p1'
+                        ? 'VICTORY!'
+                        : matchResult.winner === 'p2'
+                          ? 'DEFEAT!'
+                          : 'DRAW!'
+                      : matchResult.winner === 'p1'
+                        ? 'PLAYER 1 WINS!'
+                        : matchResult.winner === 'p2'
+                          ? 'PLAYER 2 WINS!'
+                          : 'DRAW!'}
               </h2>
               <div className="font-mono-num text-sm text-slate-300">
                 {matchResult.mode === 'survival'
@@ -793,26 +973,60 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-3">
-              <button
-                onClick={() => {
-                  soundEngine.playSfx('click');
-                  setRematchCounter((c) => c + 1);
-                }}
-                className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Rematch
-              </button>
-              <button
-                onClick={() => {
-                  soundEngine.playSfx('click');
-                  onExitMenu();
-                }}
-                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
-              >
-                <Home className="w-4 h-4" />
-                Back to Menu
-              </button>
+              {isOnline ? (
+                <>
+                  {isOnlineHost ? (
+                    <button
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onlineClient.returnToLobby();
+                        onOnlineReturnLobby?.();
+                      }}
+                      className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Quay lại Phòng Chờ
+                    </button>
+                  ) : (
+                    <div className="flex-1 py-3 px-4 bg-[#0F131F] border border-slate-700 text-amber-300 text-sm font-semibold rounded-lg flex items-center justify-center">
+                      Đang chờ Host quay lại phòng chờ...
+                    </div>
+                  )}
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onOnlineLeave?.();
+                    }}
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <Home className="w-4 h-4" />
+                    {isOnlineHost ? 'Đóng Phòng' : 'Rời Phòng'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setRematchCounter((c) => c + 1);
+                    }}
+                    className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    Rematch
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onExitMenu();
+                    }}
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <Home className="w-4 h-4" />
+                    Back to Menu
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -182,7 +182,12 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
   const synced = syncMissionPeriods(prevState);
 
   // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
-  if (result.mode === 'local_1v1' || result.botDifficulty === 'easy') {
+  if (
+    result.mode === 'local_1v1' ||
+    result.mode === 'online_host' ||
+    result.mode === 'online_guest' ||
+    result.botDifficulty === 'easy'
+  ) {
     return synced;
   }
 

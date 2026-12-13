@@ -4,7 +4,9 @@ export type GameMode =
   | 'koth'
   | 'survival'
   | 'random_chaos'
-  | 'sudden_death';
+  | 'sudden_death'
+  | 'online_host'
+  | 'online_guest';
 export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -174,6 +176,7 @@ export interface MatchConfig {
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
+  onlineVariant?: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
 }
 
 export interface BuffInstance {
@@ -324,4 +327,203 @@ export interface SaveData {
   settings: GameSettings;
   stats: PlayerStats;
   missions: MissionState;
+}
+
+export type RemoteInputFlags = Record<ControlAction, boolean>;
+
+export interface RemoteInputPacket {
+  seq: number;
+  actions: RemoteInputFlags;
+  doubleTapDashDir?: -1 | 0 | 1;
+}
+
+export type NetCombatEvent =
+  | { seq: number; kind: 'hit'; x: number; y: number; color: string; isCrit: boolean }
+  | { seq: number; kind: 'explosion'; x: number; y: number; radius: number; color: string }
+  | { seq: number; kind: 'slash'; x: number; y: number; angle: number; size: number; color: string }
+  | {
+      seq: number;
+      kind: 'burst';
+      x: number;
+      y: number;
+      count: number;
+      color: string;
+      speedMin: number;
+      speedMax: number;
+      sizeMin: number;
+      sizeMax: number;
+      life: number;
+      shape: 'circle' | 'spark' | 'ring' | 'shard' | 'smoke' | 'slash';
+      gravity: number;
+    }
+  | { seq: number; kind: 'text'; x: number; y: number; text: string; color: string; isCrit: boolean; scale: number }
+  | { seq: number; kind: 'sfx'; sound: string }
+  | { seq: number; kind: 'flash'; color: string; alpha: number }
+  | { seq: number; kind: 'shake'; intensity: number; duration: number };
+
+export interface NetFighterState {
+  index: 0 | 1;
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  grounded: boolean;
+  hp: number;
+  maxHp: number;
+  delayedHp: number;
+  rage: number;
+  isRageActive: boolean;
+  rageRemaining: number;
+  animState: FighterAnimState;
+  animTime: number;
+  actionLockTimer: number;
+  hitFlashTimer: number;
+  squashX: number;
+  squashY: number;
+  attackStep: 0 | 1 | 2;
+  activeHitbox: {
+    active: boolean;
+    offsetX: number;
+    offsetY: number;
+    w: number;
+    h: number;
+    skillId: string;
+    isHeavy: boolean;
+  };
+  skillCooldowns: [number, number, number];
+  skillMaxCooldowns: [number, number, number];
+  dashCooldown: number;
+  comboCount: number;
+  comboMultiplier: number;
+  isBlocking: boolean;
+  invulnTimer: number;
+  stunTimer: number;
+  rootTimer: number;
+  slowTimer: number;
+  burnTimer: number;
+  freezeTimer: number;
+  timeStopTimer: number;
+  tankerTimer: number;
+  reflectTimer: number;
+  parryTimer: number;
+  invisTimer: number;
+  lmsTimer: number;
+  chiliTimer: number;
+  rollingTimer: number;
+  milkCharge: number;
+  activeBeam: {
+    timer: number;
+    maxTimer: number;
+    dir: 1 | -1;
+    length: number;
+    thickness: number;
+    color: string;
+  } | null;
+  copiedSkillName: string | null;
+  copyReadySkills: string[];
+  copyLockedThisRound: boolean;
+  adaptedSkillNames: string[];
+  roundsWon: number;
+  damageDealt: number;
+  maxCombo: number;
+  critsLanded: number;
+  kills: number;
+  skillsUsed: number;
+  buffs: BuffInstance[];
+}
+
+export interface NetProjectileState {
+  id: string;
+  ownerIndex: 0 | 1;
+  kind: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  angle: number;
+}
+
+export interface NetZoneState {
+  id: string;
+  ownerIndex: 0 | 1;
+  kind: string;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface NetMinionState {
+  id: string;
+  ownerIndex: 0 | 1;
+  kind: 'shadow_clone' | 'brown_minion';
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  facing: 1 | -1;
+  color: string;
+}
+
+export interface NetBattleSnapshot {
+  tick: number;
+  globalTime: number;
+  roundIntroTimer: number;
+  roundEndTimer: number;
+  currentRound: number;
+  totalRounds: number;
+  timeRemaining: number;
+  weather: WeatherType;
+  isMatchOver: boolean;
+  fighters: [NetFighterState, NetFighterState];
+  projectiles: NetProjectileState[];
+  zones: NetZoneState[];
+  minions: NetMinionState[];
+  kothZone: {
+    x: number;
+    y: number;
+    radius: number;
+    owner: -1 | 0 | 1;
+    contested: boolean;
+    progress: [number, number];
+  } | null;
+  chaosModifierName: string | null;
+  events: NetCombatEvent[];
+}
+
+export interface OnlineRoomPlayer {
+  role: 'host' | 'guest';
+  name: string;
+  characterId: string;
+  accessories: string[];
+  accessoryLevels: Record<string, number>;
+  ready: boolean;
+  connected: boolean;
+}
+
+export interface OnlineRoomRules {
+  variant: 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+  mapId: string;
+  roundTime: number;
+  totalRounds: number;
+  weather: WeatherType | 'random';
+  dynamicWeather: boolean;
+  rageEnabled: boolean;
+  weatherEffectsEnabled: boolean;
+}
+
+export interface OnlineRoomState {
+  code: string;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  countdownSeconds: number;
+  host: OnlineRoomPlayer;
+  guest: OnlineRoomPlayer | null;
+  rules: OnlineRoomRules;
+  expiresAt: number;
 }

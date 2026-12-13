@@ -7,9 +7,11 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { CreditsScreen, StatisticsScreen } from './components/StatsAndCredits';
 import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
+import { OnlineLobby } from './components/OnlineLobby';
 import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
+import { onlineClient } from './game/onlineClient';
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
@@ -23,7 +25,14 @@ import {
   syncMissionPeriods,
   WEEKLY_MISSIONS,
 } from './game/missions';
-import { GameSettings, MatchConfig, MatchResult, MissionFrequency, SaveData } from './game/types';
+import {
+  GameSettings,
+  MatchConfig,
+  MatchResult,
+  MissionFrequency,
+  OnlineRoomState,
+  SaveData,
+} from './game/types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -83,8 +92,69 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 export default function App() {
   const [saveData, setSaveData] = useState<SaveData>(() => loadSaveData());
-  const [screen, setScreen] = useState<ScreenName>('menu');
+  const [initialRoomCode, setInitialRoomCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const code = new URLSearchParams(window.location.search).get('room');
+    return code ? code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : null;
+  });
+  const [screen, setScreen] = useState<ScreenName>(() => {
+    if (typeof window === 'undefined') return 'menu';
+    const code = new URLSearchParams(window.location.search).get('room');
+    return code && code.trim().length >= 4 ? 'online_lobby' : 'menu';
+  });
   const [activeMatchConfig, setActiveMatchConfig] = useState<MatchConfig | null>(null);
+  const [onlineNames, setOnlineNames] = useState<{ hostName: string; guestName: string } | undefined>(
+    undefined
+  );
+
+  // Clean ?room= param from URL bar once read
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, []);
+
+  // Subscribe to online match start & return-to-lobby events
+  useEffect(() => {
+    const unsubStart = onlineClient.onEvent<OnlineRoomState>('room:match_start', (room) => {
+      if (!room.guest) return;
+      const role = onlineClient.getState().role;
+      const isHost = role === 'host';
+      soundEngine.unlock();
+      setOnlineNames({ hostName: room.host.name, guestName: room.guest.name });
+      setActiveMatchConfig({
+        mode: isHost ? 'online_host' : 'online_guest',
+        onlineVariant: room.rules.variant,
+        botDifficulty: 'normal',
+        mapId: room.rules.mapId,
+        p1CharacterId: room.host.characterId,
+        p2CharacterId: room.guest.characterId,
+        p1Accessories: room.host.accessories,
+        p2Accessories: room.guest.accessories,
+        accessoryLevels: {
+          ...room.host.accessoryLevels,
+          ...room.guest.accessoryLevels,
+        },
+        roundTime: room.rules.roundTime,
+        totalRounds: room.rules.totalRounds,
+        weather: room.rules.weather,
+        dynamicWeather: room.rules.dynamicWeather,
+        rageEnabled: room.rules.rageEnabled,
+        weatherEffectsEnabled: room.rules.weatherEffectsEnabled,
+      });
+      setScreen('battle');
+    });
+
+    const unsubLobby = onlineClient.onEvent('room:returned_lobby', () => {
+      setScreen('online_lobby');
+    });
+
+    return () => {
+      unsubStart();
+      unsubLobby();
+    };
+  }, []);
 
   // Persist saveData whenever it changes
   useEffect(() => {
@@ -227,6 +297,7 @@ export default function App() {
   };
 
   const handleStartBattle = (config: MatchConfig) => {
+    setOnlineNames(undefined);
     setActiveMatchConfig(config);
     setScreen('battle');
   };
@@ -236,7 +307,11 @@ export default function App() {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
       );
-      const countBotProgress = result.mode !== 'local_1v1' && result.botDifficulty !== 'easy';
+      const countBotProgress =
+        result.mode !== 'local_1v1' &&
+        result.mode !== 'online_host' &&
+        result.mode !== 'online_guest' &&
+        result.botDifficulty !== 'easy';
       return {
         ...prev,
         coins: prev.coins + result.coinsEarned,
@@ -335,6 +410,17 @@ export default function App() {
     });
   };
 
+  const handleOnlineLeave = () => {
+    const role = onlineClient.getState().role;
+    if (role === 'host') {
+      onlineClient.closeRoom();
+    } else {
+      onlineClient.leaveRoom();
+    }
+    setOnlineNames(undefined);
+    setScreen('online_lobby');
+  };
+
   const renderScreen = () => {
     if (screen === 'battle' && activeMatchConfig) {
       return (
@@ -342,11 +428,34 @@ export default function App() {
           config={activeMatchConfig}
           settings={saveData.settings}
           saveData={saveData}
+          onlineNames={onlineNames}
           onFinishSave={handleMatchFinishSave}
           onSpendCoin={(amount) =>
             setSaveData((prev) => ({ ...prev, coins: Math.max(0, prev.coins - amount) }))
           }
+          onOnlineReturnLobby={() => setScreen('online_lobby')}
+          onOnlineLeave={handleOnlineLeave}
           onExitMenu={() => setScreen('menu')}
+        />
+      );
+    }
+
+    if (screen === 'online_lobby') {
+      return (
+        <OnlineLobby
+          unlockedCharacters={saveData.unlockedCharacters}
+          unlockedAccessories={saveData.unlockedAccessories}
+          accessoryLevels={saveData.accessoryLevels}
+          equippedP1={saveData.equippedP1Accessories}
+          settings={saveData.settings}
+          initialJoinCode={initialRoomCode}
+          onClearInitialJoinCode={() => setInitialRoomCode(null)}
+          onBack={() => {
+            const role = onlineClient.getState().role;
+            if (role === 'host') onlineClient.closeRoom();
+            else if (role === 'guest') onlineClient.leaveRoom();
+            setScreen('menu');
+          }}
         />
       );
     }

@@ -1,4 +1,4 @@
-import { ControlAction, PlayerKeyBindings } from './types';
+import { ControlAction, PlayerKeyBindings, RemoteInputFlags, RemoteInputPacket } from './types';
 
 export interface PlayerInputState {
   up: boolean;
@@ -70,6 +70,9 @@ export class InputManager {
     { left: 0, right: 0 },
   ];
   private pendingDoubleTap: [-1 | 0 | 1, -1 | 0 | 1] = [0, 0];
+  private remoteOverride: [RemoteInputFlags | null, RemoteInputFlags | null] = [null, null];
+  private remoteDoubleTap: [-1 | 0 | 1, -1 | 0 | 1] = [0, 0];
+  private exportDoubleTap: [-1 | 0 | 1, -1 | 0 | 1] = [0, 0];
 
   private bindings: [PlayerKeyBindings, PlayerKeyBindings];
 
@@ -90,11 +93,13 @@ export class InputManager {
         if (action === 'left') {
           if (now - this.lastTapTime[player].left < 240) {
             this.pendingDoubleTap[player] = -1;
+            this.exportDoubleTap[player] = -1;
           }
           this.lastTapTime[player].left = now;
         } else if (action === 'right') {
           if (now - this.lastTapTime[player].right < 240) {
             this.pendingDoubleTap[player] = 1;
+            this.exportDoubleTap[player] = 1;
           }
           this.lastTapTime[player].right = now;
         }
@@ -102,6 +107,27 @@ export class InputManager {
     } else {
       set.delete(action);
     }
+  }
+
+  public setRemoteInput(player: 0 | 1, packet: RemoteInputPacket): void {
+    this.remoteOverride[player] = packet.actions;
+    if (packet.doubleTapDashDir === -1 || packet.doubleTapDashDir === 1) {
+      this.remoteDoubleTap[player] = packet.doubleTapDashDir;
+    }
+  }
+
+  public exportLocalActions(player: 0 | 1): {
+    actions: RemoteInputFlags;
+    doubleTapDashDir: -1 | 0 | 1;
+  } {
+    const b = this.bindings[player];
+    const actions = {} as RemoteInputFlags;
+    for (const action of ACTIONS) {
+      actions[action] = this.downKeys.has(b[action]) || this.virtualActions[player].has(action);
+    }
+    const dtd = this.exportDoubleTap[player];
+    this.exportDoubleTap[player] = 0;
+    return { actions, doubleTapDashDir: dtd };
   }
 
   public handleKeyDown = (e: KeyboardEvent): void => {
@@ -120,11 +146,13 @@ export class InputManager {
         if (e.code === b.left) {
           if (now - this.lastTapTime[idx].left < 230) {
             this.pendingDoubleTap[idx] = -1;
+            this.exportDoubleTap[idx] = -1;
           }
           this.lastTapTime[idx].left = now;
         } else if (e.code === b.right) {
           if (now - this.lastTapTime[idx].right < 230) {
             this.pendingDoubleTap[idx] = 1;
+            this.exportDoubleTap[idx] = 1;
           }
           this.lastTapTime[idx].right = now;
         }
@@ -140,6 +168,7 @@ export class InputManager {
     this.downKeys.clear();
     this.virtualActions[0].clear();
     this.virtualActions[1].clear();
+    this.exportDoubleTap = [0, 0];
   }
 
   public poll(dt: number): void {
@@ -147,9 +176,12 @@ export class InputManager {
       const prev = this.prevState[idx];
       const curr = this.currState[idx];
       const b = this.bindings[idx];
+      const remote = this.remoteOverride[idx];
 
       for (const action of ACTIONS) {
-        const isDown = this.downKeys.has(b[action]) || this.virtualActions[idx].has(action);
+        const isDown = remote
+          ? Boolean(remote[action])
+          : this.downKeys.has(b[action]) || this.virtualActions[idx].has(action);
         const wasDown = prev[action];
         curr[action] = isDown;
         curr.justPressed[action] = isDown && !wasDown;
@@ -160,8 +192,13 @@ export class InputManager {
           curr.holdDuration[action] = 0;
         }
       }
-      curr.doubleTapDashDir = this.pendingDoubleTap[idx];
-      this.pendingDoubleTap[idx] = 0;
+      if (remote) {
+        curr.doubleTapDashDir = this.remoteDoubleTap[idx];
+        this.remoteDoubleTap[idx] = 0;
+      } else {
+        curr.doubleTapDashDir = this.pendingDoubleTap[idx];
+        this.pendingDoubleTap[idx] = 0;
+      }
 
       // Copy current to prev for next frame
       for (const action of ACTIONS) {
