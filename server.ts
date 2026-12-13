@@ -69,7 +69,7 @@ interface RoomInternal {
   lastSnapshot: unknown | null;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const RECONNECT_GRACE_MS = 20 * 1000;
 
