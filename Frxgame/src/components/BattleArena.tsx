@@ -1,0 +1,551 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw, Home, Flame, Cloud, Coins } from 'lucide-react';
+import { GameEngine } from '../game/engine';
+import { getCharacterById } from '../game/characters';
+import { formatKeyCode } from '../game/storage';
+import { WEATHER_CATALOG } from '../game/weather';
+import { soundEngine } from '../game/audio';
+import {
+  GameSettings,
+  HudSnapshot,
+  MatchConfig,
+  MatchResult,
+  SaveData,
+} from '../game/types';
+
+interface BattleArenaProps {
+  config: MatchConfig;
+  settings: GameSettings;
+  saveData: SaveData;
+  onFinishSave: (result: MatchResult) => void;
+  onSpendCoin: (amount: number) => void;
+  onExitMenu: () => void;
+}
+
+export const BattleArena: React.FC<BattleArenaProps> = ({
+  config,
+  settings,
+  saveData,
+  onFinishSave,
+  onSpendCoin,
+  onExitMenu,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
+  const [rematchCounter, setRematchCounter] = useState(0);
+
+  const p1Def = getCharacterById(config.p1CharacterId);
+  const p2Def = getCharacterById(config.p2CharacterId);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    setPaused(false);
+    setMatchResult(null);
+
+    const engine = new GameEngine(
+      canvas,
+      config,
+      settings,
+      saveData,
+      (snapshot) => setHud(snapshot),
+      (result) => {
+        setMatchResult(result);
+        onFinishSave(result);
+      },
+      onSpendCoin
+    );
+    engineRef.current = engine;
+    engine.start();
+
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        setPaused((prev) => {
+          const next = !prev;
+          engine.setPaused(next);
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+
+    return () => {
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('keydown', onEsc);
+      engine.destroy();
+      engineRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rematchCounter]);
+
+  const togglePause = () => {
+    const next = !paused;
+    setPaused(next);
+    engineRef.current?.setPaused(next);
+  };
+
+  const weatherMeta = hud ? WEATHER_CATALOG[hud.weather] : WEATHER_CATALOG.sunny;
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-[#0B0D14]">
+      {/* Main 60FPS HTML5 Canvas */}
+      <canvas ref={canvasRef} className="block w-full h-full" />
+
+      {/* Top Fighting HUD */}
+      {hud && (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 md:p-5 max-w-7xl mx-auto">
+          <div className="grid grid-cols-12 items-start gap-2 md:gap-4">
+            {/* PLAYER 1 BAR */}
+            <div className="col-span-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs md:text-sm font-bold">
+                <div className="flex items-center gap-2">
+                  <span className="text-red-400 uppercase font-display text-base md:text-xl tracking-wide">
+                    {hud.p1.name}
+                  </span>
+                  <div className="flex gap-1">
+                    {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`w-2.5 h-2.5 rounded-full border border-amber-400 ${
+                          i < hud.p1.roundsWon ? 'bg-amber-400' : 'bg-transparent'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <span className="font-mono-num text-white">
+                  {hud.p1.hp}/{hud.p1.maxHp}
+                </span>
+              </div>
+
+              {/* P1 HP Bar with Delayed Damage Trail */}
+              <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[-10deg] overflow-hidden">
+                <div
+                  className="absolute inset-y-0 left-0 bg-amber-400/70 transition-all duration-150"
+                  style={{ width: `${Math.max(0, (hud.p1.delayedHp / hud.p1.maxHp) * 100)}%` }}
+                />
+                <div
+                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-red-600 to-rose-400"
+                  style={{ width: `${Math.max(0, (hud.p1.hp / hud.p1.maxHp) * 100)}%` }}
+                />
+              </div>
+
+              {/* P1 Rage Bar + Buffs */}
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-2.5 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      hud.p1.rage >= 100 || hud.p1.isRageActive
+                        ? 'bg-amber-400'
+                        : 'bg-orange-500'
+                    }`}
+                    style={{ width: `${hud.p1.rage}%` }}
+                  />
+                </div>
+                <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                  {hud.p1.isRageActive
+                    ? `RAGE ${hud.p1.rageRemaining.toFixed(1)}s`
+                    : hud.p1.rage >= 100
+                      ? `READY (${formatKeyCode(settings.p1Keys.rage)})`
+                      : `${hud.p1.rage}%`}
+                </span>
+              </div>
+
+              {/* P1 Buffs / Character Specials */}
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {hud.p1.buffs.map((b) => (
+                  <span
+                    key={b.id}
+                    className="px-1.5 py-0.5 rounded bg-slate-900/85 border border-slate-700 font-medium"
+                    style={{ color: b.color }}
+                  >
+                    {b.name} {b.remaining.toFixed(1)}s
+                  </span>
+                ))}
+                {hud.p1.milkCharge > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-sky-950 border border-sky-400 text-sky-200 font-mono-num">
+                    Beam Sữa: {Math.round((hud.p1.milkCharge / 5) * 100)}%
+                  </span>
+                )}
+                {hud.p1.copiedSkillName && (
+                  <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
+                    Copied: {hud.p1.copiedSkillName}
+                  </span>
+                )}
+                {hud.p1.adaptedSkillNames.length > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
+                    Adapted: {hud.p1.adaptedSkillNames.length}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* CENTER TIMER & WEATHER */}
+            <div className="col-span-2 flex flex-col items-center gap-1">
+              <div className="bg-[#141824]/95 border-2 border-slate-700 rounded-lg px-3 py-1.5 text-center min-w-[78px]">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Round {hud.currentRound}/{hud.totalRounds}
+                </div>
+                <div className="font-mono-num text-2xl md:text-3xl font-extrabold text-white leading-none">
+                  {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/85 border border-slate-700 text-[10px] font-medium whitespace-nowrap">
+                <Cloud className="w-3 h-3" style={{ color: weatherMeta.color }} />
+                <span style={{ color: weatherMeta.color }}>{weatherMeta.name}</span>
+              </div>
+              <button
+                onClick={togglePause}
+                className="pointer-events-auto mt-0.5 p-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                title="Tạm dừng (ESC)"
+              >
+                <Pause className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* PLAYER 2 BAR */}
+            <div className="col-span-5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs md:text-sm font-bold">
+                <span className="font-mono-num text-white">
+                  {hud.p2.hp}/{hud.p2.maxHp}
+                </span>
+                <div className="flex items-center gap-2">
+                  <div className="flex gap-1">
+                    {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`w-2.5 h-2.5 rounded-full border border-amber-400 ${
+                          i < hud.p2.roundsWon ? 'bg-amber-400' : 'bg-transparent'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <span className="text-blue-400 uppercase font-display text-base md:text-xl tracking-wide">
+                    {hud.p2.name}
+                  </span>
+                </div>
+              </div>
+
+              {/* P2 HP Bar (right-aligned drain) */}
+              <div className="relative h-5 md:h-6 bg-slate-900/90 border-2 border-slate-700 rounded skew-x-[10deg] overflow-hidden">
+                <div
+                  className="absolute inset-y-0 right-0 bg-amber-400/70 transition-all duration-150"
+                  style={{ width: `${Math.max(0, (hud.p2.delayedHp / hud.p2.maxHp) * 100)}%` }}
+                />
+                <div
+                  className="absolute inset-y-0 right-0 bg-gradient-to-l from-blue-600 to-sky-400"
+                  style={{ width: `${Math.max(0, (hud.p2.hp / hud.p2.maxHp) * 100)}%` }}
+                />
+              </div>
+
+              {/* P2 Rage Bar */}
+              <div className="flex items-center gap-2">
+                <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                  {hud.p2.isRageActive
+                    ? `RAGE ${hud.p2.rageRemaining.toFixed(1)}s`
+                    : hud.p2.rage >= 100
+                      ? `READY (${formatKeyCode(settings.p2Keys.rage)})`
+                      : `${hud.p2.rage}%`}
+                </span>
+                <div className="flex-1 h-2.5 bg-slate-900/90 border border-slate-700 rounded-sm overflow-hidden">
+                  <div
+                    className={`h-full ml-auto transition-all ${
+                      hud.p2.rage >= 100 || hud.p2.isRageActive
+                        ? 'bg-amber-400'
+                        : 'bg-orange-500'
+                    }`}
+                    style={{ width: `${hud.p2.rage}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* P2 Buffs */}
+              <div className="flex flex-wrap justify-end gap-1.5 text-[11px]">
+                {hud.p2.buffs.map((b) => (
+                  <span
+                    key={b.id}
+                    className="px-1.5 py-0.5 rounded bg-slate-900/85 border border-slate-700 font-medium"
+                    style={{ color: b.color }}
+                  >
+                    {b.name} {b.remaining.toFixed(1)}s
+                  </span>
+                ))}
+                {hud.p2.copiedSkillName && (
+                  <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
+                    Copied: {hud.p2.copiedSkillName}
+                  </span>
+                )}
+                {hud.p2.adaptedSkillNames.length > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
+                    Adapted: {hud.p2.adaptedSkillNames.length}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Combo Counters */}
+          <div className="flex justify-between pt-4 px-2">
+            <div>
+              {hud.p1.comboCount >= 2 && (
+                <div className="bg-red-950/80 border border-red-500/60 px-3 py-1.5 rounded-lg inline-block">
+                  <div className="font-display text-3xl font-extrabold italic text-amber-300 leading-none">
+                    {hud.p1.comboCount} HITS!
+                  </div>
+                  <div className="font-mono-num text-[11px] text-slate-200">
+                    Multiplier {hud.p1.comboMultiplier}x
+                  </div>
+                </div>
+              )}
+            </div>
+            <div>
+              {hud.p2.comboCount >= 2 && (
+                <div className="bg-blue-950/80 border border-blue-500/60 px-3 py-1.5 rounded-lg inline-block text-right">
+                  <div className="font-display text-3xl font-extrabold italic text-amber-300 leading-none">
+                    {hud.p2.comboCount} HITS!
+                  </div>
+                  <div className="font-mono-num text-[11px] text-slate-200">
+                    Multiplier {hud.p2.comboMultiplier}x
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Center Round / KO Banner */}
+      {hud?.roundBanner && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
+          <div className="font-display text-7xl md:text-9xl font-extrabold italic uppercase tracking-wider text-amber-400 drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)]">
+            {hud.roundBanner}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Skill Cooldown Bars */}
+      {hud && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 md:p-4 max-w-7xl mx-auto flex items-end justify-between gap-4">
+          {/* P1 Skills */}
+          <div className="flex items-center gap-2">
+            {p1Def.skills.map((sk, idx) => {
+              const cd = hud.p1.skillCooldowns[idx];
+              const keyLabel = formatKeyCode(
+                idx === 0
+                  ? settings.p1Keys.skill1
+                  : idx === 1
+                    ? settings.p1Keys.skill2
+                    : settings.p1Keys.skill3
+              );
+              return (
+                <div
+                  key={sk.id}
+                  className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
+                    cd > 0 ? 'border-slate-800 opacity-70' : 'border-red-500/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                    <span className="font-bold text-white">{keyLabel}</span>
+                    <span>{cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}</span>
+                  </div>
+                  <div className="text-[11px] font-semibold text-white truncate mt-0.5">
+                    {sk.name}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* P2 Skills */}
+          <div className="flex items-center gap-2">
+            {p2Def.skills.map((sk, idx) => {
+              const cd = hud.p2.skillCooldowns[idx];
+              const keyLabel = formatKeyCode(
+                idx === 0
+                  ? settings.p2Keys.skill1
+                  : idx === 1
+                    ? settings.p2Keys.skill2
+                    : settings.p2Keys.skill3
+              );
+              return (
+                <div
+                  key={sk.id}
+                  className={`relative w-20 md:w-24 p-2 rounded-lg border bg-[#141824]/90 ${
+                    cd > 0 ? 'border-slate-800 opacity-70' : 'border-blue-500/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                    <span className="font-bold text-white">{keyLabel}</span>
+                    <span>{cd > 0 ? `${cd.toFixed(1)}s` : 'READY'}</span>
+                  </div>
+                  <div className="text-[11px] font-semibold text-white truncate mt-0.5">
+                    {sk.name}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Pause Modal */}
+      {paused && !matchResult && (
+        <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-[#141824] border border-slate-700 rounded-xl p-6 w-full max-w-sm space-y-4 text-center">
+            <h2 className="font-display text-4xl font-extrabold uppercase text-white">
+              Paused
+            </h2>
+            <div className="space-y-2.5">
+              <button
+                onClick={togglePause}
+                className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
+              >
+                <Play className="w-4 h-4" />
+                Tiếp tục trận đấu
+              </button>
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setRematchCounter((c) => c + 1);
+                }}
+                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Đấu lại từ đầu
+              </button>
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onExitMenu();
+                }}
+                className="w-full py-3 bg-[#0F131F] hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold rounded-lg flex items-center justify-center gap-2"
+              >
+                <Home className="w-4 h-4" />
+                Thoát về Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Match Victory / Defeat Summary Modal */}
+      {matchResult && (
+        <div className="fixed inset-0 z-30 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-[#141824] border border-slate-700 rounded-2xl p-6 md:p-8 w-full max-w-2xl space-y-6">
+            <div className="text-center space-y-1">
+              <div className="text-xs uppercase tracking-widest text-slate-400">
+                Match Completed · {matchResult.durationSeconds}s
+              </div>
+              <h2
+                className={`font-display text-5xl md:text-6xl font-extrabold italic uppercase ${
+                  matchResult.winner === 'p1'
+                    ? 'text-amber-400'
+                    : matchResult.winner === 'p2'
+                      ? 'text-red-400'
+                      : 'text-slate-200'
+                }`}
+              >
+                {matchResult.mode === 'vs_bot'
+                  ? matchResult.winner === 'p1'
+                    ? 'VICTORY!'
+                    : matchResult.winner === 'p2'
+                      ? 'DEFEAT!'
+                      : 'DRAW!'
+                  : matchResult.winner === 'p1'
+                    ? 'PLAYER 1 WINS!'
+                    : matchResult.winner === 'p2'
+                      ? 'PLAYER 2 WINS!'
+                      : 'DRAW!'}
+              </h2>
+              <div className="font-mono-num text-sm text-slate-300">
+                Tỉ số Round: {matchResult.p1Rounds} — {matchResult.p2Rounds}
+              </div>
+            </div>
+
+            {/* Stats Comparison */}
+            <div className="grid grid-cols-3 gap-2 bg-[#0F131F] border border-slate-800 rounded-xl p-4 text-center text-xs">
+              <div className="font-bold text-red-400 text-sm">{p1Def.name}</div>
+              <div className="text-slate-500 font-semibold">THỐNG KÊ</div>
+              <div className="font-bold text-blue-400 text-sm">{p2Def.name}</div>
+
+              <div className="font-mono-num text-white font-semibold">{matchResult.p1Stats.damageDealt}</div>
+              <div className="text-slate-400">Sát thương gây ra</div>
+              <div className="font-mono-num text-white font-semibold">{matchResult.p2Stats.damageDealt}</div>
+
+              <div className="font-mono-num text-white font-semibold">{matchResult.p1Stats.maxCombo}</div>
+              <div className="text-slate-400">Combo cao nhất</div>
+              <div className="font-mono-num text-white font-semibold">{matchResult.p2Stats.maxCombo}</div>
+
+              <div className="font-mono-num text-white font-semibold">{matchResult.p1Stats.critsLanded}</div>
+              <div className="text-slate-400">Đòn Chí mạng</div>
+              <div className="font-mono-num text-white font-semibold">{matchResult.p2Stats.critsLanded}</div>
+
+              <div className="font-mono-num text-white font-semibold">{matchResult.p1Stats.kills}</div>
+              <div className="text-slate-400">Số lần hạ gục</div>
+              <div className="font-mono-num text-white font-semibold">{matchResult.p2Stats.kills}</div>
+            </div>
+
+            {/* Coins Breakdown */}
+            <div className="bg-[#0F131F] border border-slate-800 rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between text-sm font-bold text-amber-300">
+                <span className="flex items-center gap-2">
+                  <Coins className="w-4 h-4 text-amber-400" />
+                  Phần thưởng nhận được
+                </span>
+                <span className="font-mono-num">+{matchResult.coinsEarned} Coins</span>
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+                {matchResult.coinBreakdown.map((b, i) => (
+                  <span key={i}>
+                    {b.label}: <strong className="text-slate-200">+{b.amount}</strong>
+                  </span>
+                ))}
+              </div>
+              {matchResult.unlockedAchievements.length > 0 && (
+                <div className="pt-1 flex items-center gap-1.5 text-xs text-emerald-400 font-semibold">
+                  <Flame className="w-3.5 h-3.5" />
+                  Mở khóa {matchResult.unlockedAchievements.length} thành tích mới!
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setRematchCounter((c) => c + 1);
+                }}
+                className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Rematch
+              </button>
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  onExitMenu();
+                }}
+                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+              >
+                <Home className="w-4 h-4" />
+                Back to Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
