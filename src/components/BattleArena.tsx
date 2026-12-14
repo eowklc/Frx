@@ -69,7 +69,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   const isOnlineHost = config.mode === 'online_host';
   const isOnlineGuest = config.mode === 'online_guest';
-  const isOnline = isOnlineHost || isOnlineGuest;
+  const isOnlineSpectator = config.mode === 'online_spectator';
+  const isOnline = isOnlineHost || isOnlineGuest || isOnlineSpectator;
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
@@ -174,10 +175,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           if (!engine || matchEndedRef.current) return;
           onlineClient.sendSnapshot(engine.exportNetSnapshot());
         }, 40);
-      } else if (isOnlineGuest) {
+      } else if (isOnlineGuest || isOnlineSpectator) {
         let seq = 0;
         let lastSentAt = 0;
         let prevActions: RemoteInputFlags | null = null;
+
+        const cachedSnap = onlineClient.getLastSnapshot();
+        if (cachedSnap) {
+          engine.applyNetSnapshot(cachedSnap);
+        }
 
         unsubs.push(
           onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
@@ -190,29 +196,31 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           })
         );
 
-        inputTimer = setInterval(() => {
-          if (!engine || matchEndedRef.current) return;
-          const { actions, doubleTapDashDir } = engine.exportLocalInput();
-          const now = performance.now();
-          let changed = prevActions === null || doubleTapDashDir !== 0;
-          if (!changed && prevActions) {
-            for (const k of Object.keys(actions) as ControlAction[]) {
-              if (actions[k] !== prevActions[k]) {
-                changed = true;
-                break;
+        if (isOnlineGuest) {
+          inputTimer = setInterval(() => {
+            if (!engine || matchEndedRef.current) return;
+            const { actions, doubleTapDashDir } = engine.exportLocalInput();
+            const now = performance.now();
+            let changed = prevActions === null || doubleTapDashDir !== 0;
+            if (!changed && prevActions) {
+              for (const k of Object.keys(actions) as ControlAction[]) {
+                if (actions[k] !== prevActions[k]) {
+                  changed = true;
+                  break;
+                }
               }
             }
-          }
-          if (changed || now - lastSentAt >= 50) {
-            prevActions = { ...actions };
-            lastSentAt = now;
-            onlineClient.sendInput({
-              seq: ++seq,
-              actions,
-              doubleTapDashDir,
-            });
-          }
-        }, 16);
+            if (changed || now - lastSentAt >= 50) {
+              prevActions = { ...actions };
+              lastSentAt = now;
+              onlineClient.sendInput({
+                seq: ++seq,
+                actions,
+                doubleTapDashDir,
+              });
+            }
+          }, 16);
+        }
       }
     }
 
@@ -473,6 +481,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     : 'RECONNECTING'}
                 </div>
               )}
+              {isOnlineSpectator && (
+                <div className="px-2 py-0.5 rounded bg-sky-950/90 border border-sky-400/70 text-[9px] sm:text-[10px] font-bold text-sky-200 whitespace-nowrap">
+                  KHÁN GIẢ LIVE
+                </div>
+              )}
               {hud.kothProgress && (
                 <div className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/60 text-[9px] sm:text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1">
                   <span className="text-red-400">{Math.round(hud.kothProgress[0])}%</span>
@@ -679,7 +692,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           {/* P1 Skills */}
           <div className="flex items-center gap-2">
             {p1Def.skills.map((sk, idx) => {
-              const locked = idx === 1 && Boolean(hud.p1.copyLockedThisRound);
+              const locked = Boolean(hud.p1.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p1.copyLockedThisRound));
               const cd = hud.p1.skillCooldowns[idx];
               const keyLabel = formatKeyCode(
                 idx === 0
@@ -706,7 +719,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     </span>
                   </div>
                   <div className="text-[11px] font-semibold text-white truncate mt-0.5">
-                    {sk.name}
+                    {hud.p1.isRageActive && sk.rageName ? sk.rageName : sk.name}
                   </div>
                 </div>
               );
@@ -716,7 +729,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           {/* P2 Skills */}
           <div className="flex items-center gap-2">
             {p2Def.skills.map((sk, idx) => {
-              const locked = idx === 1 && Boolean(hud.p2.copyLockedThisRound);
+              const locked = Boolean(hud.p2.skillsLocked?.[idx]) || (idx === 1 && Boolean(hud.p2.copyLockedThisRound));
               const cd = hud.p2.skillCooldowns[idx];
               const keyLabel = formatKeyCode(
                 idx === 0
@@ -743,7 +756,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     </span>
                   </div>
                   <div className="text-[11px] font-semibold text-white truncate mt-0.5">
-                    {sk.name}
+                    {hud.p2.isRageActive && sk.rageName ? sk.rageName : sk.name}
                   </div>
                 </div>
               );
@@ -753,7 +766,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       )}
 
       {/* Mobile Touch Controls (Customizable Joystick / Arrows + Ergonomic Arc Buttons) */}
-      {hud && activeTouchHud && showTouchControls && !paused && !matchResult && (
+      {hud && activeTouchHud && showTouchControls && !isOnlineSpectator && !paused && !matchResult && (
         <MobileTouchControls
           touchSettings={settings.touchControls}
           activeTouchDef={activeTouchDef}
@@ -854,34 +867,42 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
               <h2
                 className={`font-display text-5xl md:text-6xl font-extrabold italic uppercase ${
-                  (isOnlineGuest ? matchResult.winner === 'p2' : matchResult.winner === 'p1')
+                  isOnlineSpectator
                     ? 'text-amber-400'
-                    : matchResult.winner === 'draw'
-                      ? 'text-slate-200'
-                      : 'text-red-400'
+                    : (isOnlineGuest ? matchResult.winner === 'p2' : matchResult.winner === 'p1')
+                      ? 'text-amber-400'
+                      : matchResult.winner === 'draw'
+                        ? 'text-slate-200'
+                        : 'text-red-400'
                 }`}
               >
                 {matchResult.mode === 'survival'
                   ? `WAVE ${matchResult.survivalWave || 1}`
-                  : isOnline
-                    ? (isOnlineGuest
-                        ? matchResult.winner === 'p2'
-                        : matchResult.winner === 'p1')
-                      ? 'VICTORY!'
-                      : matchResult.winner === 'draw'
-                        ? 'DRAW!'
-                        : 'DEFEAT!'
-                    : matchResult.mode !== 'local_1v1'
-                      ? matchResult.winner === 'p1'
+                  : isOnlineSpectator
+                    ? matchResult.winner === 'p1'
+                      ? `${onlineNames?.hostName || 'PLAYER 1'} WINS!`
+                      : matchResult.winner === 'p2'
+                        ? `${onlineNames?.guestName || 'PLAYER 2'} WINS!`
+                        : 'DRAW!'
+                    : isOnline
+                      ? (isOnlineGuest
+                          ? matchResult.winner === 'p2'
+                          : matchResult.winner === 'p1')
                         ? 'VICTORY!'
-                        : matchResult.winner === 'p2'
-                          ? 'DEFEAT!'
-                          : 'DRAW!'
-                      : matchResult.winner === 'p1'
-                        ? 'PLAYER 1 WINS!'
-                        : matchResult.winner === 'p2'
-                          ? 'PLAYER 2 WINS!'
-                          : 'DRAW!'}
+                        : matchResult.winner === 'draw'
+                          ? 'DRAW!'
+                          : 'DEFEAT!'
+                      : matchResult.mode !== 'local_1v1'
+                        ? matchResult.winner === 'p1'
+                          ? 'VICTORY!'
+                          : matchResult.winner === 'p2'
+                            ? 'DEFEAT!'
+                            : 'DRAW!'
+                        : matchResult.winner === 'p1'
+                          ? 'PLAYER 1 WINS!'
+                          : matchResult.winner === 'p2'
+                            ? 'PLAYER 2 WINS!'
+                            : 'DRAW!'}
               </h2>
               <div className="font-mono-num text-sm text-slate-300">
                 {matchResult.mode === 'survival'

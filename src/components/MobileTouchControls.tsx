@@ -266,7 +266,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     const id: TouchControlId = slot === 0 ? 'skill1' : slot === 1 ? 'skill2' : 'skill3';
     const action: ControlAction = id;
     const sk = activeTouchDef.skills[slot];
-    const locked = slot === 1 && Boolean(activeTouchHud.copyLockedThisRound);
+    const locked = Boolean(activeTouchHud.skillsLocked?.[slot]) || (slot === 1 && Boolean(activeTouchHud.copyLockedThisRound));
     const cd = activeTouchHud.skillCooldowns[slot];
     const ready = !locked && cd <= 0;
     const size = slot === 0 ? s1Size : slot === 1 ? s2Size : s3Size;
@@ -297,7 +297,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             {locked ? 'LOCK' : cd > 0 ? `${cd.toFixed(1)}s` : `S${slot + 1}`}
           </span>
           <span className="text-[8px] font-medium truncate max-w-full opacity-85 leading-tight mt-0.5">
-            {sk.name}
+            {activeTouchHud.isRageActive && sk.rageName ? sk.rageName : sk.name}
           </span>
         </button>
       </div>

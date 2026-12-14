@@ -160,7 +160,7 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
             Hệ thống Combo & Skill Cancel
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed">
-            Mỗi đấu sĩ sở hữu chuỗi 3 đòn đánh thường. Nhấn <strong>Lên + Đấm</strong> hoặc đòn thứ 3 sẽ <strong>Hất tung</strong> đối thủ lên không. Bạn có thể ngắt hoạt ảnh đánh thường ngay lập tức bằng <strong>Skill 1 / 2 / 3</strong> hoặc <strong>Dash</strong> để nối chuỗi liên hoàn!
+            Mỗi đấu sĩ sở hữu chuỗi 3 đòn đánh thường gây <strong>Choáng (Stun)</strong> lên đối thủ không đỡ đòn. Nhấn <strong>Lên + Đấm</strong> hoặc đòn thứ 3 sẽ <strong>Hất tung</strong> đối thủ lên không. Bạn có thể ngắt hoạt ảnh đánh thường ngay lập tức bằng <strong>Skill 1 / 2 / 3</strong> hoặc <strong>Dash</strong> để nối chuỗi liên hoàn!
           </p>
           <ul className="text-xs text-slate-400 space-y-1.5 list-disc pl-4">
             <li>Ví dụ Combo: Đấm → Đấm → Hất tung → Nhảy → Kỹ năng 1 → Kỹ năng 2.</li>

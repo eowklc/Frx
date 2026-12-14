@@ -169,7 +169,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_full_roster',
     title: 'Bá Chủ Danh Sách',
-    description: 'Mở khóa toàn bộ 17 đấu sĩ trong đấu trường.',
+    description: 'Mở khóa toàn bộ 18 đấu sĩ trong đấu trường.',
     reward: 350,
   },
   {

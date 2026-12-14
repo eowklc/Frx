@@ -17,6 +17,8 @@ type WeatherType =
   | 'heatwave';
 
 type OnlineVariant = 'standard' | 'koth' | 'random_chaos' | 'sudden_death';
+type RoomVisibility = 'public' | 'private';
+type OnlineRole = 'host' | 'guest' | 'spectator';
 type ControlAction =
   | 'up'
   | 'down'
@@ -31,7 +33,8 @@ type ControlAction =
   | 'rage';
 
 interface RoomPlayerInternal {
-  role: 'host' | 'guest';
+  id: string;
+  role: OnlineRole;
   socketId: string;
   token: string;
   name: string;
@@ -40,6 +43,7 @@ interface RoomPlayerInternal {
   accessoryLevels: Record<string, number>;
   ready: boolean;
   connected: boolean;
+  wins: number;
   disconnectTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -56,11 +60,16 @@ interface RoomRules {
 
 interface RoomInternal {
   code: string;
+  roomName: string;
+  visibility: RoomVisibility;
+  maxPlayers: number;
+  autoRotateWinner: boolean;
   status: 'waiting' | 'countdown' | 'playing' | 'ended';
   countdownSeconds: number;
   countdownTimer: ReturnType<typeof setInterval> | null;
   host: RoomPlayerInternal;
-  guest: RoomPlayerInternal | null;
+  members: RoomPlayerInternal[];
+  activeChallengerId: string | null;
   rules: RoomRules;
   expiresAt: number;
   lastActivityAt: number;
@@ -91,6 +100,9 @@ const ALLOWED_CHARS = new Set([
   'kensei',
   'chef_bun_bo',
   'steve',
+  'gojo',
+  'sukuna',
+  'megumi',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -148,7 +160,7 @@ const CONTROL_ACTIONS: ControlAction[] = [
 ];
 
 const rooms = new Map<string, RoomInternal>();
-const socketToRoom = new Map<string, { code: string; role: 'host' | 'guest' }>();
+const socketToRoom = new Map<string, { code: string; memberId: string }>();
 const rateBuckets = new Map<string, number[]>();
 
 function checkRateLimit(socketId: string, bucket: string, maxCount: number, windowMs: number): boolean {
@@ -173,14 +185,24 @@ function clearSocketRates(socketId: string): void {
   }
 }
 
-function sanitizeName(raw: unknown, fallback: string): string {
+function sanitizeName(raw: unknown, fallback: string, maxLen = 20): string {
   if (typeof raw !== 'string') return fallback;
-  const cleaned = raw.replace(/[<>"'`\x00-\x1F\x7F]/g, '').trim().slice(0, 20);
+  const cleaned = raw.replace(/[<>"'`\x00-\x1F\x7F]/g, '').trim().slice(0, maxLen);
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
 function sanitizeCharId(raw: unknown): string {
   return typeof raw === 'string' && ALLOWED_CHARS.has(raw) ? raw : 'doraemon';
+}
+
+function sanitizeVisibility(raw: unknown, fallback: RoomVisibility = 'private'): RoomVisibility {
+  return raw === 'public' || raw === 'private' ? raw : fallback;
+}
+
+function sanitizeMaxPlayers(raw: unknown, fallback = 6): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(2, Math.min(8, Math.floor(n)));
 }
 
 function sanitizeAccessories(raw: unknown): string[] {
@@ -265,8 +287,29 @@ function generateRoomCode(): string {
   return crypto.randomBytes(3).toString('hex').toUpperCase();
 }
 
+function syncRoles(room: RoomInternal): RoomPlayerInternal | null {
+  let activeGuest = room.members.find((m) => m.id === room.activeChallengerId) || null;
+  if (!activeGuest && room.members.length > 0) {
+    activeGuest = room.members.find((m) => m.connected) || room.members[0];
+    room.activeChallengerId = activeGuest.id;
+  }
+  if (!activeGuest) {
+    room.activeChallengerId = null;
+  }
+  for (const m of room.members) {
+    m.role = m.id === room.activeChallengerId ? 'guest' : 'spectator';
+  }
+  return activeGuest;
+}
+
+function findPlayerInRoom(room: RoomInternal, memberId: string): RoomPlayerInternal | null {
+  if (room.host.id === memberId) return room.host;
+  return room.members.find((m) => m.id === memberId) || null;
+}
+
 function toPublicPlayer(p: RoomPlayerInternal) {
   return {
+    id: p.id,
     role: p.role,
     name: p.name,
     characterId: p.characterId,
@@ -274,19 +317,57 @@ function toPublicPlayer(p: RoomPlayerInternal) {
     accessoryLevels: p.accessoryLevels,
     ready: p.ready,
     connected: p.connected,
+    wins: p.wins,
   };
 }
 
 function toPublicRoom(room: RoomInternal) {
+  const activeGuest = syncRoles(room);
   return {
     code: room.code,
+    roomName: room.roomName,
+    visibility: room.visibility,
+    maxPlayers: room.maxPlayers,
     status: room.status,
     countdownSeconds: room.countdownSeconds,
     host: toPublicPlayer(room.host),
-    guest: room.guest ? toPublicPlayer(room.guest) : null,
+    guest: activeGuest ? toPublicPlayer(activeGuest) : null,
+    members: room.members.map(toPublicPlayer),
+    activeChallengerId: room.activeChallengerId,
+    autoRotateWinner: room.autoRotateWinner,
     rules: room.rules,
     expiresAt: room.expiresAt,
   };
+}
+
+function getPublicRoomList() {
+  const now = Date.now();
+  const list = [];
+  for (const room of rooms.values()) {
+    if (room.visibility !== 'public') continue;
+    if (now > room.expiresAt) continue;
+    list.push({
+      code: room.code,
+      roomName: room.roomName,
+      hostName: room.host.name,
+      status: room.status,
+      playerCount: 1 + room.members.length,
+      maxPlayers: room.maxPlayers,
+      variant: room.rules.variant,
+      mapId: room.rules.mapId,
+    });
+  }
+  list.sort((a, b) => {
+    const aWait = a.status === 'waiting' ? 0 : 1;
+    const bWait = b.status === 'waiting' ? 0 : 1;
+    if (aWait !== bWait) return aWait - bWait;
+    return b.playerCount - a.playerCount;
+  });
+  return list;
+}
+
+function broadcastPublicRooms(io: Server): void {
+  io.emit('room:public_list', getPublicRoomList());
 }
 
 function touchRoom(room: RoomInternal): void {
@@ -309,13 +390,16 @@ function cancelCountdown(room: RoomInternal): void {
 function destroyRoom(io: Server, room: RoomInternal, reason: string, message: string): void {
   cancelCountdown(room);
   if (room.host.disconnectTimer) clearTimeout(room.host.disconnectTimer);
-  if (room.guest?.disconnectTimer) clearTimeout(room.guest.disconnectTimer);
   socketToRoom.delete(room.host.socketId);
-  if (room.guest) socketToRoom.delete(room.guest.socketId);
+  for (const m of room.members) {
+    if (m.disconnectTimer) clearTimeout(m.disconnectTimer);
+    socketToRoom.delete(m.socketId);
+  }
 
   io.to(room.code).emit('room:closed', { code: room.code, reason, message });
   io.in(room.code).socketsLeave(room.code);
   rooms.delete(room.code);
+  broadcastPublicRooms(io);
 }
 
 function leavePreviousMembership(io: Server, socket: Socket): void {
@@ -326,24 +410,41 @@ function leavePreviousMembership(io: Server, socket: Socket): void {
   socket.leave(existing.code);
   if (!room) return;
 
-  if (existing.role === 'host') {
+  if (existing.memberId === room.host.id) {
     destroyRoom(io, room, 'host_left', 'Host đã rời phòng và đóng trận đấu.');
-  } else if (room.guest && room.guest.socketId === socket.id) {
-    if (room.guest.disconnectTimer) clearTimeout(room.guest.disconnectTimer);
-    const wasPlaying = room.status === 'playing';
+    return;
+  }
+
+  const idx = room.members.findIndex((m) => m.id === existing.memberId);
+  if (idx < 0) return;
+  const leaving = room.members[idx];
+  if (leaving.disconnectTimer) clearTimeout(leaving.disconnectTimer);
+
+  const wasGuest = leaving.id === room.activeChallengerId;
+  const wasPlaying = wasGuest && room.status === 'playing';
+  room.members.splice(idx, 1);
+
+  if (wasGuest) {
     cancelCountdown(room);
-    room.guest = null;
+    room.activeChallengerId = null;
     if (wasPlaying) {
       room.status = 'waiting';
     }
+    syncRoles(room);
     touchRoom(room);
     io.to(room.code).emit('room:peer_left', {
       role: 'guest',
       wasPlaying,
-      message: wasPlaying ? 'Người chơi 2 đã thoát trận đấu.' : 'Người chơi 2 đã rời phòng.',
+      message: wasPlaying
+        ? `${leaving.name} đã thoát trận đấu.`
+        : `${leaving.name} (Người đấu P2) đã rời phòng.`,
     });
-    io.to(room.code).emit('room:state', toPublicRoom(room));
+  } else {
+    touchRoom(room);
   }
+
+  io.to(room.code).emit('room:state', toPublicRoom(room));
+  broadcastPublicRooms(io);
 }
 
 async function startServer() {
@@ -369,7 +470,14 @@ async function startServer() {
       }
     });
 
-    // 1. Host creates a private room
+    // 0. Query live Public Rooms
+    socket.on('room:list_public', (_payload: unknown, ack?: (res: unknown) => void) => {
+      const list = getPublicRoomList();
+      ack?.({ ok: true, rooms: list });
+      socket.emit('room:public_list', list);
+    });
+
+    // 1. Host creates a Public or Private multi-player room (2..8 players)
     socket.on('room:create', (payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 8, 10000)) {
         ack?.({ ok: false, error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau vài giây.' });
@@ -380,26 +488,38 @@ async function startServer() {
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       const code = generateRoomCode();
       const token = crypto.randomUUID();
+      const memberId = crypto.randomUUID().slice(0, 10);
+      const hostName = sanitizeName(p.name, 'Player 1');
+      const visibility = sanitizeVisibility(p.visibility, 'private');
+      const maxPlayers = sanitizeMaxPlayers(p.maxPlayers, 6);
+      const roomName = sanitizeName(p.roomName, `Phòng của ${hostName}`, 28);
       const now = Date.now();
 
       const room: RoomInternal = {
         code,
+        roomName,
+        visibility,
+        maxPlayers,
+        autoRotateWinner: Boolean(p.autoRotateWinner),
         status: 'waiting',
         countdownSeconds: 0,
         countdownTimer: null,
         host: {
+          id: memberId,
           role: 'host',
           socketId: socket.id,
           token,
-          name: sanitizeName(p.name, 'Player 1'),
+          name: hostName,
           characterId: sanitizeCharId(p.characterId),
           accessories: sanitizeAccessories(p.accessories),
           accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
           ready: true,
           connected: true,
+          wins: 0,
           disconnectTimer: null,
         },
-        guest: null,
+        members: [],
+        activeChallengerId: null,
         rules: sanitizeRules(p.rules),
         expiresAt: now + ROOM_IDLE_TTL_MS,
         lastActivityAt: now,
@@ -409,15 +529,16 @@ async function startServer() {
       };
 
       rooms.set(code, room);
-      socketToRoom.set(socket.id, { code, role: 'host' });
+      socketToRoom.set(socket.id, { code, memberId });
       socket.join(code);
 
       const state = toPublicRoom(room);
-      ack?.({ ok: true, role: 'host', playerToken: token, room: state });
+      ack?.({ ok: true, role: 'host', memberId, playerToken: token, room: state });
       socket.emit('room:state', state);
+      broadcastPublicRooms(io);
     });
 
-    // 2. Guest joins by 6-char room code
+    // 2. Player joins a room by code or from Public Browser (P2 Challenger if free, else Spectator!)
     socket.on('room:join', (payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 8, 10000)) {
         ack?.({ ok: false, error: 'Bạn thử vào phòng quá nhanh, vui lòng đợi.' });
@@ -441,37 +562,53 @@ async function startServer() {
         ack?.({ ok: false, error: 'Phòng đã hết hạn.' });
         return;
       }
-      if (room.guest !== null) {
-        ack?.({ ok: false, error: 'Phòng đã đủ 2 người chơi!' });
-        return;
-      }
-      if (room.status === 'playing' || room.status === 'countdown') {
-        ack?.({ ok: false, error: 'Trận đấu đang diễn ra.' });
+      if (1 + room.members.length >= room.maxPlayers) {
+        ack?.({ ok: false, error: `Phòng đã đầy (${room.maxPlayers}/${room.maxPlayers} người)!` });
         return;
       }
 
       leavePreviousMembership(io, socket);
 
       const token = crypto.randomUUID();
-      room.guest = {
-        role: 'guest',
+      const memberId = crypto.randomUUID().slice(0, 10);
+      const canTakeChallengerSlot =
+        !room.activeChallengerId && (room.status === 'waiting' || room.status === 'ended');
+
+      const member: RoomPlayerInternal = {
+        id: memberId,
+        role: canTakeChallengerSlot ? 'guest' : 'spectator',
         socketId: socket.id,
         token,
-        name: sanitizeName(p.name, 'Player 2'),
+        name: sanitizeName(p.name, `Người chơi ${room.members.length + 2}`),
         characterId: sanitizeCharId(p.characterId),
         accessories: sanitizeAccessories(p.accessories),
         accessoryLevels: sanitizeAccLevels(p.accessoryLevels),
         ready: false,
         connected: true,
+        wins: 0,
         disconnectTimer: null,
       };
+
+      room.members.push(member);
+      if (canTakeChallengerSlot) {
+        room.activeChallengerId = member.id;
+      }
+      syncRoles(room);
       touchRoom(room);
-      socketToRoom.set(socket.id, { code, role: 'guest' });
+      socketToRoom.set(socket.id, { code, memberId: member.id });
       socket.join(code);
 
       const state = toPublicRoom(room);
-      ack?.({ ok: true, role: 'guest', playerToken: token, room: state });
+      ack?.({
+        ok: true,
+        role: member.role,
+        memberId: member.id,
+        playerToken: token,
+        room: state,
+        lastSnapshot: room.status === 'playing' ? room.lastSnapshot : null,
+      });
       io.to(code).emit('room:state', state);
+      broadcastPublicRooms(io);
     });
 
     // 3. Auto-reconnect rejoin with secret token
@@ -487,7 +624,7 @@ async function startServer() {
 
       let matched: RoomPlayerInternal | null = null;
       if (room.host.token === token) matched = room.host;
-      else if (room.guest && room.guest.token === token) matched = room.guest;
+      else matched = room.members.find((m) => m.token === token) || null;
 
       if (!matched) {
         ack?.({ ok: false, error: 'Phiên kết nối không hợp lệ.' });
@@ -502,7 +639,7 @@ async function startServer() {
       socketToRoom.delete(matched.socketId);
       matched.socketId = socket.id;
       matched.connected = true;
-      socketToRoom.set(socket.id, { code, role: matched.role });
+      socketToRoom.set(socket.id, { code, memberId: matched.id });
       socket.join(code);
       touchRoom(room);
 
@@ -510,25 +647,28 @@ async function startServer() {
       ack?.({
         ok: true,
         role: matched.role,
+        memberId: matched.id,
         room: state,
         lastSnapshot: room.status === 'playing' ? room.lastSnapshot : null,
       });
       io.to(code).emit('room:state', state);
-      socket.to(code).emit('room:peer_reconnected', {
-        role: matched.role,
-        name: matched.name,
-      });
+      if (matched.role !== 'spectator') {
+        socket.to(code).emit('room:peer_reconnected', {
+          role: matched.role,
+          name: matched.name,
+        });
+      }
     });
 
     // 4. Lobby selections (Character, Accessories, Name)
     socket.on('room:select', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 20, 5000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member) return;
-      const room = rooms.get(member.code);
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
       if (!room || (room.status !== 'waiting' && room.status !== 'ended')) return;
 
-      const player = member.role === 'host' ? room.host : room.guest;
+      const player = findPlayerInRoom(room, membership.memberId);
       if (!player) return;
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
 
@@ -539,22 +679,25 @@ async function startServer() {
 
       touchRoom(room);
       io.to(room.code).emit('room:state', toPublicRoom(room));
+      if (player.role === 'host' && p.name !== undefined) {
+        broadcastPublicRooms(io);
+      }
     });
 
-    // 5. Ready / Unready Toggle
+    // 5. Ready / Unready Toggle (for Guest challenger)
     socket.on('room:ready', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member) return;
-      const room = rooms.get(member.code);
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
       if (!room) return;
 
-      const player = member.role === 'host' ? room.host : room.guest;
+      const player = findPlayerInRoom(room, membership.memberId);
       if (!player) return;
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       player.ready = Boolean(p.ready);
 
-      if (!player.ready && room.status === 'countdown') {
+      if (!player.ready && room.status === 'countdown' && player.id === room.activeChallengerId) {
         cancelCountdown(room);
       }
 
@@ -565,33 +708,119 @@ async function startServer() {
     // 6. Host updates room rules (Map, Mode variant, Rounds, Weather, Rage)
     socket.on('room:update_rules', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'lobby_update', 20, 5000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') return;
-      const room = rooms.get(member.code);
-      if (!room || room.status !== 'waiting') return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) return;
+      if (room.status !== 'waiting' && room.status !== 'ended') return;
 
       room.rules = sanitizeRules(payload, room.rules);
       touchRoom(room);
       io.to(room.code).emit('room:state', toPublicRoom(room));
+      broadcastPublicRooms(io);
+    });
+
+    // 6b. Host updates room visibility (Public / Private), roomName, maxPlayers, autoRotateWinner
+    socket.on('room:update_settings', (payload: unknown) => {
+      if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) return;
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      if (p.visibility !== undefined) room.visibility = sanitizeVisibility(p.visibility, room.visibility);
+      if (p.roomName !== undefined) room.roomName = sanitizeName(p.roomName, room.roomName, 28);
+      if (p.maxPlayers !== undefined) {
+        const minReq = 1 + room.members.length;
+        room.maxPlayers = Math.max(minReq, sanitizeMaxPlayers(p.maxPlayers, room.maxPlayers));
+      }
+      if (typeof p.autoRotateWinner === 'boolean') {
+        room.autoRotateWinner = p.autoRotateWinner;
+      }
+
+      touchRoom(room);
+      io.to(room.code).emit('room:state', toPublicRoom(room));
+      broadcastPublicRooms(io);
+    });
+
+    // 6c. Host selects which room member fights as P2 Challenger
+    socket.on('room:set_challenger', (payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkRateLimit(socket.id, 'lobby_update', 15, 5000)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) {
+        ack?.({ ok: false, error: 'Chỉ Host mới có thể chọn đối thủ P2.' });
+        return;
+      }
+      if (room.status === 'playing') {
+        ack?.({ ok: false, error: 'Không thể đổi người đấu khi trận đang diễn ra.' });
+        return;
+      }
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetId = typeof p.memberId === 'string' ? p.memberId : '';
+      const target = room.members.find((m) => m.id === targetId);
+      if (!target) {
+        ack?.({ ok: false, error: 'Không tìm thấy thành viên trong phòng.' });
+        return;
+      }
+
+      cancelCountdown(room);
+      room.activeChallengerId = target.id;
+      target.ready = false;
+      syncRoles(room);
+      touchRoom(room);
+
+      const pub = toPublicRoom(room);
+      io.to(room.code).emit('room:state', pub);
+      ack?.({ ok: true, room: pub });
+    });
+
+    // 6d. Lobby & Spectator Chat
+    socket.on('room:chat', (payload: unknown) => {
+      if (!checkRateLimit(socket.id, 'room_chat', 10, 8000)) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room) return;
+      const player = findPlayerInRoom(room, membership.memberId);
+      if (!player) return;
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const text = sanitizeName(p.text, '', 140);
+      if (!text) return;
+
+      touchRoom(room);
+      io.to(room.code).emit('room:chat', {
+        id: crypto.randomUUID().slice(0, 8),
+        senderName: player.name,
+        role: player.role,
+        text,
+        ts: Date.now(),
+      });
     });
 
     // 7. Host starts 3-second countdown
     socket.on('room:start', (_payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkRateLimit(socket.id, 'room_write', 6, 10000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') {
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) {
         ack?.({ ok: false, error: 'Chỉ Host mới có quyền bắt đầu trận đấu.' });
         return;
       }
-      const room = rooms.get(member.code);
-      if (!room) return;
       if (room.status !== 'waiting' && room.status !== 'ended') return;
-      if (!room.guest || !room.guest.connected) {
-        ack?.({ ok: false, error: 'Cần có 2 người chơi kết nối trong phòng.' });
+
+      const activeGuest = syncRoles(room);
+      if (!activeGuest || !activeGuest.connected) {
+        ack?.({ ok: false, error: 'Cần có ít nhất 1 đối thủ P2 kết nối trong phòng.' });
         return;
       }
-      if (!room.guest.ready) {
-        ack?.({ ok: false, error: 'Người chơi 2 chưa nhấn Sẵn sàng.' });
+      if (!activeGuest.ready) {
+        ack?.({ ok: false, error: `${activeGuest.name} (P2) chưa nhấn Sẵn sàng.` });
         return;
       }
 
@@ -603,6 +832,7 @@ async function startServer() {
       room.lastSnapshot = null;
       touchRoom(room);
       io.to(room.code).emit('room:state', toPublicRoom(room));
+      broadcastPublicRooms(io);
       ack?.({ ok: true });
 
       room.countdownTimer = setInterval(() => {
@@ -610,9 +840,11 @@ async function startServer() {
           cancelCountdown(room);
           return;
         }
-        if (!room.guest || !room.guest.connected || !room.guest.ready || !room.host.connected) {
+        const currGuest = syncRoles(room);
+        if (!currGuest || !currGuest.connected || !currGuest.ready || !room.host.connected) {
           cancelCountdown(room);
           io.to(room.code).emit('room:state', toPublicRoom(room));
+          broadcastPublicRooms(io);
           return;
         }
         room.countdownSeconds -= 1;
@@ -624,28 +856,43 @@ async function startServer() {
           const pub = toPublicRoom(room);
           io.to(room.code).emit('room:state', pub);
           io.to(room.code).emit('room:match_start', pub);
+          broadcastPublicRooms(io);
         } else {
           io.to(room.code).emit('room:state', toPublicRoom(room));
         }
       }, 1000);
     });
 
-    // 8. Host returns room to waiting lobby (for Rematch)
+    // 8. Host returns room to waiting lobby (with optional auto-rotation of next P2 challenger!)
     socket.on('room:return_lobby', () => {
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') return;
-      const room = rooms.get(member.code);
-      if (!room) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) return;
 
       cancelCountdown(room);
       room.status = 'waiting';
       room.lastSnapshot = null;
       room.lastInputSeq = -1;
       room.lastSnapshotTick = -1;
-      if (room.guest) room.guest.ready = false;
+
+      if (room.autoRotateWinner && room.members.length >= 2) {
+        const currIdx = room.members.findIndex((m) => m.id === room.activeChallengerId);
+        if (currIdx >= 0) {
+          const nextIdx = (currIdx + 1) % room.members.length;
+          room.activeChallengerId = room.members[nextIdx].id;
+        }
+      }
+      for (const m of room.members) {
+        m.ready = false;
+      }
+      syncRoles(room);
+
       touchRoom(room);
-      io.to(room.code).emit('room:state', toPublicRoom(room));
-      io.to(room.code).emit('room:returned_lobby', toPublicRoom(room));
+      const pub = toPublicRoom(room);
+      io.to(room.code).emit('room:state', pub);
+      io.to(room.code).emit('room:returned_lobby', pub);
+      broadcastPublicRooms(io);
     });
 
     // 9. Explicit Leave / Close Room
@@ -654,20 +901,21 @@ async function startServer() {
     });
 
     socket.on('room:close', () => {
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') return;
-      const room = rooms.get(member.code);
-      if (!room) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) return;
       destroyRoom(io, room, 'host_closed', 'Host đã đóng phòng.');
     });
 
-    // 10. Guest sends battle input -> validated & forwarded to Host
+    // 10. Active Challenger (Guest P2) sends battle input -> validated & forwarded to Host
     socket.on('battle:input', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'battle_input', 45, 1000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'guest') return;
-      const room = rooms.get(member.code);
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
       if (!room || room.status !== 'playing' || !room.host.connected) return;
+      if (membership.memberId !== room.activeChallengerId) return;
 
       if (!payload || typeof payload !== 'object') return;
       const p = payload as Record<string, unknown>;
@@ -691,13 +939,13 @@ async function startServer() {
       });
     });
 
-    // 11. Host sends authoritative battle snapshot -> validated & forwarded to Guest
+    // 11. Host sends authoritative battle snapshot -> broadcast to P2 Challenger AND all Spectators
     socket.on('battle:snapshot', (payload: unknown) => {
       if (!checkRateLimit(socket.id, 'battle_snapshot', 40, 1000)) return;
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') return;
-      const room = rooms.get(member.code);
-      if (!room || room.status !== 'playing' || !room.guest) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id || room.status !== 'playing') return;
 
       if (!payload || typeof payload !== 'object') return;
       const p = payload as Record<string, unknown>;
@@ -708,57 +956,64 @@ async function startServer() {
       room.lastSnapshotTick = tick;
       room.lastSnapshot = payload;
       room.lastActivityAt = Date.now();
-      if (room.guest.connected) {
-        io.to(room.guest.socketId).emit('battle:snapshot', payload);
-      }
+      socket.to(room.code).emit('battle:snapshot', payload);
     });
 
-    // 12. Host sends authoritative Match Over result -> broadcast to Guest
+    // 12. Host sends authoritative Match Over result -> broadcast to P2 & Spectators
     socket.on('battle:match_over', (payload: unknown) => {
-      const member = socketToRoom.get(socket.id);
-      if (!member || member.role !== 'host') return;
-      const room = rooms.get(member.code);
-      if (!room) return;
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
+      if (!room || membership.memberId !== room.host.id) return;
+
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      if (p.winner === 'p1') {
+        room.host.wins += 1;
+      } else if (p.winner === 'p2') {
+        const guest = syncRoles(room);
+        if (guest) guest.wins += 1;
+      }
 
       room.status = 'ended';
       touchRoom(room);
-      if (room.guest?.connected) {
-        io.to(room.guest.socketId).emit('battle:match_over', payload);
-      }
+      socket.to(room.code).emit('battle:match_over', payload);
       io.to(room.code).emit('room:state', toPublicRoom(room));
+      broadcastPublicRooms(io);
     });
 
     // 13. Connection drop -> 20s reconnect grace timer
     socket.on('disconnect', () => {
       clearSocketRates(socket.id);
-      const member = socketToRoom.get(socket.id);
-      if (!member) return;
-      const room = rooms.get(member.code);
+      const membership = socketToRoom.get(socket.id);
+      if (!membership) return;
+      const room = rooms.get(membership.code);
       if (!room) {
         socketToRoom.delete(socket.id);
         return;
       }
 
-      const player = member.role === 'host' ? room.host : room.guest;
+      const player = findPlayerInRoom(room, membership.memberId);
       if (!player || player.socketId !== socket.id) return;
 
       player.connected = false;
-      cancelCountdown(room);
+      if (player.id === room.host.id || player.id === room.activeChallengerId) {
+        cancelCountdown(room);
+        socket.to(room.code).emit('room:peer_disconnected', {
+          role: player.role,
+          name: player.name,
+          graceSeconds: Math.round(RECONNECT_GRACE_MS / 1000),
+        });
+      }
       io.to(room.code).emit('room:state', toPublicRoom(room));
-      socket.to(room.code).emit('room:peer_disconnected', {
-        role: player.role,
-        name: player.name,
-        graceSeconds: Math.round(RECONNECT_GRACE_MS / 1000),
-      });
 
       if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
       player.disconnectTimer = setTimeout(() => {
         const currentRoom = rooms.get(room.code);
         if (!currentRoom) return;
-        const currentPlayer = member.role === 'host' ? currentRoom.host : currentRoom.guest;
+        const currentPlayer = findPlayerInRoom(currentRoom, membership.memberId);
         if (!currentPlayer || currentPlayer.connected) return;
 
-        if (member.role === 'host') {
+        if (currentPlayer.id === currentRoom.host.id) {
           destroyRoom(
             io,
             currentRoom,
@@ -767,18 +1022,29 @@ async function startServer() {
           );
         } else {
           socketToRoom.delete(currentPlayer.socketId);
-          const wasPlaying = currentRoom.status === 'playing';
-          currentRoom.guest = null;
-          if (wasPlaying) currentRoom.status = 'waiting';
-          touchRoom(currentRoom);
-          io.to(currentRoom.code).emit('room:peer_left', {
-            role: 'guest',
-            wasPlaying,
-            message: wasPlaying
-              ? 'Người chơi 2 mất kết nối quá lâu và đã thoát trận.'
-              : 'Người chơi 2 đã mất kết nối.',
-          });
+          const idx = currentRoom.members.findIndex((m) => m.id === currentPlayer.id);
+          const wasGuest = currentPlayer.id === currentRoom.activeChallengerId;
+          const wasPlaying = wasGuest && currentRoom.status === 'playing';
+          if (idx >= 0) currentRoom.members.splice(idx, 1);
+
+          if (wasGuest) {
+            currentRoom.activeChallengerId = null;
+            if (wasPlaying) currentRoom.status = 'waiting';
+            syncRoles(currentRoom);
+            touchRoom(currentRoom);
+            io.to(currentRoom.code).emit('room:peer_left', {
+              role: 'guest',
+              wasPlaying,
+              message: wasPlaying
+                ? `${currentPlayer.name} mất kết nối quá lâu và đã thoát trận.`
+                : `${currentPlayer.name} đã mất kết nối.`,
+            });
+          } else {
+            touchRoom(currentRoom);
+          }
+
           io.to(currentRoom.code).emit('room:state', toPublicRoom(currentRoom));
+          broadcastPublicRooms(io);
         }
       }, RECONNECT_GRACE_MS);
     });

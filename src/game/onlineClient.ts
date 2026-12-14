@@ -2,28 +2,34 @@ import { io, Socket } from 'socket.io-client';
 import {
   MatchResult,
   NetBattleSnapshot,
+  OnlineChatMessage,
+  OnlineRole,
   OnlineRoomRules,
   OnlineRoomState,
+  PublicRoomSummary,
   RemoteInputPacket,
+  RoomVisibility,
 } from './types';
 
 export interface OnlineConnectionSnapshot {
   connected: boolean;
   reconnecting: boolean;
   pingMs: number | null;
-  role: 'host' | 'guest' | null;
+  role: OnlineRole | null;
+  memberId: string | null;
   room: OnlineRoomState | null;
+  publicRooms: PublicRoomSummary[];
   error: string | null;
 }
 
 export interface PeerDisconnectNotice {
-  role: 'host' | 'guest';
+  role: OnlineRole;
   name: string;
   graceSeconds: number;
 }
 
 export interface PeerLeftNotice {
-  role: 'host' | 'guest';
+  role: OnlineRole;
   wasPlaying: boolean;
   message: string;
 }
@@ -37,9 +43,11 @@ export interface RoomClosedNotice {
 type AckResponse = {
   ok: boolean;
   error?: string;
-  role?: 'host' | 'guest';
+  role?: OnlineRole;
+  memberId?: string;
   playerToken?: string;
   room?: OnlineRoomState;
+  rooms?: PublicRoomSummary[];
   lastSnapshot?: NetBattleSnapshot | null;
 };
 
@@ -50,10 +58,13 @@ class OnlineClientService {
     reconnecting: false,
     pingMs: null,
     role: null,
+    memberId: null,
     room: null,
+    publicRooms: [],
     error: null,
   };
   private playerToken: string | null = null;
+  private lastSnapshotCache: NetBattleSnapshot | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private stateListeners = new Set<(s: OnlineConnectionSnapshot) => void>();
 
@@ -64,8 +75,23 @@ class OnlineClientService {
     }
   }
 
+  private resolveRoleFromRoom(room: OnlineRoomState): OnlineRole {
+    if (this.state.memberId && room.host.id === this.state.memberId) {
+      return 'host';
+    }
+    if (this.state.memberId && room.activeChallengerId === this.state.memberId) {
+      return 'guest';
+    }
+    if (this.state.role === 'host') return 'host';
+    return 'spectator';
+  }
+
   public getState(): OnlineConnectionSnapshot {
     return { ...this.state };
+  }
+
+  public getLastSnapshot(): NetBattleSnapshot | null {
+    return this.lastSnapshotCache;
   }
 
   public subscribeState(cb: (s: OnlineConnectionSnapshot) => void): () => void {
@@ -105,17 +131,28 @@ class OnlineClientService {
       this.state.error = null;
       this.emitState();
 
+      socket.emit('room:list_public', {}, (listRes: AckResponse) => {
+        if (listRes?.ok && Array.isArray(listRes.rooms)) {
+          this.state.publicRooms = listRes.rooms;
+          this.emitState();
+        }
+      });
+
       if (wasInRoom && this.state.room?.code && this.playerToken) {
         socket.emit(
           'room:rejoin',
           { code: this.state.room.code, playerToken: this.playerToken },
           (res: AckResponse) => {
             if (res?.ok && res.room) {
+              this.state.memberId = res.memberId || this.state.memberId;
               this.state.room = res.room;
-              this.state.role = res.role || this.state.role;
+              this.state.role = res.role || this.resolveRoleFromRoom(res.room);
               this.state.error = null;
+              if (res.lastSnapshot) {
+                this.lastSnapshotCache = res.lastSnapshot;
+              }
               this.emitState();
-              if (res.lastSnapshot && res.role === 'guest') {
+              if (res.lastSnapshot && (this.state.role === 'guest' || this.state.role === 'spectator')) {
                 this.dispatchCustom('battle:snapshot', res.lastSnapshot);
               }
             } else {
@@ -140,9 +177,23 @@ class OnlineClientService {
       this.emitState();
     });
 
+    socket.on('room:public_list', (list: PublicRoomSummary[]) => {
+      if (Array.isArray(list)) {
+        this.state.publicRooms = list;
+        this.emitState();
+      }
+    });
+
     socket.on('room:state', (room: OnlineRoomState) => {
       this.state.room = room;
+      if (this.state.memberId) {
+        this.state.role = this.resolveRoleFromRoom(room);
+      }
       this.emitState();
+    });
+
+    socket.on('battle:snapshot', (snap: NetBattleSnapshot) => {
+      this.lastSnapshotCache = snap;
     });
 
     socket.on('room:closed', () => {
@@ -194,14 +245,30 @@ class OnlineClientService {
 
   public clearSession(): void {
     this.playerToken = null;
+    this.lastSnapshotCache = null;
     this.state.role = null;
+    this.state.memberId = null;
     this.state.room = null;
     this.state.reconnecting = false;
     this.emitState();
   }
 
+  public requestPublicRooms(): void {
+    const socket = this.ensureConnected();
+    socket.emit('room:list_public', {}, (res: AckResponse) => {
+      if (res?.ok && Array.isArray(res.rooms)) {
+        this.state.publicRooms = res.rooms;
+        this.emitState();
+      }
+    });
+  }
+
   public async createRoom(payload: {
     name: string;
+    roomName?: string;
+    visibility?: RoomVisibility;
+    maxPlayers?: number;
+    autoRotateWinner?: boolean;
     characterId: string;
     accessories: string[];
     accessoryLevels: Record<string, number>;
@@ -212,6 +279,8 @@ class OnlineClientService {
       socket.emit('room:create', payload, (res: AckResponse) => {
         if (res?.ok && res.room && res.playerToken) {
           this.playerToken = res.playerToken;
+          this.lastSnapshotCache = null;
+          this.state.memberId = res.memberId || res.room.host.id;
           this.state.role = 'host';
           this.state.room = res.room;
           this.state.error = null;
@@ -234,10 +303,16 @@ class OnlineClientService {
       socket.emit('room:join', payload, (res: AckResponse) => {
         if (res?.ok && res.room && res.playerToken) {
           this.playerToken = res.playerToken;
-          this.state.role = 'guest';
+          this.state.memberId = res.memberId || null;
+          this.state.role = res.role || this.resolveRoleFromRoom(res.room);
           this.state.room = res.room;
           this.state.error = null;
+          this.lastSnapshotCache = res.lastSnapshot || null;
           this.emitState();
+
+          if (res.room.status === 'playing' && res.room.guest) {
+            this.dispatchCustom('room:match_start', res.room);
+          }
         }
         resolve(res || { ok: false, error: 'Không thể tham gia phòng.' });
       });
@@ -259,6 +334,24 @@ class OnlineClientService {
 
   public updateRules(rules: Partial<OnlineRoomRules>): void {
     this.ensureConnected().emit('room:update_rules', rules);
+  }
+
+  public updateSettings(settings: {
+    visibility?: RoomVisibility;
+    roomName?: string;
+    maxPlayers?: number;
+    autoRotateWinner?: boolean;
+  }): void {
+    this.ensureConnected().emit('room:update_settings', settings);
+  }
+
+  public setChallenger(memberId: string): void {
+    this.ensureConnected().emit('room:set_challenger', { memberId });
+  }
+
+  public sendChat(text: string): void {
+    if (!text.trim()) return;
+    this.ensureConnected().emit('room:chat', { text: text.trim() });
   }
 
   public async startMatch(): Promise<{ ok: boolean; error?: string }> {
@@ -305,3 +398,4 @@ class OnlineClientService {
 }
 
 export const onlineClient = new OnlineClientService();
+export type { OnlineChatMessage, PublicRoomSummary };

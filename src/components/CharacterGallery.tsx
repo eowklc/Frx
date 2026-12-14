@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Lock, CheckCircle2, Flame, Play } from 'lucide-react';
+import { ArrowLeft, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { CHARACTERS } from '../game/characters';
 import { FighterAnimState } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
-import { CanvasSkillPreview } from './CanvasSkillPreview';
+import { CanvasIconButton } from './CanvasIconButton';
+import { CanvasSkillPreview, PreviewTarget } from './CanvasSkillPreview';
 
 interface CharacterGalleryProps {
   unlockedCharacters: string[];
@@ -20,7 +21,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
   const [selectedId, setSelectedId] = useState(CHARACTERS[0].id);
   const [previewAnim, setPreviewAnim] = useState<FighterAnimState>('idle');
   const [previewRage, setPreviewRage] = useState(false);
-  const [previewSkillSlot, setPreviewSkillSlot] = useState<0 | 1 | 2 | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
 
   const selected = CHARACTERS.find((c) => c.id === selectedId) || CHARACTERS[0];
   const isUnlocked = unlockedCharacters.includes(selected.id);
@@ -179,23 +180,46 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
             </div>
           </div>
 
-          {/* Passive & Rage */}
+          {/* Passive & Rage (with Canvas-only preview icon buttons) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
-            <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5">
-              <div className="text-xs font-semibold text-sky-400 mb-1">
-                Nội tại · {selected.passiveName}
+            <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-sky-400 mb-1">
+                  Nội tại · {selected.passiveName}
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">{selected.passiveDesc}</p>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">{selected.passiveDesc}</p>
+              <CanvasIconButton
+                variant="passive"
+                accentColor={selected.primaryColor}
+                title={`Xem nội tại: ${selected.passiveName}`}
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setPreviewTarget({ kind: 'passive' });
+                }}
+              />
             </div>
-            <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5">
-              <div className="text-xs font-semibold text-amber-400 mb-1">
-                Rage Mode · {selected.rageName}
+
+            <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-amber-400 mb-1">
+                  Rage Mode · {selected.rageName}
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">{selected.rageDesc}</p>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">{selected.rageDesc}</p>
+              <CanvasIconButton
+                variant="rage"
+                accentColor={selected.accentColor}
+                title={`Xem hoạt ảnh Nộ: ${selected.rageName}`}
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setPreviewTarget({ kind: 'rage' });
+                }}
+              />
             </div>
           </div>
 
-          {/* 3 Skills */}
+          {/* 3 Skills (with Canvas-only preview icon buttons) */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Bộ 3 Kỹ Năng Đặc Biệt
@@ -204,7 +228,7 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
               {selected.skills.map((sk, idx) => (
                 <div
                   key={sk.id}
-                  className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="bg-[#0F131F] border border-slate-800 rounded-lg p-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="space-y-1 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -217,20 +241,19 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-slate-300">{sk.description}</p>
-                    <p className="text-[11px] text-amber-300/90">Rage: {sk.rageDescription}</p>
+                    <p className="text-[11px] text-amber-300/90">
+                      Rage{sk.rageName ? ` (${sk.rageName})` : ''}: {sk.rageDescription}
+                    </p>
                   </div>
-                  <button
-                    type="button"
+                  <CanvasIconButton
+                    variant="skill"
+                    accentColor={selected.primaryColor}
+                    title={`Xem kỹ năng ${idx + 1}: ${sk.name}`}
                     onClick={() => {
                       soundEngine.playSfx('click');
-                      setPreviewSkillSlot(idx as 0 | 1 | 2);
+                      setPreviewTarget({ kind: 'skill', slot: idx as 0 | 1 | 2 });
                     }}
-                    className="shrink-0 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-300 hover:text-sky-200 text-xs font-semibold transition-colors whitespace-nowrap"
-                    title="Xem mô phỏng kỹ năng bằng Canvas"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    Preview Canvas
-                  </button>
+                  />
                 </div>
               ))}
             </div>
@@ -238,14 +261,14 @@ export const CharacterGallery: React.FC<CharacterGalleryProps> = ({
         </div>
       </div>
 
-      {previewSkillSlot !== null && (
+      {previewTarget !== null && (
         <CanvasSkillPreview
           charId={selected.id}
-          slot={previewSkillSlot}
+          target={previewTarget}
           isRage={previewRage}
-          onChangeSlot={(slot) => setPreviewSkillSlot(slot)}
+          onChangeTarget={(t) => setPreviewTarget(t)}
           onToggleRage={() => setPreviewRage((r) => !r)}
-          onClose={() => setPreviewSkillSlot(null)}
+          onClose={() => setPreviewTarget(null)}
         />
       )}
     </div>

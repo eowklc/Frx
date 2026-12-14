@@ -61,7 +61,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Chaos Shop
             </h1>
             <p className="text-xs text-slate-400">
-              Mở khóa 10 chiến binh độc đáo và nâng cấp phụ kiện tối đa cấp 10
+              Mở khóa {shopCharacters.length} chiến binh độc đáo và nâng cấp phụ kiện tối đa cấp 10
             </p>
           </div>
         </div>
@@ -80,7 +80,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               }`}
             >
               <ShoppingBag className="w-4 h-4" />
-              Characters (10)
+              Characters ({shopCharacters.length})
             </button>
             <button
               onClick={() => {

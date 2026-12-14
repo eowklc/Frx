@@ -265,13 +265,15 @@ export class MenuBattleShowcase {
         skills: typeof p1Def.skills,
         cds: [number, number, number],
         lockedCopy: boolean | undefined,
+        skillsLocked: [boolean, boolean, boolean] | undefined,
+        isRage: boolean,
         ox: number,
         accent: string
       ) => {
         skills.forEach((sk, idx) => {
           const cx = ox + idx * (cardW + 6);
           const cd = cds[idx];
-          const locked = idx === 1 && Boolean(lockedCopy);
+          const locked = Boolean(skillsLocked?.[idx]) || (idx === 1 && Boolean(lockedCopy));
           ctx.fillStyle = 'rgba(20, 24, 36, 0.86)';
           this.drawRoundedRect(ctx, cx, botY, cardW, cardH, 6);
           ctx.fill();
@@ -290,16 +292,19 @@ export class MenuBattleShowcase {
 
           ctx.font = '600 10px "Inter", sans-serif';
           ctx.fillStyle = '#FFFFFF';
-          const shortName = sk.name.length > 11 ? `${sk.name.slice(0, 10)}…` : sk.name;
+          const displaySkillName = isRage && sk.rageName ? sk.rageName : sk.name;
+          const shortName = displaySkillName.length > 11 ? `${displaySkillName.slice(0, 10)}…` : displaySkillName;
           ctx.fillText(shortName, cx + 7, botY + 29);
         });
       };
 
-      drawSkillRow(p1Def.skills, hud.p1.skillCooldowns, hud.p1.copyLockedThisRound, p1X, 'rgba(239,68,68,0.65)');
+      drawSkillRow(p1Def.skills, hud.p1.skillCooldowns, hud.p1.copyLockedThisRound, hud.p1.skillsLocked, hud.p1.isRageActive, p1X, 'rgba(239,68,68,0.65)');
       drawSkillRow(
         p2Def.skills,
         hud.p2.skillCooldowns,
         hud.p2.copyLockedThisRound,
+        hud.p2.skillsLocked,
+        hud.p2.isRageActive,
         p2X + sideW - (cardW * 3 + 12),
         'rgba(59,130,246,0.65)'
       );

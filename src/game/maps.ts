@@ -52,7 +52,7 @@ export const MAPS: MapDef[] = [
   {
     id: 'forest',
     name: 'Rừng Ma Thuật',
-    subtitle: 'Khu rừng cổ thụ với các bục gỗ và cành cây phát sáng.',
+    subtitle: 'Khu rừng cổ thụ với dây leo đu qua lại, bục gỗ và cành cây phát sáng.',
     worldWidth: 2500,
     worldHeight: 1120,
     groundY: 870,
@@ -71,6 +71,12 @@ export const MAPS: MapDef[] = [
       { x: 1080, y: 645, w: 340, h: 22 },
       { x: 1460, y: 755, w: 280, h: 22 },
       { x: 1920, y: 755, w: 300, h: 22 },
+    ],
+    vines: [
+      { id: 'vine_1', anchorX: 590, anchorY: 365, length: 260 },
+      { id: 'vine_2', anchorX: 990, anchorY: 325, length: 245 },
+      { id: 'vine_3', anchorX: 1510, anchorY: 325, length: 245 },
+      { id: 'vine_4', anchorX: 1910, anchorY: 365, length: 260 },
     ],
   },
   {
@@ -100,11 +106,11 @@ export const MAPS: MapDef[] = [
   {
     id: 'space',
     name: 'Trạm Vũ Trụ',
-    subtitle: 'Trọng lực nhẹ với các bục năng lượng lơ lửng ngoài quỹ đạo.',
+    subtitle: 'Trọng lực siêu yếu khiến bước nhảy bay bổng ngoài quỹ đạo.',
     worldWidth: 2500,
     worldHeight: 1150,
     groundY: 880,
-    gravityScale: 0.78,
+    gravityScale: 0.56,
     frictionScale: 0.95,
     skyTop: '#03040A',
     skyBottom: '#131636',
@@ -124,7 +130,7 @@ export const MAPS: MapDef[] = [
   {
     id: 'volcano',
     name: 'Núi Lửa Địa Ngục',
-    subtitle: 'Các mỏm đá hắc diện thạch nhô cao trên miệng núi lửa rực cháy.',
+    subtitle: 'Núi lửa liên tục phun trào magma rơi ngẫu nhiên trên miệng hố rực cháy.',
     worldWidth: 2350,
     worldHeight: 1100,
     groundY: 860,
@@ -148,7 +154,7 @@ export const MAPS: MapDef[] = [
   {
     id: 'snowpeak',
     name: 'Đỉnh Tuyết Vĩnh Cửu',
-    subtitle: 'Ngôi đền băng giá nhiều tầng bục trên đỉnh núi quanh năm tuyết phủ.',
+    subtitle: 'Đỉnh núi quanh năm bão tuyết dữ dội với mặt băng trơn trượt.',
     worldWidth: 2450,
     worldHeight: 1120,
     groundY: 870,
@@ -159,7 +165,7 @@ export const MAPS: MapDef[] = [
     groundColor: '#CBD5E1',
     groundTrim: '#38BDF8',
     accentColor: '#7DD3FC',
-    allowedWeathers: ['snow', 'blizzard', 'fog', 'sunny'],
+    allowedWeathers: ['blizzard'],
     theme: 'snowpeak',
     platforms: [
       { x: 270, y: 755, w: 300, h: 22 },

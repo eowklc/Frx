@@ -120,11 +120,16 @@ export default function App() {
     const unsubStart = onlineClient.onEvent<OnlineRoomState>('room:match_start', (room) => {
       if (!room.guest) return;
       const role = onlineClient.getState().role;
-      const isHost = role === 'host';
+      const mode =
+        role === 'host'
+          ? 'online_host'
+          : role === 'guest'
+            ? 'online_guest'
+            : 'online_spectator';
       soundEngine.unlock();
       setOnlineNames({ hostName: room.host.name, guestName: room.guest.name });
       setActiveMatchConfig({
-        mode: isHost ? 'online_host' : 'online_guest',
+        mode,
         onlineVariant: room.rules.variant,
         botDifficulty: 'normal',
         mapId: room.rules.mapId,
@@ -311,6 +316,7 @@ export default function App() {
         result.mode !== 'local_1v1' &&
         result.mode !== 'online_host' &&
         result.mode !== 'online_guest' &&
+        result.mode !== 'online_spectator' &&
         result.botDifficulty !== 'easy';
       return {
         ...prev,
@@ -454,7 +460,7 @@ export default function App() {
           onBack={() => {
             const role = onlineClient.getState().role;
             if (role === 'host') onlineClient.closeRoom();
-            else if (role === 'guest') onlineClient.leaveRoom();
+            else if (role === 'guest' || role === 'spectator') onlineClient.leaveRoom();
             setScreen('menu');
           }}
         />

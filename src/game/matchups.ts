@@ -19,7 +19,7 @@ export interface CharacterMatchupSummary {
 }
 
 /**
- * Balanced 3-regular Counter Graph across all 17 fighters:
+ * Balanced 3-regular Counter Graph across all 20 fighters:
  * Every fighter counters exactly 3 targets and is countered by exactly 3 fighters.
  */
 export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
@@ -50,7 +50,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   mahoraga: [
     { targetId: 'glacius', reason: 'Thích nghi nhanh các đòn Băng liên hoàn và phản công bằng Sinh Tồn.' },
-    { targetId: 'pyra', reason: 'Lì đòn trước thiêu đốt, càng đánh lâu càng miễn nhiễm chiêu Lửa.' },
+    { targetId: 'gojo', reason: 'Bánh xe thích nghi xuyên qua Vô Hạ Hạn và hóa giải chiêu thức không gian.' },
     { targetId: 'volt', reason: 'Chống chịu chuỗi đánh đa hit của Sấm Sét để bật Last Man Standing.' },
   ],
   pyra: [
@@ -80,23 +80,23 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   graviton: [
     { targetId: 'boomer', reason: 'Vùng Trọng Trường nuốt gọn và bẻ cong bom nảy lẫn tên lửa.' },
-    { targetId: 'mit_to_bit', reason: 'Hố Đen hút gom cả chủ nhân lẫn đàn Minions vào một điểm nổ.' },
+    { targetId: 'sukuna', reason: 'Vùng Trọng Trường & Hố Đen khóa chặt các pha Dash áp sát của Sukuna máu giấy.' },
     { targetId: 'glacius', reason: 'Làm chủ không trung né tường băng gai và kéo phá nhịp cầu băng.' },
   ],
   boomer: [
     { targetId: 'chronos', reason: 'Đặt Mìn Cạm Bẫy ngay vị trí cũ khiến Chronos Tua Ngược là nổ.' },
-    { targetId: 'ninja', reason: 'Bẫy mìn và bom nảy trừng phạt tốc độ chạy chậm của Ninja.' },
+    { targetId: 'sukuna', reason: 'Bẫy mìn và mưa tên lửa tầm xa trừng phạt bộ chiêu cận chiến giáp mỏng của Sukuna.' },
     { targetId: 'bo_chien_binh', reason: 'Mưa Tên Lửa từ xa phá vỡ hoàn toàn thế đứng tụ Beam Sữa.' },
   ],
   chronos: [
     { targetId: 'mahoraga', reason: 'Ngưng Đọng Thời Gian & Tua Ngược làm rối loạn nhịp thích nghi.' },
-    { targetId: 'graviton', reason: 'Tua Ngược thoát khỏi Hố Đen và khóa đứng mục tiêu lơ lửng.' },
+    { targetId: 'gojo', reason: 'Đóng băng thời gian vượt qua khoảng cách vô hạn của Vô Hạ Hạn.' },
     { targetId: 'seraphina', reason: 'Đóng băng thời gian cắt ngang hồi máu và dồn sát thương 4 nhát.' },
   ],
   kensei: [
-    { targetId: 'ninja', reason: 'Phản Đòn Kiếm Đạo bắt bài Shadow Dash và Shadow Execution cực chuẩn.' },
-    { targetId: 'chronos', reason: 'Kiếm Khí tầm xa ép góc và phản công ngay khi Chronos lao tới.' },
-    { targetId: 'graviton', reason: 'Nhất Đao Tất Sát lao cắt xuyên không gian áp sát pháp sư trọng lực.' },
+    { targetId: 'gojo', reason: 'Kiếm ý chém đứt không gian và Phản Đòn bắt bài Hách lao tới.' },
+    { targetId: 'sukuna', reason: 'Phản Đòn Kiếm Đạo bắt chết các pha lao tới và Hắc Thiểm trên thân hình máu giấy.' },
+    { targetId: 'megumi', reason: 'Phản Đòn Kiếm Đạo chặt đứt đòn kéo Hàm Mô và dứt điểm khi Megumi vừa trồi lên.' },
   ],
   chef_bun_bo: [
     { targetId: 'seraphina', reason: 'Nồi Nước Lèo Sôi hất văng Thánh Nữ ra khỏi Vòng Tròn Sinh Mệnh.' },
@@ -105,8 +105,23 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   ],
   steve: [
     { targetId: 'bo_chien_binh', reason: 'Kháng Choáng tuyệt đối vô hiệu hóa Bò Rống và tháp 3 Block chắn tia Beam.' },
-    { targetId: 'baoc', reason: 'Tháp 3 Block & Xe Mỏ TNT chặn đứng đà Lăn Lông Lốc của Tanker.' },
+    { targetId: 'megumi', reason: 'Miễn Choáng tuyệt đối khắc chế hoàn toàn Chim Điện Nue và tháp Block chặn Thỏ lẫn Hàm Mô.' },
     { targetId: 'volt', reason: 'Miễn nhiễm hoàn toàn Choáng sấm sét và cắt góc di chuyển bằng Xe Mỏ TNT.' },
+  ],
+  gojo: [
+    { targetId: 'graviton', reason: 'Thương & Hách áp đảo hoàn toàn trường trọng lực, Hư Thức Tử nuốt gọn Hố Đen.' },
+    { targetId: 'pyra', reason: 'Vô Hạ Hạn chặn đứng thiêu đốt và Hư Thức Tử quét sạch cầu lửa.' },
+    { targetId: 'ninja', reason: 'Thương hút lộ toàn bộ phân thân tàng hình và khép góc ám sát.' },
+  ],
+  sukuna: [
+    { targetId: 'ninja', reason: 'Hắc Thiểm lướt sau lưng & Counter bắt chết các pha ám sát của Ninja.' },
+    { targetId: 'megumi', reason: 'Nguyền Vương áp đảo hoàn toàn Thập Chủng Ảnh và dồn chết trước khi hóa Ma Hư La.' },
+    { targetId: 'chronos', reason: 'Counter & Hắc Thiểm 100% Chí Mạng trừng phạt Chronos ngay khi hết Tua Ngược.' },
+  ],
+  megumi: [
+    { targetId: 'mit_to_bit', reason: 'Đàn Thoát Thỏ & Chim Điện Nue quét sạch đội quân Minions và lẩn bóng áp sát.' },
+    { targetId: 'baoc', reason: 'Độn Bóng Địa Hạ né Lăn Lông Lốc và dùng Hàm Mô kéo BảoC vào thế bất lợi.' },
+    { targetId: 'graviton', reason: 'Chim Điện Nue đuổi tận không trung và Độn Bóng thoát khỏi trường trọng lực.' },
   ],
 };
 

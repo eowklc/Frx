@@ -66,7 +66,14 @@ export interface Projectile {
     | 'chain_hook'
     | 'safe_drop'
     | 'tnt_minecart'
-    | 'diamond_sword';
+    | 'diamond_sword'
+    | 'gojo_red'
+    | 'gojo_purple'
+    | 'volcano_magma'
+    | 'sukuna_fireball'
+    | 'megumi_rabbit'
+    | 'megumi_toad'
+    | 'megumi_nue';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -81,6 +88,10 @@ export interface Projectile {
   explodeRadius?: number;
   forceCrit?: boolean;
   reflectCount?: number;
+  breaksPlatforms?: boolean;
+  sweepsEntities?: boolean;
+  castId?: number;
+  hitMinionIds?: string[];
 }
 
 export interface GroundZone {
@@ -98,7 +109,8 @@ export interface GroundZone {
     | 'blizzard_zone'
     | 'lightning_warn'
     | 'delayed_bomb'
-    | 'steve_block';
+    | 'steve_block'
+    | 'gojo_blue';
   x: number;
   y: number;
   radius: number;
@@ -108,6 +120,7 @@ export interface GroundZone {
   damagePerTick: number;
   color: string;
   triggered?: boolean;
+  castId?: number;
 }
 
 export interface BloodStain {
@@ -135,6 +148,20 @@ export interface MinionEntity {
   attackCooldown: number;
   facing: 1 | -1;
   color: string;
+  grounded?: boolean;
+  castId?: number;
+  weight?: number;
+  stunTimer?: number;
+  rootTimer?: number;
+  slowTimer?: number;
+  burnTimer?: number;
+  burnDps?: number;
+  freezeTimer?: number;
+  timeStopTimer?: number;
+  hitFlashTimer?: number;
+  invulnTimer?: number;
+  squashX?: number;
+  squashY?: number;
 }
 
 export class ParticlePool {
@@ -445,6 +472,19 @@ export class ParticlePool {
     for (let i = 0; i < this.projectiles.length; i++) {
       const pr = this.projectiles[i];
       if (!pr.active) {
+        pr.returning = false;
+        pr.stunDuration = undefined;
+        pr.slowDuration = undefined;
+        pr.burnDuration = undefined;
+        pr.freezeDuration = undefined;
+        pr.pullToOwner = false;
+        pr.explodeRadius = undefined;
+        pr.forceCrit = false;
+        pr.reflectCount = 0;
+        pr.breaksPlatforms = false;
+        pr.sweepsEntities = false;
+        pr.castId = undefined;
+        pr.hitMinionIds = undefined;
         Object.assign(pr, cfg);
         pr.active = true;
         pr.hitTargets = 0;

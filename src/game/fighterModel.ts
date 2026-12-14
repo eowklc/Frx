@@ -16,6 +16,9 @@ export interface ActiveHitbox {
   hitDelivered: boolean;
   stunDuration?: number;
   guardBreak?: boolean;
+  forceCrit?: boolean;
+  castId?: number;
+  hitMinionIds?: string[];
 }
 
 export interface ActiveBeam {
@@ -28,6 +31,7 @@ export interface ActiveBeam {
   tickAccum: number;
   color: string;
   skillId: string;
+  castId?: number;
 }
 
 export interface FighterSnapshot {
@@ -122,6 +126,7 @@ export interface FighterEntity {
   chiliHits: number;
   rollingTimer: number; // BảoC X
   shadowExecTimer: number; // Ninja V delayed assassination
+  shadowExecCastId: number;
   milkCharge: number; // Bò Chiến Binh X hold (0..5)
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
@@ -131,9 +136,25 @@ export interface FighterEntity {
   copyLockedThisRound: boolean;
   adaptationCounts: Record<string, number>;
   adaptedSkills: Set<string>;
+  countedCastIds: Set<number>;
   history: FighterSnapshot[];
   lastHitTakenTime: number;
   seraphinaRegenAccum: number;
+  infinityTimer: number; // Gojo Limitless 10s shield when HP < 10%
+  infinityUsedThisRound: boolean;
+  gojoContactCooldown: number;
+  sukunaDashComboTimer: number;
+  sukunaCounterTimer: number;
+  sukunaBarrageTimer: number;
+  sukunaBarrageKind: 'rush' | 'grab_slash' | 'rage_slash' | 'rage_slam_up' | 'rage_slam_down' | null;
+  sukunaBarrageTick: number;
+  sukunaBarrageCastId: number;
+  megumiShadowTimer: number;
+  megumiShadowCooldown: number;
+  attachedVineId: string | null;
+  vineAngle: number;
+  vineAngularVel: number;
+  vineCooldown: number;
 
   // Match Stats
   roundsWon: number;
@@ -142,5 +163,9 @@ export interface FighterEntity {
   critsLanded: number;
   kills: number;
   skillsUsed: number;
+  rageUsed: number;
+  blocksLanded: number;
+  dashesUsed: number;
+  platformsBroken: number;
   buffs: BuffInstance[];
 }

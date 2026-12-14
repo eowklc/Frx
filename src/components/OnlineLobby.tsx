@@ -4,13 +4,18 @@ import {
   CheckCircle2,
   Copy,
   Crown,
+  Eye,
+  Globe,
   Link2,
   Lock,
   LogOut,
+  MessageSquare,
   Plus,
   Radio,
   RefreshCw,
+  Send,
   Swords,
+  UserCheck,
   Users,
   Wifi,
   WifiOff,
@@ -28,7 +33,13 @@ import {
   PeerLeftNotice,
   RoomClosedNotice,
 } from '../game/onlineClient';
-import { GameSettings, OnlineRoomRules, WeatherType } from '../game/types';
+import {
+  GameSettings,
+  OnlineChatMessage,
+  OnlineRoomRules,
+  RoomVisibility,
+  WeatherType,
+} from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 
 interface OnlineLobbyProps {
@@ -67,13 +78,19 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       return 'Chiến Binh';
     }
   });
+  const [roomName, setRoomName] = useState<string>('');
+  const [visibility, setVisibility] = useState<RoomVisibility>('public');
+  const [maxPlayers, setMaxPlayers] = useState<number>(6);
+  const [autoRotateWinner, setAutoRotateWinner] = useState<boolean>(true);
   const [joinCode, setJoinCode] = useState<string>((initialJoinCode || '').toUpperCase());
+
   const [selectedCharId, setSelectedCharId] = useState<string>(() => {
     const existing = onlineClient.getState();
     const meExisting = existing.room
-      ? existing.role === 'host'
+      ? existing.room.host.id === existing.memberId
         ? existing.room.host
-        : existing.room.guest
+        : existing.room.members.find((m) => m.id === existing.memberId) ||
+          (existing.role === 'host' ? existing.room.host : existing.room.guest)
       : null;
     if (meExisting && unlockedCharacters.includes(meExisting.characterId)) {
       return meExisting.characterId;
@@ -83,9 +100,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [selectedAccessories, setSelectedAccessories] = useState<string[]>(() => {
     const existing = onlineClient.getState();
     const meExisting = existing.room
-      ? existing.role === 'host'
+      ? existing.room.host.id === existing.memberId
         ? existing.room.host
-        : existing.room.guest
+        : existing.room.members.find((m) => m.id === existing.memberId) ||
+          (existing.role === 'host' ? existing.room.host : existing.room.guest)
       : null;
     return meExisting ? meExisting.accessories : equippedP1;
   });
@@ -93,7 +111,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'warn'; text: string } | null>(null);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [chatMessages, setChatMessages] = useState<OnlineChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
   const autoJoinTriedRef = useRef(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     onlineClient.ensureConnected();
@@ -119,6 +140,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
     const unsubClosed = onlineClient.onEvent<RoomClosedNotice>('room:closed', (c) => {
       setNotice({ type: 'error', text: c.message });
+      setChatMessages([]);
+    });
+
+    const unsubChat = onlineClient.onEvent<OnlineChatMessage>('room:chat', (msg) => {
+      setChatMessages((prev) => [...prev.slice(-59), msg]);
     });
 
     return () => {
@@ -127,8 +153,23 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       unsubPeerReconn();
       unsubPeerLeft();
       unsubClosed();
+      unsubChat();
     };
   }, []);
+
+  useEffect(() => {
+    if (conn.connected && !conn.room) {
+      onlineClient.requestPublicRooms();
+    }
+  }, [conn.connected, conn.room]);
+
+  useEffect(() => {
+    setChatMessages([]);
+  }, [conn.room?.code]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages.length]);
 
   // Auto-join once when opened from an ?room=CODE invite link
   useEffect(() => {
@@ -162,6 +203,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setNotice(null);
     const res = await onlineClient.createRoom({
       name: playerName.trim() || 'Player 1',
+      roomName: roomName.trim() || undefined,
+      visibility,
+      maxPlayers,
+      autoRotateWinner,
       characterId: selectedCharId,
       accessories: selectedAccessories,
       accessoryLevels,
@@ -194,7 +239,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     setNotice(null);
     const res = await onlineClient.joinRoom({
       code: clean,
-      name: playerName.trim() || 'Player 2',
+      name: playerName.trim() || 'Chiến Binh',
       characterId: selectedCharId,
       accessories: selectedAccessories,
       accessoryLevels,
@@ -235,14 +280,28 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     }
   };
 
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = chatInput.trim();
+    if (!clean) return;
+    onlineClient.sendChat(clean);
+    setChatInput('');
+  };
+
   const room = conn.room;
   const isHost = conn.role === 'host';
-  const me = room ? (isHost ? room.host : room.guest) : null;
+  const isGuest = conn.role === 'guest';
+  const isSpectator = conn.role === 'spectator';
+  const me = room
+    ? room.host.id === conn.memberId
+      ? room.host
+      : room.members.find((m) => m.id === conn.memberId) || (isHost ? room.host : room.guest)
+    : null;
 
-  // 1. Entry View (Create / Join Room)
+  // 1. Entry View (Create / Public Browser / Join by Code)
   if (!room) {
     return (
-      <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-6 md:p-8 max-w-5xl mx-auto flex flex-col gap-6">
+      <div className="min-h-screen bg-[#0B0D14] text-slate-100 p-5 md:p-8 max-w-6xl mx-auto flex flex-col gap-5">
         <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
           <div className="flex items-center gap-4">
             <button
@@ -257,10 +316,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </button>
             <div>
               <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-white">
-                Online 1v1 Arena
+                Online Multiplayer Arena
               </h1>
               <p className="text-xs text-slate-400">
-                Phòng đấu riêng 2 người · Host-Authoritative Sync
+                Phòng đấu nhiều người · Công khai (Public) hoặc Riêng tư (Private) · Host-Authoritative Sync
               </p>
             </div>
           </div>
@@ -296,82 +355,300 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
         )}
 
-        <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 space-y-2">
-          <label className="text-xs uppercase font-bold tracking-wider text-slate-400">
-            Tên hiển thị của bạn
-          </label>
-          <input
-            type="text"
-            maxLength={20}
-            value={playerName}
-            onChange={(e) => persistName(e.target.value)}
-            placeholder="Nhập tên chiến binh..."
-            className="w-full max-w-md px-4 py-2.5 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg text-white text-sm outline-none"
-          />
+        <div className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex-1 min-w-[240px] space-y-1.5">
+            <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
+              Tên hiển thị của bạn
+            </label>
+            <input
+              type="text"
+              maxLength={20}
+              value={playerName}
+              onChange={(e) => persistName(e.target.value)}
+              placeholder="Nhập tên chiến binh..."
+              className="w-full max-w-md px-4 py-2 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg text-white text-sm outline-none"
+            />
+          </div>
+          <div className="text-xs text-slate-400">
+            Hỗ trợ tới <strong className="text-amber-300">8 người / phòng</strong> — 2 người đấu chính, những người khác cổ vũ, chat & chờ luân phiên P2!
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Create Private Room */}
-          <div className="bg-[#141824] border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-5">
-            <div className="space-y-2">
-              <div className="w-11 h-11 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400">
-                <Crown className="w-5 h-5" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Create Room with Public/Private & Max Players */}
+          <div className="lg:col-span-5 bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400">
+                  <Crown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-2xl font-bold uppercase text-white leading-none">
+                    Tạo Phòng Mới
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Host chọn bản đồ, chế độ Public/Private & điều phối người đấu
+                  </p>
+                </div>
               </div>
-              <h2 className="font-display text-2xl font-bold uppercase text-white">
-                Tạo phòng riêng
-              </h2>
-              <p className="text-sm text-slate-400">
-                Bạn làm Host mô phỏng trận đấu, chọn bản đồ và quy tắc, rồi gửi mã phòng hoặc link mời cho bạn bè.
-              </p>
+
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
+                  Tên phòng (Tuỳ chọn)
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={roomName}
+                  onChange={(e) => setRoomName(e.target.value)}
+                  placeholder={`${playerName.trim() || 'Chiến Binh'} · Đấu Trường`}
+                  className="w-full px-3.5 py-2 bg-[#0B0D14] border border-slate-700 focus:border-red-500 rounded-lg text-sm text-white outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
+                  Quyền riêng tư phòng
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setVisibility('public');
+                    }}
+                    className={`p-3 rounded-lg border text-left transition-all ${
+                      visibility === 'public'
+                        ? 'bg-emerald-600/20 border-emerald-400 text-white'
+                        : 'bg-[#0B0D14] border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs uppercase">
+                      <Globe className="w-4 h-4 text-emerald-400" />
+                      Công khai (Public)
+                    </div>
+                    <p className="text-[11px] opacity-80 mt-1">
+                      Hiện trong danh sách phòng để mọi người tự do vào đấu & xem.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setVisibility('private');
+                    }}
+                    className={`p-3 rounded-lg border text-left transition-all ${
+                      visibility === 'private'
+                        ? 'bg-amber-600/20 border-amber-400 text-white'
+                        : 'bg-[#0B0D14] border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs uppercase">
+                      <Lock className="w-4 h-4 text-amber-400" />
+                      Riêng tư (Private)
+                    </div>
+                    <p className="text-[11px] opacity-80 mt-1">
+                      Ẩn khỏi danh sách, chỉ ai có mã phòng hoặc link mới vào được.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase font-bold tracking-wider text-slate-400 block">
+                  Số người tối đa trong phòng
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {[2, 4, 6, 8].map((cap) => (
+                    <button
+                      key={cap}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        setMaxPlayers(cap);
+                      }}
+                      className={`py-2 rounded-lg border text-xs font-bold font-mono-num ${
+                        maxPlayers === cap
+                          ? 'bg-red-600/25 border-red-400 text-white'
+                          : 'bg-[#0B0D14] border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {cap} người
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={autoRotateWinner}
+                  onChange={(e) => setAutoRotateWinner(e.target.checked)}
+                />
+                Tự động luân phiên người thách đấu P2 sau mỗi trận
+              </label>
             </div>
+
             <button
               disabled={!conn.connected || busy}
               onClick={handleCreateRoom}
               className="w-full py-3.5 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2 shadow-lg shadow-red-600/20"
             >
               <Plus className="w-5 h-5" />
-              Tạo Phòng Ngay
+              {visibility === 'public' ? 'Tạo Phòng Công Khai' : 'Tạo Phòng Riêng Tư'}
             </button>
           </div>
 
-          {/* Join by Code */}
-          <div className="bg-[#141824] border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-5">
-            <div className="space-y-2">
-              <div className="w-11 h-11 rounded-xl bg-sky-600/20 border border-sky-500/40 flex items-center justify-center text-sky-400">
-                <Users className="w-5 h-5" />
+          {/* Right: Public Room Browser + Join by Code */}
+          <div className="lg:col-span-7 flex flex-col gap-5">
+            {/* Public Rooms Browser */}
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col gap-4 flex-1">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                    <Globe className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-xl font-bold uppercase text-white leading-none">
+                      Phòng Công Khai ({conn.publicRooms.length})
+                    </h2>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Nhấn Vào Phòng để tham chiến hoặc Xem Live nếu trận đang diễn ra
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!conn.connected}
+                  onClick={() => {
+                    soundEngine.playSfx('click');
+                    onlineClient.requestPublicRooms();
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0B0D14] hover:bg-slate-800 border border-slate-700 rounded-lg text-xs font-semibold text-slate-200 disabled:opacity-40"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Làm mới
+                </button>
               </div>
-              <h2 className="font-display text-2xl font-bold uppercase text-white">
-                Tham gia bằng mã phòng
-              </h2>
-              <p className="text-sm text-slate-400">
-                Nhập mã phòng 6 ký tự từ Host hoặc mở trực tiếp link mời tự động (tối đa 2 người/phòng).
-              </p>
-              <input
-                type="text"
-                maxLength={8}
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="VD: AB12CD"
-                className="w-full px-4 py-3 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg font-mono-num text-xl font-bold tracking-[0.25em] text-center text-white uppercase outline-none"
-              />
+
+              {conn.publicRooms.length === 0 ? (
+                <div className="flex-1 min-h-[160px] rounded-xl border border-dashed border-slate-800 bg-[#0B0D14]/60 flex flex-col items-center justify-center text-center p-6 gap-2">
+                  <Globe className="w-8 h-8 text-slate-600" />
+                  <div className="text-sm font-semibold text-slate-400">
+                    Hiện chưa có phòng công khai nào đang mở
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Hãy tạo một phòng Công khai mới bên trái hoặc nhập mã phòng bên dưới!
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
+                  {conn.publicRooms.map((r) => {
+                    const mapMeta = MAPS.find((m) => m.id === r.mapId);
+                    const variantMeta = VARIANT_LABELS.find((v) => v.id === r.variant);
+                    const isFull = r.memberCount >= r.maxPlayers;
+                    const isLive = r.status === 'playing' || r.status === 'countdown';
+                    return (
+                      <div
+                        key={r.code}
+                        className="p-3 rounded-xl bg-[#0B0D14] border border-slate-800 hover:border-slate-700 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-white truncate">{r.roomName}</span>
+                            <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
+                              #{r.code}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                                isLive
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              }`}
+                            >
+                              {isLive ? 'Đang đấu' : 'Đang chờ'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                            <span>Host: <strong className="text-slate-200">{r.hostName}</strong></span>
+                            <span>{variantMeta?.name || r.variant}</span>
+                            <span>{mapMeta?.name || r.mapId}</span>
+                            <span className="font-mono-num text-sky-300 font-semibold">
+                              {r.memberCount}/{r.maxPlayers} người
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          disabled={!conn.connected || busy || isFull}
+                          onClick={() => handleJoinRoom(r.code)}
+                          className={`px-4 py-2 rounded-lg text-xs font-bold uppercase flex items-center gap-1.5 transition-colors ${
+                            isFull
+                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                              : isLive
+                                ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          }`}
+                        >
+                          {isFull ? (
+                            'Đầy'
+                          ) : isLive ? (
+                            <>
+                              <Eye className="w-3.5 h-3.5" />
+                              Xem Live
+                            </>
+                          ) : (
+                            <>
+                              <Swords className="w-3.5 h-3.5" />
+                              Vào Phòng
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <button
-              disabled={!conn.connected || busy || joinCode.trim().length < 4}
-              onClick={() => handleJoinRoom()}
-              className="w-full py-3.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2"
-            >
-              <Swords className="w-5 h-5" />
-              Vào Phòng Đấu
-            </button>
+
+            {/* Join by Code (Works for Private & Public) */}
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-4">
+              <div className="flex-1 space-y-1.5">
+                <div className="flex items-center gap-2 text-sky-400">
+                  <Lock className="w-4 h-4" />
+                  <h2 className="font-display text-lg font-bold uppercase text-white">
+                    Vào Phòng Riêng Tư Bằng Mã
+                  </h2>
+                </div>
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="Nhập mã phòng (VD: AB12CD)"
+                  className="w-full px-4 py-2.5 bg-[#0B0D14] border border-slate-700 focus:border-sky-500 rounded-lg font-mono-num text-lg font-bold tracking-[0.22em] text-center text-white uppercase outline-none"
+                />
+              </div>
+              <button
+                disabled={!conn.connected || busy || joinCode.trim().length < 4}
+                onClick={() => handleJoinRoom()}
+                className="px-6 py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-display text-lg font-bold uppercase rounded-lg flex items-center justify-center gap-2 shrink-0"
+              >
+                <Swords className="w-4 h-4" />
+                Vào Phòng Đấu
+              </button>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  // 2. Waiting Room / Lobby View
+  // 2. Waiting Room / Multi-Player Lobby View
   const hostChar = getCharacterById(room.host.characterId);
   const guestChar = room.guest ? getCharacterById(room.guest.characterId) : null;
+  const totalInRoom = 1 + room.members.length;
   const inviteUrl =
     typeof window !== 'undefined' ? `${window.location.origin}?room=${room.code}` : `?room=${room.code}`;
   const canStart =
@@ -390,14 +667,44 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       {/* Room Header */}
       <header className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="px-3.5 py-2 bg-[#0B0D14] border border-amber-500/40 rounded-lg flex items-center gap-2.5">
-            <span className="text-xs text-slate-400 uppercase font-semibold">Mã phòng</span>
-            <span className="font-mono-num text-xl font-extrabold tracking-widest text-amber-300">
+          <div className="pr-2">
+            <div className="font-display text-xl font-bold uppercase text-white leading-tight">
+              {room.roomName}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {totalInRoom}/{room.maxPlayers} thành viên trong phòng
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={!isHost}
+            onClick={() => {
+              if (!isHost) return;
+              soundEngine.playSfx('click');
+              onlineClient.updateSettings({
+                visibility: room.visibility === 'public' ? 'private' : 'public',
+              });
+            }}
+            title={isHost ? 'Nhấn để đổi Công khai / Riêng tư' : undefined}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold uppercase ${
+              room.visibility === 'public'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+            } ${isHost ? 'hover:brightness-110 cursor-pointer' : 'cursor-default'}`}
+          >
+            {room.visibility === 'public' ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            {room.visibility === 'public' ? 'Công khai' : 'Riêng tư'}
+          </button>
+
+          <div className="px-3 py-1.5 bg-[#0B0D14] border border-amber-500/40 rounded-lg flex items-center gap-2">
+            <span className="text-[11px] text-slate-400 uppercase font-semibold">Mã</span>
+            <span className="font-mono-num text-base font-extrabold tracking-widest text-amber-300">
               {room.code}
             </span>
             <button
               onClick={() => handleCopy('code', room.code)}
-              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
               title="Sao chép mã phòng"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -406,14 +713,14 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
           <button
             onClick={() => handleCopy('link', inviteUrl)}
-            className="flex items-center gap-2 px-3.5 py-2 bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 rounded-lg text-xs font-semibold"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 rounded-lg text-xs font-semibold"
           >
-            <Link2 className="w-4 h-4" />
+            <Link2 className="w-3.5 h-3.5" />
             {copiedType === 'link'
-              ? 'Đã sao chép Link mời!'
+              ? 'Đã sao chép Link!'
               : copiedType === 'code'
                 ? 'Đã sao chép Mã!'
-                : 'Sao chép Link mời tự động'}
+                : 'Link mời'}
           </button>
 
           <div
@@ -425,7 +732,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           >
             {conn.connected ? <Radio className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
             {conn.connected
-              ? `Kết nối ổn định${conn.pingMs ? ` · ${conn.pingMs}ms` : ''}`
+              ? `Ổn định${conn.pingMs ? ` · ${conn.pingMs}ms` : ''}`
               : 'Đang kết nối lại...'}
           </div>
         </div>
@@ -474,7 +781,16 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         </div>
       )}
 
-      {/* Both Players Preview Cards */}
+      {isSpectator && (
+        <div className="p-3 rounded-xl border border-violet-500/40 bg-violet-950/40 text-violet-200 text-xs sm:text-sm flex items-center gap-2.5">
+          <Eye className="w-4 h-4 shrink-0 text-violet-300" />
+          <span>
+            Bạn đang ở vị trí <strong>Khán giả / Hàng chờ P2</strong>. Bạn có thể chọn trước chiến binh, chat cùng mọi người, xem trực tiếp trận đấu và sẽ tự động lên sàn đấu khi Host chọn hoặc luân phiên P2!
+          </span>
+        </div>
+      )}
+
+      {/* Active Duelists Cards: Host (P1) vs Active Challenger (P2) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Host (Player 1) */}
         <div className="bg-[#141824] border-2 border-red-500/60 rounded-xl p-4 flex items-center gap-4">
@@ -486,15 +802,24 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Crown className="w-4 h-4 text-amber-400 shrink-0" />
                 <span className="font-bold text-white truncate">{room.host.name}</span>
-                {isHost && <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-600/30 text-red-300 font-bold">BẠN</span>}
+                {room.host.id === conn.memberId && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-600/30 text-red-300 font-bold">
+                    BẠN
+                  </span>
+                )}
               </div>
-              <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded ${
-                  room.host.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
-                }`}
-              >
-                {room.host.connected ? 'HOST READY' : 'MẤT KẾT NỐI'}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                  Thắng: {room.host.wins}
+                </span>
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                    room.host.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
+                  }`}
+                >
+                  {room.host.connected ? 'HOST P1' : 'MẤT KẾT NỐI'}
+                </span>
+              </div>
             </div>
             <div className="font-display text-2xl font-bold uppercase text-red-400">
               {hostChar.name}
@@ -513,7 +838,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
         </div>
 
-        {/* Guest (Player 2) */}
+        {/* Active Challenger (Player 2) */}
         <div
           className={`bg-[#141824] border-2 rounded-xl p-4 flex items-center gap-4 ${
             room.guest ? 'border-blue-500/60' : 'border-dashed border-slate-700'
@@ -528,27 +853,32 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-bold text-white truncate">{room.guest.name}</span>
-                    {!isHost && (
+                    {room.guest.id === conn.memberId && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-600/30 text-blue-300 font-bold">
                         BẠN
                       </span>
                     )}
                   </div>
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded ${
-                      !room.guest.connected
-                        ? 'bg-red-500/20 text-red-300'
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                      Thắng: {room.guest.wins}
+                    </span>
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                        !room.guest.connected
+                          ? 'bg-red-500/20 text-red-300'
+                          : room.guest.ready
+                            ? 'bg-emerald-500/25 text-emerald-300'
+                            : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {!room.guest.connected
+                        ? 'MẤT KẾT NỐI'
                         : room.guest.ready
-                          ? 'bg-emerald-500/25 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                    }`}
-                  >
-                    {!room.guest.connected
-                      ? 'MẤT KẾT NỐI'
-                      : room.guest.ready
-                        ? 'SẴN SÀNG'
-                        : 'CHƯA SẴN SÀNG'}
-                  </span>
+                          ? 'P2 SẴN SÀNG'
+                          : 'CHƯA SẴN SÀNG'}
+                    </span>
+                  </div>
                 </div>
                 <div className="font-display text-2xl font-bold uppercase text-blue-400">
                   {guestChar.name}
@@ -570,13 +900,169 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <div className="w-full py-6 text-center space-y-2">
               <Users className="w-8 h-8 text-slate-600 mx-auto" />
               <div className="font-display text-xl font-bold uppercase text-slate-400">
-                Đang chờ người chơi 2...
+                Đang chờ người chơi thách đấu P2...
               </div>
               <div className="text-xs text-slate-500">
-                Gửi mã <strong className="text-amber-300 font-mono-num">{room.code}</strong> hoặc Link mời cho đối thủ (Giới hạn 2 người)
+                Mã phòng <strong className="text-amber-300 font-mono-num">{room.code}</strong> · Sức chứa tối đa{' '}
+                <strong className="text-white">{room.maxPlayers} người</strong>
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Multi-player Roster & Room Chat */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Room Members Roster */}
+        <div className="lg:col-span-6 bg-[#141824] border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-sky-400" />
+              <h2 className="font-display text-lg font-bold uppercase text-white">
+                Thành viên phòng ({totalInRoom}/{room.maxPlayers})
+              </h2>
+            </div>
+
+            {isHost && (
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={room.autoRotateWinner}
+                  onChange={(e) => onlineClient.updateSettings({ autoRotateWinner: e.target.checked })}
+                />
+                Tự luân phiên P2 sau mỗi trận
+              </label>
+            )}
+          </div>
+
+          <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+            {[room.host, ...room.members].map((m) => {
+              const isP1 = m.id === room.host.id;
+              const isP2 = m.id === room.activeChallengerId;
+              const isSelf = m.id === conn.memberId;
+              const ch = getCharacterById(m.characterId);
+              const canPromote =
+                isHost &&
+                !isP1 &&
+                !isP2 &&
+                m.connected &&
+                (room.status === 'waiting' || room.status === 'ended');
+
+              return (
+                <div
+                  key={m.id}
+                  className="px-3 py-2 rounded-lg bg-[#0B0D14] border border-slate-800 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase shrink-0 ${
+                        isP1
+                          ? 'bg-red-500/20 text-red-300 border border-red-500/30'
+                          : isP2
+                            ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                            : 'bg-violet-500/20 text-violet-300 border border-violet-500/30'
+                      }`}
+                    >
+                      {isP1 ? 'HOST P1' : isP2 ? 'ĐẤU P2' : 'KHÁN GIẢ'}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                        {m.name}
+                        {isSelf && <span className="text-[10px] text-amber-300">(Bạn)</span>}
+                        {!m.connected && <span className="text-[10px] text-red-400">(Mất kết nối)</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {ch.name} · Thắng {m.wins}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isP2 && (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                          m.ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {m.ready ? 'Sẵn sàng' : 'Chờ'}
+                      </span>
+                    )}
+                    {canPromote && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playSfx('click');
+                          onlineClient.setChallenger(m.id);
+                        }}
+                        className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <UserCheck className="w-3 h-3" />
+                        Chọn đấu P2
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Live Room Chat */}
+        <div className="lg:col-span-6 bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-emerald-400" />
+              <h2 className="font-display text-lg font-bold uppercase text-white">Chat Phòng</h2>
+            </div>
+            <span className="text-[11px] text-slate-400">
+              Trao đổi chiến thuật cùng mọi người
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-[145px] max-h-[165px] overflow-y-auto bg-[#0B0D14] border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
+            {chatMessages.length === 0 ? (
+              <div className="text-slate-500 italic text-center py-8">
+                Chưa có tin nhắn nào. Hãy gửi lời chào!
+              </div>
+            ) : (
+              chatMessages.map((msg) => (
+                <div key={msg.id} className="leading-relaxed break-words">
+                  <span
+                    className={`font-bold mr-1.5 ${
+                      msg.senderRole === 'host'
+                        ? 'text-red-400'
+                        : msg.senderRole === 'guest'
+                          ? 'text-sky-400'
+                          : 'text-violet-300'
+                    }`}
+                  >
+                    {msg.senderName}:
+                  </span>
+                  <span className="text-slate-200">{msg.text}</span>
+                </div>
+              ))
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          <form onSubmit={handleSendChat} className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={200}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Nhắn tin trong phòng..."
+              className="flex-1 px-3 py-2 bg-[#0B0D14] border border-slate-700 focus:border-emerald-500 rounded-lg text-xs text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!chatInput.trim()}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Gửi
+            </button>
+          </form>
         </div>
       </div>
 
@@ -588,9 +1074,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <h2 className="font-display text-lg font-bold uppercase text-white">
               Chọn chiến binh của bạn
             </h2>
-            <span className="text-xs text-slate-400">
-              {me?.name || playerName}
-            </span>
+            <span className="text-xs text-slate-400">{me?.name || playerName}</span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-[290px] overflow-y-auto pr-1">
@@ -647,7 +1131,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           )}
         </div>
 
-        {/* Room Rules (Host Editable / Guest Read-Only) */}
+        {/* Room Rules (Host Editable / Others Read-Only) */}
         <div className="lg:col-span-5 bg-[#141824] border border-slate-800 rounded-xl p-4 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold uppercase text-white">
@@ -785,11 +1269,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       {/* Bottom Action Bar */}
       <footer className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="text-xs text-slate-400">
-          Điều khiển Online: Bạn dùng bộ phím <strong className="text-white">P1 (WASD + Z X C V + Q E R)</strong> hoặc nút bấm Mobile ngay trên máy mình.
+          {isSpectator
+            ? 'Bạn đang là Khán giả — khi Host bắt đầu trận đấu, màn hình sẽ tự động chuyển vào sàn đấu trực tiếp!'
+            : 'Điều khiển Online: Bạn dùng bộ phím P1 (WASD + Z X C V + Q E R) hoặc nút bấm Mobile ngay trên máy mình.'}
         </div>
 
         <div className="flex items-center gap-3 ml-auto">
-          {!isHost && room.guest && (
+          {isGuest && room.guest && (
             <button
               onClick={() => {
                 soundEngine.playSfx('click');
@@ -804,6 +1290,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               <CheckCircle2 className="w-5 h-5" />
               {room.guest.ready ? 'Hủy Sẵn Sàng' : 'Sẵn Sàng'}
             </button>
+          )}
+
+          {isSpectator && (
+            <div className="px-4 py-2.5 rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-200 text-xs font-bold uppercase flex items-center gap-2">
+              <Eye className="w-4 h-4" />
+              Chế độ Khán giả · Đang chờ trận đấu
+            </div>
           )}
 
           {isHost && (

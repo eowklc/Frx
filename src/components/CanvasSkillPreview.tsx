@@ -1,24 +1,29 @@
 import React, { useEffect, useRef } from 'react';
-import { Flame, Play, RotateCcw, X } from 'lucide-react';
+import { Flame, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import { getCharacterById } from '../game/characters';
 import { GameEngine } from '../game/engine';
 import { DEFAULT_SAVE_DATA, DEFAULT_SETTINGS } from '../game/storage';
 import { MatchConfig } from '../game/types';
 
+export type PreviewTarget =
+  | { kind: 'passive' }
+  | { kind: 'skill'; slot: 0 | 1 | 2 }
+  | { kind: 'rage' };
+
 interface CanvasSkillPreviewProps {
   charId: string;
-  slot: 0 | 1 | 2;
+  target: PreviewTarget;
   isRage: boolean;
-  onChangeSlot: (slot: 0 | 1 | 2) => void;
+  onChangeTarget: (target: PreviewTarget) => void;
   onToggleRage: () => void;
   onClose: () => void;
 }
 
 export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
   charId,
-  slot,
+  target,
   isRage,
-  onChangeSlot,
+  onChangeTarget,
   onToggleRage,
   onClose,
 }) => {
@@ -26,7 +31,9 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
   const engineRef = useRef<GameEngine | null>(null);
 
   const charDef = getCharacterById(charId);
-  const skillDef = charDef.skills[slot];
+  const activeSlot: 0 | 1 | 2 = target.kind === 'skill' ? target.slot : 0;
+  const skillDef = charDef.skills[activeSlot];
+  const effectiveRage = target.kind === 'rage' ? true : isRage;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,7 +74,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
       true
     );
     engineRef.current = engine;
-    engine.configureSkillPreview(charId, slot, isRage);
+    engine.configureSkillPreview(charId, activeSlot, effectiveRage, target.kind);
 
     let raf = 0;
     let last = performance.now();
@@ -89,8 +96,8 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
   }, []);
 
   useEffect(() => {
-    engineRef.current?.configureSkillPreview(charId, slot, isRage);
-  }, [charId, slot, isRage]);
+    engineRef.current?.configureSkillPreview(charId, activeSlot, effectiveRage, target.kind);
+  }, [charId, activeSlot, effectiveRage, target.kind]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,6 +106,20 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const headerSubtitle =
+    target.kind === 'passive'
+      ? `Nội Tại · ${charDef.name}`
+      : target.kind === 'rage'
+        ? `Hoạt Ảnh Kích Hoạt Nộ · ${charDef.name}`
+        : `Kỹ Năng · ${charDef.name}`;
+
+  const headerTitle =
+    target.kind === 'passive'
+      ? charDef.passiveName
+      : target.kind === 'rage'
+        ? charDef.rageName
+        : `Skill ${activeSlot + 1}: ${isRage && skillDef.rageName ? skillDef.rageName : skillDef.name}`;
 
   return (
     <div
@@ -112,17 +133,17 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 bg-[#0F131F]">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-              Live Canvas Skill Preview · {charDef.name}
+              {headerSubtitle}
             </div>
             <h3 className="font-display text-2xl font-bold uppercase text-white leading-tight">
-              Skill {slot + 1}: {skillDef.name}
+              {headerTitle}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-            aria-label="Đóng preview"
+            aria-label="Đóng"
           >
             <X className="w-4 h-4" />
           </button>
@@ -141,7 +162,7 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
                 <Play className="w-3 h-3 text-sky-400" />
                 AUTO-LOOP
               </span>
-              {isRage && (
+              {effectiveRage && (
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-[11px] font-mono-num font-bold text-amber-300">
                   RAGE ACTIVE
                 </span>
@@ -152,39 +173,70 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
 
         <div className="px-5 py-4 space-y-3 border-t border-slate-800">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {charDef.skills.map((sk, idx) => (
-                <button
-                  key={sk.id}
-                  type="button"
-                  onClick={() => onChangeSlot(idx as 0 | 1 | 2)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    slot === idx
-                      ? 'bg-sky-500 border-sky-400 text-slate-950'
-                      : 'bg-[#0F131F] border-slate-700 text-slate-300 hover:border-slate-500'
-                  }`}
-                >
-                  S{idx + 1}: {sk.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={onToggleRage}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  isRage
+                onClick={() => onChangeTarget({ kind: 'passive' })}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  target.kind === 'passive'
+                    ? 'bg-sky-500 border-sky-400 text-slate-950'
+                    : 'bg-[#0F131F] border-slate-700 text-sky-300 hover:border-sky-500/60'
+                }`}
+              >
+                <Sparkles className="w-3 h-3" />
+                Nội tại
+              </button>
+              {charDef.skills.map((sk, idx) => {
+                const active = target.kind === 'skill' && target.slot === idx;
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => onChangeTarget({ kind: 'skill', slot: idx as 0 | 1 | 2 })}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      active
+                        ? 'bg-sky-500 border-sky-400 text-slate-950'
+                        : 'bg-[#0F131F] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    S{idx + 1}: {isRage && sk.rageName ? sk.rageName : sk.name}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => onChangeTarget({ kind: 'rage' })}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  target.kind === 'rage'
                     ? 'bg-amber-500 border-amber-400 text-slate-950'
                     : 'bg-[#0F131F] border-slate-700 text-amber-400 hover:border-amber-500/60'
                 }`}
               >
-                <Flame className="w-3.5 h-3.5" />
-                Rage Mode
+                <Flame className="w-3 h-3" />
+                Nộ Animation
               </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {target.kind === 'skill' && (
+                <button
+                  type="button"
+                  onClick={onToggleRage}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    isRage
+                      ? 'bg-amber-500 border-amber-400 text-slate-950'
+                      : 'bg-[#0F131F] border-slate-700 text-amber-400 hover:border-amber-500/60'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  Rage Mode
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => engineRef.current?.configureSkillPreview(charId, slot, isRage)}
+                onClick={() =>
+                  engineRef.current?.configureSkillPreview(charId, activeSlot, effectiveRage, target.kind)
+                }
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -194,8 +246,18 @@ export const CanvasSkillPreview: React.FC<CanvasSkillPreviewProps> = ({
           </div>
 
           <div className="bg-[#0F131F] border border-slate-800 rounded-lg p-3 space-y-1">
-            <p className="text-xs text-slate-200">{skillDef.description}</p>
-            <p className="text-[11px] text-amber-300/90">Rage: {skillDef.rageDescription}</p>
+            {target.kind === 'passive' ? (
+              <p className="text-xs text-sky-200">{charDef.passiveDesc}</p>
+            ) : target.kind === 'rage' ? (
+              <p className="text-xs text-amber-200">{charDef.rageDesc}</p>
+            ) : (
+              <>
+                <p className="text-xs text-slate-200">{skillDef.description}</p>
+                <p className="text-[11px] text-amber-300/90">
+                  Rage{skillDef.rageName ? ` (${skillDef.rageName})` : ''}: {skillDef.rageDescription}
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>

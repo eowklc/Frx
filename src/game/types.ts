@@ -6,7 +6,8 @@ export type GameMode =
   | 'random_chaos'
   | 'sudden_death'
   | 'online_host'
-  | 'online_guest';
+  | 'online_guest'
+  | 'online_spectator';
 export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'expert';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -128,6 +129,7 @@ export interface SkillDef {
   element: ElementType;
   description: string;
   rageDescription: string;
+  rageName?: string;
   color: string;
   isHoldable?: boolean; // e.g., Bò Chiến Binh hold X for 5s
 }
@@ -169,6 +171,13 @@ export interface PlatformRect {
   isMetallic?: boolean;
 }
 
+export interface VineDef {
+  id: string;
+  anchorX: number;
+  anchorY: number;
+  length: number;
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -185,6 +194,7 @@ export interface MapDef {
   accentColor: string;
   allowedWeathers: WeatherType[];
   platforms: PlatformRect[];
+  vines?: VineDef[];
   theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak';
 }
 
@@ -234,8 +244,10 @@ export interface FighterHudSnapshot {
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
+  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during Rage
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
+  infinityTimer?: number;
   roundsWon: number;
   counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
   counterReason?: string;
@@ -274,6 +286,10 @@ export interface MatchResult {
     critsLanded: number;
     kills: number;
     skillsUsed: number;
+    rageUsed?: number;
+    blocksLanded?: number;
+    dashesUsed?: number;
+    platformsBroken?: number;
   };
   p2Stats: {
     damageDealt: number;
@@ -281,6 +297,10 @@ export interface MatchResult {
     critsLanded: number;
     kills: number;
     skillsUsed: number;
+    rageUsed?: number;
+    blocksLanded?: number;
+    dashesUsed?: number;
+    platformsBroken?: number;
   };
   coinsEarned: number;
   coinBreakdown: { label: string; amount: number }[];
@@ -288,6 +308,9 @@ export interface MatchResult {
   survivalWave?: number;
   p1MinHpPct?: number;
   hadAccessories?: boolean;
+  mapId?: string;
+  weather?: WeatherType;
+  flawlessWin?: boolean;
 }
 
 export interface AchievementDef {
@@ -323,7 +346,22 @@ export type MissionMetric =
   | 'max_combo'
   | 'hard_plus_wins'
   | 'expert_wins'
-  | 'fast_wins';
+  | 'fast_wins'
+  | 'rage_used'
+  | 'blocks_landed'
+  | 'dashes_used'
+  | 'platforms_broken'
+  | 'koth_wins'
+  | 'chaos_wins'
+  | 'sudden_death_wins'
+  | 'survival_runs'
+  | 'survival_waves'
+  | 'flawless_wins'
+  | 'clutch_wins'
+  | 'forest_wins'
+  | 'space_wins'
+  | 'volcano_wins'
+  | 'snowpeak_wins';
 
 export interface MissionDef {
   id: string;
@@ -446,6 +484,12 @@ export interface NetFighterState {
   reflectTimer: number;
   parryTimer: number;
   invisTimer: number;
+  infinityTimer?: number;
+  sukunaCounterTimer?: number;
+  sukunaBarrageKind?: string | null;
+  megumiShadowTimer?: number;
+  attachedVineId?: string | null;
+  vineAngle?: number;
   lmsTimer: number;
   chiliTimer: number;
   rollingTimer: number;
@@ -496,6 +540,16 @@ export interface NetZoneState {
   color: string;
 }
 
+export interface RageCutinState {
+  charId: string;
+  charName: string;
+  rageName: string;
+  primaryColor: string;
+  accentColor: string;
+  timer: number;
+  duration: number;
+}
+
 export interface NetMinionState {
   id: string;
   ownerIndex: 0 | 1;
@@ -506,6 +560,14 @@ export interface NetMinionState {
   maxHp: number;
   facing: 1 | -1;
   color: string;
+  stunTimer?: number;
+  rootTimer?: number;
+  burnTimer?: number;
+  freezeTimer?: number;
+  timeStopTimer?: number;
+  hitFlashTimer?: number;
+  squashX?: number;
+  squashY?: number;
 }
 
 export interface NetBattleSnapshot {
@@ -518,6 +580,7 @@ export interface NetBattleSnapshot {
   timeRemaining: number;
   weather: WeatherType;
   isMatchOver: boolean;
+  rageCutin?: RageCutinState | null;
   fighters: [NetFighterState, NetFighterState];
   projectiles: NetProjectileState[];
   zones: NetZoneState[];
@@ -531,17 +594,24 @@ export interface NetBattleSnapshot {
     progress: [number, number];
   } | null;
   chaosModifierName: string | null;
+  brokenPlatforms?: number[];
+  vineAngles?: number[];
   events: NetCombatEvent[];
 }
 
+export type RoomVisibility = 'public' | 'private';
+export type OnlineRole = 'host' | 'guest' | 'spectator';
+
 export interface OnlineRoomPlayer {
-  role: 'host' | 'guest';
+  id: string;
+  role: OnlineRole;
   name: string;
   characterId: string;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;
   connected: boolean;
+  wins: number;
 }
 
 export interface OnlineRoomRules {
@@ -557,10 +627,35 @@ export interface OnlineRoomRules {
 
 export interface OnlineRoomState {
   code: string;
+  roomName: string;
+  visibility: RoomVisibility;
+  maxPlayers: number;
   status: 'waiting' | 'countdown' | 'playing' | 'ended';
   countdownSeconds: number;
   host: OnlineRoomPlayer;
   guest: OnlineRoomPlayer | null;
+  members: OnlineRoomPlayer[];
+  activeChallengerId: string | null;
+  autoRotateWinner: boolean;
   rules: OnlineRoomRules;
   expiresAt: number;
+}
+
+export interface PublicRoomSummary {
+  code: string;
+  roomName: string;
+  hostName: string;
+  memberCount: number;
+  maxPlayers: number;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  variant: OnlineRoomRules['variant'];
+  mapId: string;
+}
+
+export interface OnlineChatMessage {
+  id: string;
+  senderName: string;
+  senderRole: OnlineRole;
+  text: string;
+  timestamp: number;
 }

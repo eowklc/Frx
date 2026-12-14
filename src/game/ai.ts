@@ -117,13 +117,17 @@ export class BotController {
             ? 0.85
             : 1.0;
 
-    // 1. Hazard Avoidance (Thunderstorm warnings, Mines, Boomer bombs) on Normal+
+    // 1. Hazard Avoidance (Thunderstorm warnings, Mines, Boomer bombs, Gojo Blue vortex) on Normal+
     let hazardEscapeDir: -1 | 0 | 1 = 0;
     if (difficulty !== 'easy') {
       for (const z of zones) {
         if (
           (z.kind === 'lightning_warn' ||
-            (z.ownerIndex !== self.index && (z.kind === 'mine' || z.kind === 'delayed_bomb' || z.kind === 'soup_pot'))) &&
+            (z.ownerIndex !== self.index &&
+              (z.kind === 'mine' ||
+                z.kind === 'delayed_bomb' ||
+                z.kind === 'soup_pot' ||
+                z.kind === 'gojo_blue'))) &&
           Math.abs(z.x - self.x) < z.radius + 55
         ) {
           hazardEscapeDir = self.x < z.x ? -1 : 1;
@@ -151,6 +155,13 @@ export class BotController {
         Math.random() < 0.5 * diffScale
       ) {
         out.skill3 = true; // Doraemon cape reflect!
+      } else if (
+        self.def.id === 'sukuna' &&
+        !self.isRageActive &&
+        self.skillCooldowns[2] <= 0 &&
+        Math.random() < 0.55 * diffScale
+      ) {
+        out.skill3 = true; // Sukuna Counter!
       } else if (Math.random() < 0.65 * diffScale) {
         this.wantBlock = true;
         this.blockTimer = difficulty === 'expert' ? 0.38 : 0.55;
@@ -260,10 +271,11 @@ export class BotController {
       // Skill & Attack decision (only tracks and aims when opponent is visible!)
       if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
         const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
+        const gojoSkillsLocked = self.def.id === 'gojo' && self.isRageActive;
         const skillReady = [
-          self.skillCooldowns[0] <= 0,
-          self.skillCooldowns[1] <= 0,
-          self.skillCooldowns[2] <= 0,
+          !gojoSkillsLocked && self.skillCooldowns[0] <= 0,
+          !gojoSkillsLocked && self.skillCooldowns[1] <= 0,
+          !gojoSkillsLocked && self.skillCooldowns[2] <= 0,
         ];
 
         // Character-specific tactical priorities
@@ -361,12 +373,93 @@ export class BotController {
           ) {
             out.skill1 = true; // Push TNT Minecart toward target!
             choseSkill = true;
+          } else if (self.def.id === 'gojo') {
+            if (skillReady[2] && Math.abs(dy) < 150 && dist < 700 && Math.random() < 0.55) {
+              out.skill3 = true; // Hollow Purple sweeps arena & shatters platforms!
+              choseSkill = true;
+            } else if (skillReady[0] && dist < 540 && Math.random() < 0.6) {
+              out.skill1 = true; // Blue orb pull!
+              choseSkill = true;
+            } else if (skillReady[1] && dist < 600) {
+              out.skill2 = true; // Red explosive blast!
+              choseSkill = true;
+            }
+          } else if (self.def.id === 'sukuna') {
+            if (self.isRageActive) {
+              if (skillReady[1] && dist < 560 && Math.random() < 0.5) {
+                out.skill2 = true; // Fire! (Fuga explosion)
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 240 && Math.random() < 0.65) {
+                out.skill1 = true; // Trảm slash barrage!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 260) {
+                out.skill3 = true; // Thiên Đập Ngục Trảm slam!
+                choseSkill = true;
+              }
+            } else {
+              if (self.sukunaDashComboTimer > 0 && skillReady[1] && dist < 135) {
+                out.skill2 = true; // Passive Dash -> S2 Grab + Continuous Slash!
+                choseSkill = true;
+              } else if (
+                difficulty !== 'easy' &&
+                self.dashCooldown <= 0 &&
+                skillReady[1] &&
+                dist >= 120 &&
+                dist <= 230 &&
+                Math.random() < 0.58 * diffScale
+              ) {
+                out.dash = true;
+                this.moveDir = dirToOpp;
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 230 && Math.random() < 0.6) {
+                out.skill1 = true; // Liên Hoàn Quyền!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 440) {
+                out.skill2 = true; // Hắc Thiểm!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'megumi') {
+            if (self.megumiShadowTimer > 0) {
+              // Move underground toward opponent, then emerge close for ambush!
+              this.moveDir = dirToOpp;
+              if (dist < 110 && self.megumiShadowTimer < 6.1) {
+                if (skillReady[2]) {
+                  out.skill3 = true;
+                  choseSkill = true;
+                } else if (skillReady[0]) {
+                  out.skill1 = true;
+                  choseSkill = true;
+                } else {
+                  out.attack = true;
+                }
+              }
+            } else if (
+              difficulty !== 'easy' &&
+              self.grounded &&
+              self.megumiShadowCooldown <= 0 &&
+              (self.hp < self.maxHp * 0.55 || opp.actionLockTimer > 0.08) &&
+              dist < 260 &&
+              Math.random() < 0.35 * diffScale
+            ) {
+              out.down = true; // Submerge into underground shadow!
+              choseSkill = true;
+            } else if (skillReady[1] && dist > 190 && dist < 560 && Math.random() < 0.55) {
+              out.skill2 = true; // Hàm Mô pull!
+              choseSkill = true;
+            } else if (skillReady[2] && dist < 520 && Math.random() < 0.6) {
+              out.skill3 = true; // Nue stun dive!
+              choseSkill = true;
+            } else if (skillReady[0] && dist < 520) {
+              out.skill1 = true; // Thoát Thỏ swarm!
+              choseSkill = true;
+            }
           } else {
             // General skill selection by range
             const canMahoCopy =
               self.def.id !== 'mahoraga' ||
-              (!self.copyLockedThisRound &&
-                (Boolean(self.copiedSkill) || self.copyableSkills.length > 0));
+              Boolean(self.copiedSkill) ||
+              self.copyableSkills.length > 0;
             const candidates: (0 | 1 | 2)[] = [];
             if (skillReady[0] && dist < 560) candidates.push(0);
             if (skillReady[1] && dist < 440 && canMahoCopy) candidates.push(1);
@@ -403,8 +496,18 @@ export class BotController {
       difficulty !== 'easy'
     ) {
       this.wantJump = true;
-      if (self.skillCooldowns[0] <= 0 && Math.random() < 0.6 * diffScale) {
+      if (!(self.def.id === 'gojo' && self.isRageActive) && self.skillCooldowns[0] <= 0 && Math.random() < 0.6 * diffScale) {
         out.skill1 = true;
+      }
+    }
+
+    // If swinging on a vine, pump toward opponent and jump off with momentum!
+    if (self.attachedVineId) {
+      this.moveDir = dirToOpp;
+      if (Math.sign(self.vineAngularVel) === dirToOpp && Math.abs(self.vineAngle) > 0.25) {
+        this.wantJump = true;
+      } else if (Math.random() < 0.08) {
+        this.wantJump = true;
       }
     }
 
