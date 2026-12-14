@@ -44,7 +44,7 @@ export class GameRenderer {
     time: number,
     map: MapDef,
     camera: DynamicCamera,
-    fighters: [FighterEntity, FighterEntity],
+    fighters: FighterEntity[],
     pool: ParticlePool,
     zones: GroundZone[],
     minions: MinionEntity[],
@@ -1491,7 +1491,7 @@ export class GameRenderer {
       ctx.restore();
     } else {
       // Render full procedural character rig
-      this.drawCharacterRig(ctx, f.def.id, f.animState, f.animTime, f.hitFlashTimer > 0, f.isRageActive, f.index);
+      this.drawCharacterRig(ctx, f.def.id, f.animState, f.animTime, f.hitFlashTimer > 0, f.isRageActive, f.team);
 
       // Protective / Counter Overlays
       if (f.reflectTimer > 0) {

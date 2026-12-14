@@ -19,6 +19,7 @@ export interface ActiveHitbox {
   forceCrit?: boolean;
   castId?: number;
   hitMinionIds?: string[];
+  hitFighterIndices?: number[];
 }
 
 export interface ActiveBeam {
@@ -42,7 +43,9 @@ export interface FighterSnapshot {
 }
 
 export interface FighterEntity {
-  index: 0 | 1;
+  index: number;
+  team: 0 | 1;
+  playerName?: string;
   def: CharacterDef;
   x: number;
   y: number;
