@@ -68,8 +68,13 @@ export interface FighterEntity {
   jumpForce: number;
   weight: number;
   cdrFactor: number; // e.g., 0.9 = 10% CDR
+  dashCdrFactor: number;
   rageGainFactor: number;
   statusResistFactor: number;
+  lifestealPct: number;
+  thornReflectPct: number;
+  critDamageBonus: number;
+  hpRegenPerSec: number;
 
   // Rage
   rage: number; // 0..100
@@ -115,6 +120,9 @@ export interface FighterEntity {
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
+  poisonTimer: number;
+  poisonDps: number;
+  sleepTimer: number;
   freezeTimer: number;
   timeStopTimer: number;
 
@@ -143,9 +151,10 @@ export interface FighterEntity {
   history: FighterSnapshot[];
   lastHitTakenTime: number;
   seraphinaRegenAccum: number;
-  infinityTimer: number; // Gojo Limitless 10s shield when HP < 10%
+  infinityTimer: number; // Gojo Limitless 2s shield when HP < 10%
   infinityUsedThisRound: boolean;
   gojoContactCooldown: number;
+  gojoDomainUnlockAnnounced: boolean;
   sukunaDashComboTimer: number;
   sukunaCounterTimer: number;
   sukunaBarrageTimer: number;
@@ -158,6 +167,15 @@ export interface FighterEntity {
   vineAngle: number;
   vineAngularVel: number;
   vineCooldown: number;
+  wallClingSide: -1 | 0 | 1;
+  wallStamina: number;
+  wallClingDuration: number;
+  wallCooldown: number;
+  xiBeoFoodTimer: number;
+  xiBeoSlamActive: boolean;
+  xiBeoBlinkTimer: number;
+  xiBeoBlinkRemaining: number;
+  xiBeoBlinkCastId: number;
 
   // Match Stats
   roundsWon: number;

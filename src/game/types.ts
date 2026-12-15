@@ -1,5 +1,6 @@
 export type GameMode =
   | 'vs_bot'
+  | 'boss'
   | 'local_1v1'
   | 'koth'
   | 'survival'
@@ -118,6 +119,12 @@ export interface AccessoryDef {
     hpPct?: number;
     rageGainPct?: number;
     statusResistPct?: number;
+    lifestealPct?: number;
+    jumpPct?: number;
+    dashCdrPct?: number;
+    thornReflectPct?: number;
+    critDamagePct?: number;
+    hpRegenPerSec?: number;
   };
 }
 
@@ -218,7 +225,7 @@ export interface MatchConfig {
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
-  totalRounds: number; // 1, 3, or 5
+  totalRounds: number; // 1..15 (customizable)
   weather: WeatherType | 'random';
   dynamicWeather: boolean;
   rageEnabled: boolean;
@@ -257,7 +264,7 @@ export interface FighterHudSnapshot {
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
-  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during Rage
+  skillsLocked?: [boolean, boolean, boolean]; // e.g. Gojo locks all 3 skills during first 5s of Rage
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   infinityTimer?: number;
@@ -333,6 +340,53 @@ export interface MatchResult {
   winnerTeam?: 0 | 1 | 'draw';
   teamRedNames?: string[];
   teamBlueNames?: string[];
+  highlights?: ComboHighlightClip[];
+}
+
+export interface ReplayFrame {
+  t: number;
+  globalTime: number;
+  weather: WeatherType;
+  roundIntroTimer: number;
+  roundEndTimer: number;
+  currentRound: number;
+  totalRounds: number;
+  timeRemaining: number;
+  rageCutin: RageCutinState | null;
+  fighters: NetFighterState[];
+  projectiles: NetProjectileState[];
+  zones: NetZoneState[];
+  minions: NetMinionState[];
+  kothZone: {
+    x: number;
+    y: number;
+    radius: number;
+    owner: -1 | 0 | 1;
+    contested: boolean;
+    progress: [number, number];
+  } | null;
+  brokenPlatforms: number[];
+  vineAngles: number[];
+  events: NetCombatEvent[];
+}
+
+export interface ComboHighlightClip {
+  id: string;
+  title: string;
+  attackerIndex: number;
+  attackerCharId: string;
+  attackerName: string;
+  victimName: string;
+  team: 0 | 1;
+  peakHits: number;
+  totalDamage: number;
+  koScored: boolean;
+  hadRage: boolean;
+  score: number;
+  mapId: string;
+  duration: number;
+  peakRelativeTime: number;
+  frames: ReplayFrame[];
 }
 
 export interface AchievementDef {
@@ -478,6 +532,8 @@ export interface NetFighterState {
   rootTimer: number;
   slowTimer: number;
   burnTimer: number;
+  poisonTimer?: number;
+  sleepTimer?: number;
   freezeTimer: number;
   timeStopTimer: number;
   tankerTimer: number;
@@ -490,6 +546,8 @@ export interface NetFighterState {
   megumiShadowTimer?: number;
   attachedVineId?: string | null;
   vineAngle?: number;
+  wallClingSide?: -1 | 0 | 1;
+  wallStamina?: number;
   lmsTimer: number;
   chiliTimer: number;
   rollingTimer: number;

@@ -107,6 +107,8 @@ const ALLOWED_CHARS = new Set([
   'gojo',
   'sukuna',
   'megumi',
+  'xi_beo',
+  'goat',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -118,6 +120,11 @@ const ALLOWED_ACCESSORIES = new Set([
   'acc_bloodgem',
   'acc_rageorb',
   'acc_scarf',
+  'acc_vampiric_fang',
+  'acc_feather',
+  'acc_thorn_cloak',
+  'acc_crit_crown',
+  'acc_spirit_core',
 ]);
 
 const ALLOWED_MAPS = new Set([
@@ -263,9 +270,11 @@ function sanitizeRules(raw: unknown, prev?: RoomRules): RoomRules {
   const roundTime = [0, 60, 90, 120, 180].includes(Number(r.roundTime))
     ? Number(r.roundTime)
     : base.roundTime;
-  const totalRounds = [1, 3, 5].includes(Number(r.totalRounds))
-    ? Number(r.totalRounds)
-    : base.totalRounds;
+  const parsedRounds = Math.floor(Number(r.totalRounds));
+  const totalRounds =
+    Number.isFinite(parsedRounds) && parsedRounds >= 1 && parsedRounds <= 15
+      ? parsedRounds
+      : base.totalRounds;
   const weather =
     typeof r.weather === 'string' && ALLOWED_WEATHERS.has(r.weather)
       ? (r.weather as WeatherType | 'random')

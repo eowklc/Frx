@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Wifi,
   WifiOff,
+  Film,
 } from 'lucide-react';
 import { GameEngine } from '../game/engine';
 import { getCharacterById } from '../game/characters';
@@ -18,6 +19,7 @@ import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import { MobileTouchControls } from './MobileTouchControls';
+import { ComboHighlightModal } from './ComboHighlightModal';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -75,6 +77,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
+  const [showHighlightModal, setShowHighlightModal] = useState(false);
   const [rematchCounter, setRematchCounter] = useState(0);
   const [onlineConn, setOnlineConn] = useState<OnlineConnectionSnapshot>(() =>
     onlineClient.getState()
@@ -111,6 +114,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     setPaused(false);
     setMatchResult(null);
+    setShowHighlightModal(false);
     setNetAlert(null);
     matchEndedRef.current = false;
 
@@ -126,7 +130,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           matchEndedRef.current = true;
           if (isOnlineHost && engine) {
             onlineClient.sendSnapshot(engine.exportNetSnapshot());
-            onlineClient.sendMatchOver(result);
+            onlineClient.sendMatchOver({ ...result, highlights: undefined });
           }
           setMatchResult(result);
           onFinishSave(result);
@@ -354,14 +358,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
                   </span>
                   <div className="flex gap-0.5 sm:gap-1 shrink-0">
-                    {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={`rounded-full border border-amber-400 ${
-                          compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
-                        } ${i < hud.p1.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
-                      />
-                    ))}
+                    {(() => {
+                      const roundsNeeded = Math.floor(hud.totalRounds / 2) + 1;
+                      if (roundsNeeded > 6) {
+                        return (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 font-mono-num text-[10px] font-bold">
+                            ★ {hud.p1.roundsWon}/{roundsNeeded}
+                          </span>
+                        );
+                      }
+                      return Array.from({ length: roundsNeeded }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={`rounded-full border border-amber-400 ${
+                            compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
+                          } ${i < hud.p1.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
+                        />
+                      ));
+                    })()}
                   </div>
                 </div>
                 <span className="font-mono-num text-white shrink-0 ml-1">
@@ -554,6 +568,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span className="text-blue-400">{Math.round(hud.kothProgress[1])}%</span>
                 </div>
               )}
+              {hud.mode === 'boss' && (
+                <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
+                  BOSS · x2 HP/DMG
+                </div>
+              )}
               {hud.chaosModifierName && (
                 <div className="px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-[9px] sm:text-[10px] font-bold text-purple-200 whitespace-nowrap">
                   {hud.chaosModifierName}
@@ -614,17 +633,32 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </span>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <div className="flex gap-0.5 sm:gap-1 shrink-0">
-                    {Array.from({ length: Math.ceil(hud.totalRounds / 2) }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={`rounded-full border border-amber-400 ${
-                          compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
-                        } ${i < hud.p2.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
-                      />
-                    ))}
+                    {(() => {
+                      const roundsNeeded = Math.floor(hud.totalRounds / 2) + 1;
+                      if (roundsNeeded > 6) {
+                        return (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/50 text-amber-300 font-mono-num text-[10px] font-bold">
+                            ★ {hud.p2.roundsWon}/{roundsNeeded}
+                          </span>
+                        );
+                      }
+                      return Array.from({ length: roundsNeeded }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={`rounded-full border border-amber-400 ${
+                            compactHud ? 'w-1.5 h-1.5 sm:w-2 sm:h-2' : 'w-2.5 h-2.5'
+                          } ${i < hud.p2.roundsWon ? 'bg-amber-400' : 'bg-transparent'}`}
+                        />
+                      ));
+                    })()}
                   </div>
+                  {hud.mode === 'boss' && (
+                    <span className="px-1.5 py-0.5 rounded bg-orange-600/30 border border-orange-400/70 text-orange-300 text-[9px] sm:text-[10px] font-extrabold uppercase shrink-0">
+                      BOSS
+                    </span>
+                  )}
                   <span
-                    className={`text-blue-400 uppercase font-display tracking-wide truncate ${
+                    className={`${hud.mode === 'boss' ? 'text-orange-300' : 'text-blue-400'} uppercase font-display tracking-wide truncate ${
                       compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
                     }`}
                   >
@@ -1105,6 +1139,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
             </div>
 
+            {matchResult.highlights && matchResult.highlights.length > 0 && (
+              <button
+                onClick={() => {
+                  soundEngine.playSfx('click');
+                  setShowHighlightModal(true);
+                }}
+                className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-display text-xl font-extrabold uppercase rounded-xl flex items-center justify-center gap-2.5 shadow-lg shadow-amber-500/20 transition-all"
+              >
+                <Film className="w-5 h-5" />
+                Xem Video Best Combo ({matchResult.highlights[0].peakHits} Hits · {matchResult.highlights[0].totalDamage} DMG)
+              </button>
+            )}
+
             <div className="flex flex-wrap gap-3">
               {isOnline ? (
                 <>
@@ -1163,6 +1210,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {showHighlightModal && matchResult?.highlights && matchResult.highlights.length > 0 && (
+        <ComboHighlightModal
+          clips={matchResult.highlights}
+          graphicsQuality={settings.graphicsQuality}
+          onClose={() => setShowHighlightModal(false)}
+        />
       )}
     </div>
   );

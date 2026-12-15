@@ -14,6 +14,7 @@ import {
   Radio,
   RefreshCw,
   Send,
+  Shuffle,
   Swords,
   UserCheck,
   Users,
@@ -1292,7 +1293,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <h2 className="font-display text-lg font-bold uppercase text-white">
               Chọn chiến binh của bạn
             </h2>
-            <span className="text-xs text-slate-400">{me?.name || playerName}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const pool = unlockedCharacters.length > 0 ? unlockedCharacters : ['doraemon'];
+                  const pick = pool[Math.floor(Math.random() * pool.length)];
+                  handleSelectChar(pick);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-semibold"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                Ngẫu nhiên
+              </button>
+              <span className="text-xs text-slate-400">{me?.name || playerName}</span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-[290px] overflow-y-auto pr-1">
@@ -1402,7 +1417,22 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </div>
 
             <div>
-              <div className="text-slate-400 mb-1.5 font-semibold">Bản đồ</div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-slate-400 font-semibold">Bản đồ</span>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick = MAPS[Math.floor(Math.random() * MAPS.length)];
+                      updateRule({ mapId: pick.id });
+                    }}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-300 text-[11px] font-semibold"
+                  >
+                    <Shuffle className="w-3 h-3" />
+                    Random Map
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {MAPS.map((m) => (
                   <button
@@ -1423,9 +1453,14 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="text-slate-400 mb-1 font-semibold">Số Round</div>
-                <div className="flex gap-1.5">
-                  {[1, 3, 5].map((r) => (
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-slate-400 font-semibold">Số Round</span>
+                  <span className="text-[10px] font-mono-num text-amber-300">
+                    Chạm {Math.floor(room.rules.totalRounds / 2) + 1}/{room.rules.totalRounds}
+                  </span>
+                </div>
+                <div className="flex gap-1 mb-1.5">
+                  {[1, 3, 5, 7].map((r) => (
                     <button
                       key={r}
                       disabled={!isHost}
@@ -1439,6 +1474,39 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       BO{r}
                     </button>
                   ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-slate-400 mr-1">Custom:</span>
+                  <button
+                    type="button"
+                    disabled={!isHost || room.rules.totalRounds <= 1}
+                    onClick={() => updateRule({ totalRounds: Math.max(1, room.rules.totalRounds - 1) })}
+                    className="w-7 h-7 rounded bg-[#0F131F] border border-slate-700 text-xs font-bold text-slate-200 disabled:opacity-40"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    disabled={!isHost}
+                    value={room.rules.totalRounds}
+                    onChange={(e) => {
+                      const n = Math.floor(Number(e.target.value));
+                      if (Number.isFinite(n)) {
+                        updateRule({ totalRounds: Math.max(1, Math.min(15, n)) });
+                      }
+                    }}
+                    className="w-12 h-7 text-center bg-[#0B0D14] border border-slate-700 rounded text-xs font-mono-num font-bold text-white outline-none disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    disabled={!isHost || room.rules.totalRounds >= 15}
+                    onClick={() => updateRule({ totalRounds: Math.min(15, room.rules.totalRounds + 1) })}
+                    className="w-7 h-7 rounded bg-[#0F131F] border border-slate-700 text-xs font-bold text-slate-200 disabled:opacity-40"
+                  >
+                    +
+                  </button>
                 </div>
               </div>
 

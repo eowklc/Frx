@@ -8,6 +8,7 @@ import { CreditsScreen, StatisticsScreen } from './components/StatsAndCredits';
 import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
 import { OnlineLobby } from './components/OnlineLobby';
+import { ComboHighlightModal } from './components/ComboHighlightModal';
 import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
@@ -26,6 +27,7 @@ import {
   WEEKLY_MISSIONS,
 } from './game/missions';
 import {
+  ComboHighlightClip,
   GameSettings,
   MatchConfig,
   MatchResult,
@@ -106,6 +108,8 @@ export default function App() {
   const [onlineNames, setOnlineNames] = useState<{ hostName: string; guestName: string } | undefined>(
     undefined
   );
+  const [latestHighlights, setLatestHighlights] = useState<ComboHighlightClip[]>([]);
+  const [showHighlightModal, setShowHighlightModal] = useState(false);
 
   // Clean ?room= param from URL bar once read
   useEffect(() => {
@@ -346,6 +350,9 @@ export default function App() {
   };
 
   const handleMatchFinishSave = (result: MatchResult) => {
+    if (result.highlights && result.highlights.length > 0) {
+      setLatestHighlights(result.highlights);
+    }
     setSaveData((prev) => {
       const nextAch = Array.from(
         new Set([...prev.stats.unlockedAchievements, ...result.unlockedAchievements])
@@ -600,6 +607,8 @@ export default function App() {
         coins={saveData.coins}
         claimableMissionsCount={countClaimableMissions(saveData.missions)}
         soundEnabled={saveData.settings.soundEnabled}
+        latestHighlightsCount={latestHighlights.length}
+        onOpenHighlights={() => setShowHighlightModal(true)}
         onToggleSound={handleToggleSound}
         onNavigate={setScreen}
       />
@@ -609,6 +618,13 @@ export default function App() {
   return (
     <ErrorBoundary onResetScreen={() => setScreen('menu')}>
       {renderScreen()}
+      {showHighlightModal && latestHighlights.length > 0 && (
+        <ComboHighlightModal
+          clips={latestHighlights}
+          graphicsQuality={saveData.settings.graphicsQuality}
+          onClose={() => setShowHighlightModal(false)}
+        />
+      )}
     </ErrorBoundary>
   );
 }

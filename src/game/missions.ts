@@ -33,6 +33,8 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'gojo', name: 'Gojo', title: 'Chú Thuật Sư Vô Hạ Hạn' },
   { id: 'sukuna', name: 'Sukuna', title: 'Nguyền Vương Tái Lâm' },
   { id: 'megumi', name: 'Megumi', title: 'Thập Chủng Ảnh Pháp' },
+  { id: 'xi_beo', name: 'Xị Béo', title: 'Đại Ca Ăn Vặt' },
+  { id: 'goat', name: 'Goat', title: 'Chiến Dê Đỉnh Núi' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -517,10 +519,9 @@ function selectMissionsForPeriod(
     [restSlice[i], restSlice[j]] = [restSlice[j], restSlice[i]];
   }
 
-  const mixed =
-    frequency === 'daily'
-      ? [...coreSlice.slice(0, 4), ...restSlice.slice(0, 6)]
-      : [...coreSlice.slice(0, 18), ...restSlice.slice(0, 32)];
+  const coreQuota = Math.max(1, Math.round(count * 0.4));
+  const restQuota = Math.max(0, count - coreQuota);
+  const mixed = [...coreSlice.slice(0, coreQuota), ...restSlice.slice(0, restQuota)];
 
   // Final deterministic shuffle of chosen slice
   for (let i = mixed.length - 1; i > 0; i--) {
@@ -567,11 +568,11 @@ export function getWeeklyPeriodKey(date = new Date()): string {
 }
 
 export function getDailyMissions(periodKey = getDailyPeriodKey()): MissionDef[] {
-  return selectMissionsForPeriod('daily', periodKey, 10);
+  return selectMissionsForPeriod('daily', periodKey, 4);
 }
 
 export function getWeeklyMissions(periodKey = getWeeklyPeriodKey()): MissionDef[] {
-  return selectMissionsForPeriod('weekly', periodKey, 50);
+  return selectMissionsForPeriod('weekly', periodKey, 10);
 }
 
 export const DAILY_MISSIONS: MissionDef[] = getDailyMissions();
