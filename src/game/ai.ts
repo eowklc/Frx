@@ -162,6 +162,14 @@ export class BotController {
         Math.random() < 0.55 * diffScale
       ) {
         out.skill3 = true; // Sukuna Counter!
+      } else if (
+        self.def.id === 'banana_guy' &&
+        self.isRageActive &&
+        self.skillCooldowns[2] <= 0 &&
+        self.bananaPeelArmorTimer <= 0 &&
+        Math.random() < 0.6 * diffScale
+      ) {
+        out.skill3 = true; // Banana Peel Armor counter-stun!
       } else if (Math.random() < 0.65 * diffScale) {
         this.wantBlock = true;
         this.blockTimer = difficulty === 'expert' ? 0.38 : 0.55;
@@ -184,7 +192,7 @@ export class BotController {
       }
     }
 
-    // 4. Special handling for Bò Chiến Binh Milk Beam charge (3s)
+    // 4. Special handling for Bò Chiến Binh Milk Beam charge (2s)
     if (self.def.id === 'bo_chien_binh' && this.holdingMilkCharge) {
       this.milkHoldElapsed += dt;
       out.skill1 = true;
@@ -194,7 +202,7 @@ export class BotController {
         (!oppInvisible && dist < 95 && opp.stunTimer <= 0 && opp.rootTimer <= 0 && difficulty !== 'easy') ||
         self.stunTimer > 0 ||
         self.boBeamLockTimer > 0 ||
-        self.milkCharge >= 3
+        self.milkCharge >= 2
       ) {
         this.holdingMilkCharge = false;
         this.milkHoldElapsed = 0;
@@ -276,9 +284,15 @@ export class BotController {
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const boBeamSkillsLocked =
           self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0;
+        const bananaGreenLocked =
+          self.def.id === 'banana_guy' && self.greenBananaTimer > 0;
+        const bananaRageC1Locked =
+          self.def.id === 'banana_guy' && self.isRageActive && self.bananaBunchActive;
+        const bananaRageC2Locked =
+          self.def.id === 'banana_guy' && self.isRageActive && self.bananaBunchDepleted;
         const skillReady = [
-          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[0] <= 0,
-          !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[1] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && !bananaGreenLocked && !bananaRageC1Locked && self.skillCooldowns[0] <= 0,
+          !gojoSkillsLocked && !boBeamSkillsLocked && !bananaGreenLocked && !bananaRageC2Locked && self.skillCooldowns[1] <= 0,
           !gojoSkillsLocked && !boBeamSkillsLocked && self.skillCooldowns[2] <= 0,
         ];
 
@@ -498,6 +512,35 @@ export class BotController {
               out.skill1 = true; // Đàn dê con!
               choseSkill = true;
             }
+          } else if (self.def.id === 'banana_guy') {
+            if (self.isRageActive) {
+              if (!self.bananaBunchActive && skillReady[0] && Math.random() < 0.5) {
+                out.skill1 = true; // Hóa 1 Nải Chuối!
+                choseSkill = true;
+              } else if (self.bananaBunchActive && skillReady[1] && dist < 580) {
+                out.skill2 = true; // Xả 8 quả chuối!
+                choseSkill = true;
+              } else if (!self.bananaBunchActive && skillReady[1] && Math.abs(dy) < 95 && dist < 660 && Math.random() < 0.65) {
+                out.skill2 = true; // Laser Sữa Chuối Lắc!
+                choseSkill = true;
+              } else if (skillReady[2] && self.bananaPeelArmorTimer <= 0 && dist < 240) {
+                out.skill3 = true; // Giáp Vỏ Chuối!
+                choseSkill = true;
+              }
+            } else {
+              const safeToRoll =
+                self.x > 250 && self.x < map.worldWidth - 250 && Math.abs(dy) < 88 && dist < 380;
+              if (skillReady[2] && self.hp < self.maxHp * 0.55 && dist < 230) {
+                out.skill3 = true; // Hóa Chuối Xanh -70% DMG!
+                choseSkill = true;
+              } else if (skillReady[1] && safeToRoll && Math.random() < 0.52) {
+                out.skill2 = true; // Quả Cầu Chuối Lăn!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 540) {
+                out.skill1 = true; // Bắn Chuối!
+                choseSkill = true;
+              }
+            }
           } else {
             // General skill selection by range
             const canMahoCopy =
@@ -543,6 +586,7 @@ export class BotController {
       if (
         !(self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5) &&
         !(self.def.id === 'bo_chien_binh' && self.boBeamLockTimer > 0) &&
+        !(self.def.id === 'banana_guy' && (self.greenBananaTimer > 0 || (self.isRageActive && self.bananaBunchActive))) &&
         self.skillCooldowns[0] <= 0 &&
         Math.random() < 0.6 * diffScale
       ) {

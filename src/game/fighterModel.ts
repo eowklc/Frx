@@ -33,6 +33,9 @@ export interface ActiveBeam {
   color: string;
   skillId: string;
   castId?: number;
+  startedAt?: number;
+  clashLocked?: boolean;
+  clashResolved?: boolean;
 }
 
 export interface FighterSnapshot {
@@ -75,6 +78,11 @@ export interface FighterEntity {
   thornReflectPct: number;
   critDamageBonus: number;
   hpRegenPerSec: number;
+  antiHealPct: number;
+  armorPiercePct: number;
+  executeDmgPct: number;
+  skillDmgPct: number;
+  startingRage: number;
 
   // Rage
   rage: number; // 0..100
@@ -125,6 +133,8 @@ export interface FighterEntity {
   sleepTimer: number;
   freezeTimer: number;
   timeStopTimer: number;
+  antiHealTimer: number;
+  antiHealFactor: number;
 
   // Character-Specific Mechanics
   tankerTimer: number; // BảoC V
@@ -138,7 +148,7 @@ export interface FighterEntity {
   rollingTimer: number; // BảoC X
   shadowExecTimer: number; // Ninja V delayed assassination
   shadowExecCastId: number;
-  milkCharge: number; // Bò Chiến Binh X hold (0..3)
+  milkCharge: number; // Bò Chiến Binh X hold (0..2)
   boBeamLockTimer: number; // Bò Chiến Binh 5s skill lock after firing Beam Sữa
   activeBeam: ActiveBeam | null;
   copiedSkill: { sourceCharId: string; slot: 0 | 1 | 2; name: string } | null;
@@ -181,6 +191,15 @@ export interface FighterEntity {
   xiBeoBlinkTimer: number;
   xiBeoBlinkRemaining: number;
   xiBeoBlinkCastId: number;
+  bananaPeelTimer: number;
+  bananaBodyMissing: boolean;
+  bananaBowTimer: number;
+  bananaBallTimer: number;
+  bananaBallCastId: number;
+  greenBananaTimer: number;
+  bananaBunchActive: boolean;
+  bananaBunchDepleted: boolean;
+  bananaPeelArmorTimer: number;
 
   // Match Stats
   roundsWon: number;

@@ -7,6 +7,8 @@ import {
   getAccessoryUpgradeCost,
   getCharacterLevelScale,
   getCharacterUpgradeCost,
+  hasAffordableAccessory,
+  hasAffordableCharacter,
   MAX_ACCESSORY_LEVEL,
   MAX_CHARACTER_LEVEL,
 } from '../game/shopData';
@@ -51,6 +53,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     ...CHARACTERS.filter((c) => c.category === 'shop'),
     ...CHARACTERS.filter((c) => c.category === 'starter'),
   ];
+  const hasAffordableChar = hasAffordableCharacter(coins, unlockedCharacters, CHARACTERS);
+  const hasAffordableAcc = hasAffordableAccessory(coins, unlockedAccessories);
 
   return (
     <div className="min-h-[100dvh] bg-[#0B0D14] text-slate-100 p-3.5 sm:p-6 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col max-w-7xl mx-auto">
@@ -89,7 +93,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               soundEngine.playSfx('click');
               setTab('characters');
             }}
-            className={`px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
+            className={`relative px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
               tab === 'characters'
                 ? 'bg-amber-500 text-slate-950'
                 : 'text-slate-300 hover:text-white'
@@ -97,13 +101,21 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
             Characters ({orderedCharacters.length})
+            {hasAffordableChar && (
+              <span
+                aria-label="Có nhân vật đủ tiền mua"
+                className="w-4 h-4 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-black flex items-center justify-center ring-2 ring-[#141824] animate-pulse shrink-0"
+              >
+                !
+              </span>
+            )}
           </button>
           <button
             onClick={() => {
               soundEngine.playSfx('click');
               setTab('accessories');
             }}
-            className={`px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
+            className={`relative px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 sm:gap-2 ${
               tab === 'accessories'
                 ? 'bg-amber-500 text-slate-950'
                 : 'text-slate-300 hover:text-white'
@@ -111,6 +123,14 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           >
             <Shield className="w-4 h-4 shrink-0" />
             Accessories ({ACCESSORIES.length})
+            {hasAffordableAcc && (
+              <span
+                aria-label="Có phụ kiện đủ tiền mua"
+                className="w-4 h-4 rounded-full bg-red-600 text-white font-mono-num text-[10px] font-black flex items-center justify-center ring-2 ring-[#141824] animate-pulse shrink-0"
+              >
+                !
+              </span>
+            )}
           </button>
         </div>
       </header>
@@ -124,14 +144,22 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
             const upgradeCost = getCharacterUpgradeCost(char, level);
             const scale = getCharacterLevelScale(owned ? level : 1);
             const nextScale = getCharacterLevelScale(Math.min(MAX_CHARACTER_LEVEL, level + 1));
-            const canAfford = coins >= char.price;
+            const canAfford = !owned && char.price > 0 && coins >= char.price;
             const canUpgrade = owned && !isMaxLevel && coins >= upgradeCost;
 
             return (
               <div
                 key={char.id}
-                className="bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4"
+                className="relative bg-[#141824] border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4"
               >
+                {canAfford && (
+                  <span
+                    aria-label="Đủ tiền mua nhân vật này"
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white font-mono-num text-xs font-black flex items-center justify-center shadow-lg shadow-red-600/50 ring-2 ring-[#0B0D14] animate-pulse"
+                  >
+                    !
+                  </span>
+                )}
                 <div className="flex gap-4">
                   <div className="bg-[#0B0D14] border border-slate-800 rounded-lg p-2 shrink-0">
                     <CanvasCharacterPreview charId={char.id} width={92} height={92} />
@@ -251,7 +279,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               const level = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, accessoryLevels[acc.id] || 1));
               const isMaxLevel = level >= MAX_ACCESSORY_LEVEL;
               const upgradeCost = getAccessoryUpgradeCost(acc, level);
-              const canAfford = coins >= acc.price;
+              const canAfford = !owned && coins >= acc.price;
               const canUpgrade = owned && !isMaxLevel && coins >= upgradeCost;
               const currentList = equipTarget === 0 ? equippedP1 : equippedP2;
               const isEquipped = currentList.includes(acc.id);
@@ -259,8 +287,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               return (
                 <div
                   key={acc.id}
-                  className="bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-4"
+                  className="relative bg-[#141824] border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-4"
                 >
+                  {canAfford && (
+                    <span
+                      aria-label="Đủ tiền mua phụ kiện này"
+                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white font-mono-num text-xs font-black flex items-center justify-center shadow-lg shadow-red-600/50 ring-2 ring-[#0B0D14] animate-pulse"
+                    >
+                      !
+                    </span>
+                  )}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span

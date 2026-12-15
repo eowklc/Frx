@@ -118,6 +118,51 @@ export const ACCESSORIES: AccessoryDef[] = [
     color: '#60A5FA',
     bonuses: { hpRegenPerSec: 6 },
   },
+  {
+    id: 'acc_cursed_seal',
+    name: 'Ấn Đoạt Sinh',
+    category: 'relic',
+    price: 360,
+    description: 'Đòn đánh và kỹ năng gây Vết Thương Sâu trong 4 giây, giảm mạnh khả năng hồi máu và hút máu của đối thủ.',
+    color: '#84CC16',
+    bonuses: { antiHealPct: 0.36 },
+  },
+  {
+    id: 'acc_armor_breaker',
+    name: 'Mũi Khoan Phá Giáp',
+    category: 'weapon',
+    price: 330,
+    description: 'Xuyên thủng một phần giáp phòng thủ của đối thủ và tăng nhẹ sát thương đầu ra.',
+    color: '#F97316',
+    bonuses: { armorPiercePct: 0.25, damagePct: 0.04 },
+  },
+  {
+    id: 'acc_assassin_dagger',
+    name: 'Dao Găm Kết Liễu',
+    category: 'weapon',
+    price: 380,
+    description: 'Gây thêm sát thương kết liễu khi mục tiêu dưới 45% HP kèm tỷ lệ Chí mạng.',
+    color: '#FB7185',
+    bonuses: { executeDmgPct: 0.14, critRatePct: 0.05 },
+  },
+  {
+    id: 'acc_arcane_orb',
+    name: 'Ngọc Khuếch Đại',
+    category: 'charm',
+    price: 350,
+    description: 'Cường hóa sát thương của toàn bộ kỹ năng và giảm nhẹ thời gian hồi chiêu.',
+    color: '#8B5CF6',
+    bonuses: { skillDmgPct: 0.10, cooldownReductionPct: 0.05 },
+  },
+  {
+    id: 'acc_war_horn',
+    name: 'Tù Và Khai Cuộc',
+    category: 'ring',
+    price: 300,
+    description: 'Khởi đầu mỗi Round với lượng Nộ tích sẵn và tăng tốc độ tích Nộ.',
+    color: '#FBBF24',
+    bonuses: { startingRage: 25, rageGainPct: 0.10 },
+  },
 ];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
@@ -231,6 +276,26 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
   if (acc.bonuses.thornReflectPct) parts.push(`Phản ${(acc.bonuses.thornReflectPct * scale * 100).toFixed(1)}% Sát thương`);
   if (acc.bonuses.critDamagePct) parts.push(`+${(acc.bonuses.critDamagePct * scale * 100).toFixed(1)}% Sát thương Crit`);
   if (acc.bonuses.hpRegenPerSec) parts.push(`+${(acc.bonuses.hpRegenPerSec * scale).toFixed(1)} HP/giây`);
+  if (acc.bonuses.antiHealPct) {
+    const val = Math.min(0.85, acc.bonuses.antiHealPct * scale);
+    parts.push(`-${(val * 100).toFixed(1)}% Hồi máu & Hút máu địch (4s)`);
+  }
+  if (acc.bonuses.armorPiercePct) {
+    const val = Math.min(0.75, acc.bonuses.armorPiercePct * scale);
+    parts.push(`Xuyên ${(val * 100).toFixed(1)}% Giáp`);
+  }
+  if (acc.bonuses.executeDmgPct) {
+    const val = Math.min(0.45, acc.bonuses.executeDmgPct * scale);
+    parts.push(`+${(val * 100).toFixed(1)}% ST Kết Liễu (<45% HP)`);
+  }
+  if (acc.bonuses.skillDmgPct) {
+    const val = Math.min(0.35, acc.bonuses.skillDmgPct * scale);
+    parts.push(`+${(val * 100).toFixed(1)}% ST Kỹ Năng`);
+  }
+  if (acc.bonuses.startingRage) {
+    const val = Math.min(85, Math.round(acc.bonuses.startingRage * scale));
+    parts.push(`+${val} Nộ đầu Round`);
+  }
   return parts.join(' · ');
 }
 
@@ -261,3 +326,23 @@ export function getCharacterLevelScale(level: number): {
   }
   return { hpMult: 1, dmgMult: 1, defMult: 1, spdMult: 1 };
 }
+
+export function hasAffordableCharacter(
+  coins: number,
+  unlockedCharacters: string[],
+  characters: CharacterDef[]
+): boolean {
+  return characters.some(
+    (c) => !unlockedCharacters.includes(c.id) && c.price > 0 && coins >= c.price
+  );
+}
+
+export function hasAffordableAccessory(
+  coins: number,
+  unlockedAccessories: string[]
+): boolean {
+  return ACCESSORIES.some(
+    (a) => !unlockedAccessories.includes(a.id) && coins >= a.price
+  );
+}
+

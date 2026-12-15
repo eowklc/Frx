@@ -282,6 +282,11 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     thornReflectPct: 0,
     critDamageBonus: 0,
     hpRegenPerSec: 0,
+    antiHealPct: 0,
+    armorPiercePct: 0,
+    executeDmgPct: 0,
+    skillDmgPct: 0,
+    startingRage: 0,
     rage: nf.rage,
     isRageActive: nf.isRageActive,
     rageRemaining: nf.rageRemaining,
@@ -331,6 +336,8 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     poisonTimer: nf.poisonTimer || 0,
     poisonDps: 0,
     sleepTimer: nf.sleepTimer || 0,
+    antiHealTimer: nf.antiHealTimer || 0,
+    antiHealFactor: nf.antiHealFactor || 0,
     freezeTimer: nf.freezeTimer,
     timeStopTimer: nf.timeStopTimer,
     tankerTimer: nf.tankerTimer,
@@ -356,7 +363,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
           damagePerSecond: 0,
           tickAccum: 0,
           color: nf.activeBeam.color,
-          skillId: 'bo_milk_beam',
+          skillId: nf.activeBeam.skillId || 'bo_milk_beam',
         }
       : null,
     copiedSkill: null,
@@ -399,6 +406,15 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     baocSlamActive: false,
     baocSlamCastId: 0,
     baocSlamHitAny: false,
+    bananaPeelTimer: 0,
+    bananaBodyMissing: Boolean(nf.bananaBodyMissing),
+    bananaBowTimer: nf.bananaBowTimer || 0,
+    bananaBallTimer: nf.bananaBallTimer || 0,
+    bananaBallCastId: 0,
+    greenBananaTimer: nf.greenBananaTimer || 0,
+    bananaBunchActive: Boolean(nf.bananaBunchActive),
+    bananaBunchDepleted: Boolean(nf.bananaBunchDepleted),
+    bananaPeelArmorTimer: nf.bananaPeelArmorTimer || 0,
     roundsWon: nf.roundsWon,
     damageDealt: nf.damageDealt,
     maxCombo: nf.maxCombo,
@@ -479,6 +495,8 @@ export function applyReplayFrameToEntities(
     f.burnTimer = nf.burnTimer;
     f.poisonTimer = nf.poisonTimer || 0;
     f.sleepTimer = nf.sleepTimer || 0;
+    f.antiHealTimer = nf.antiHealTimer || 0;
+    f.antiHealFactor = nf.antiHealFactor || 0;
     f.freezeTimer = nf.freezeTimer;
     f.timeStopTimer = nf.timeStopTimer;
     f.tankerTimer = nf.tankerTimer;
@@ -496,6 +514,13 @@ export function applyReplayFrameToEntities(
     f.lmsTimer = nf.lmsTimer;
     f.chiliTimer = nf.chiliTimer;
     f.rollingTimer = nf.rollingTimer;
+    f.bananaBodyMissing = Boolean(nf.bananaBodyMissing);
+    f.bananaBowTimer = nf.bananaBowTimer || 0;
+    f.bananaBallTimer = nf.bananaBallTimer || 0;
+    f.greenBananaTimer = nf.greenBananaTimer || 0;
+    f.bananaBunchActive = Boolean(nf.bananaBunchActive);
+    f.bananaBunchDepleted = Boolean(nf.bananaBunchDepleted);
+    f.bananaPeelArmorTimer = nf.bananaPeelArmorTimer || 0;
     f.milkCharge = nf.milkCharge;
     f.activeBeam = nf.activeBeam
       ? {
@@ -507,7 +532,7 @@ export function applyReplayFrameToEntities(
           damagePerSecond: 0,
           tickAccum: 0,
           color: nf.activeBeam.color,
-          skillId: 'bo_milk_beam',
+          skillId: nf.activeBeam.skillId || 'bo_milk_beam',
         }
       : null;
     f.roundsWon = nf.roundsWon;

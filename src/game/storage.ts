@@ -115,6 +115,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     unlockedAchievements: [],
   },
   missions: createInitialMissionState(),
+  redeemedCodes: [],
 };
 
 export function loadSaveData(): SaveData {
@@ -242,6 +243,9 @@ export function loadSaveData(): SaveData {
           : [],
       },
       missions: syncMissionPeriods(parsed.missions),
+      redeemedCodes: Array.isArray(parsed.redeemedCodes)
+        ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
+        : [],
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

@@ -2,6 +2,7 @@ export type GameMode =
   | 'vs_bot'
   | 'boss'
   | 'local_1v1'
+  | 'practice'
   | 'online_host'
   | 'online_guest'
   | 'online_spectator';
@@ -121,6 +122,11 @@ export interface AccessoryDef {
     thornReflectPct?: number;
     critDamagePct?: number;
     hpRegenPerSec?: number;
+    antiHealPct?: number;
+    armorPiercePct?: number;
+    executeDmgPct?: number;
+    skillDmgPct?: number;
+    startingRage?: number;
   };
 }
 
@@ -199,7 +205,7 @@ export interface MapDef {
   allowedWeathers: WeatherType[];
   platforms: PlatformRect[];
   vines?: VineDef[];
-  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak';
+  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak' | 'training';
 }
 
 export interface TeamFighterConfig {
@@ -260,7 +266,7 @@ export interface FighterHudSnapshot {
   comboCount: number;
   comboMultiplier: number;
   buffs: BuffInstance[];
-  milkCharge: number; // 0..3 for Bò Chiến Binh
+  milkCharge: number; // 0..2 for Bò Chiến Binh
   copiedSkillName: string | null; // for Mahoraga
   copyReadySkills?: string[]; // for Mahoraga (skills hit 5+ times)
   copyLockedThisRound?: boolean; // for Mahoraga (1 copied skill per round, locked for rest of round after use)
@@ -427,6 +433,7 @@ export interface SaveData {
   settings: GameSettings;
   stats: PlayerStats;
   missions: MissionState;
+  redeemedCodes?: string[];
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -536,6 +543,15 @@ export interface NetFighterState {
   chiliTimer: number;
   rollingTimer: number;
   milkCharge: number;
+  antiHealTimer?: number;
+  antiHealFactor?: number;
+  bananaBodyMissing?: boolean;
+  bananaBowTimer?: number;
+  bananaBallTimer?: number;
+  greenBananaTimer?: number;
+  bananaBunchActive?: boolean;
+  bananaBunchDepleted?: boolean;
+  bananaPeelArmorTimer?: number;
   activeBeam: {
     timer: number;
     maxTimer: number;
@@ -543,6 +559,7 @@ export interface NetFighterState {
     length: number;
     thickness: number;
     color: string;
+    skillId?: string;
   } | null;
   copiedSkillName: string | null;
   copyReadySkills: string[];

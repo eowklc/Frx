@@ -35,6 +35,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'megumi', name: 'Megumi', title: 'Thập Chủng Ảnh Pháp' },
   { id: 'xi_beo', name: 'Xị Béo', title: 'Đại Ca Ăn Vặt' },
   { id: 'goat', name: 'Goat', title: 'Chiến Dê Đỉnh Núi' },
+  { id: 'banana_guy', name: 'Banana Guy', title: 'Chiến Thần Vỏ Chuối' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -557,6 +558,7 @@ export function applyMatchToMissions(prevState: MissionState, result: MatchResul
 
   // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
   if (
+    result.mode === 'practice' ||
     result.mode === 'local_1v1' ||
     result.mode === 'online_host' ||
     result.mode === 'online_guest' ||

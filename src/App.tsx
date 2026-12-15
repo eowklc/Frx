@@ -9,6 +9,7 @@ import { MissionsScreen } from './components/MissionsScreen';
 import { BattleArena } from './components/BattleArena';
 import { OnlineLobby } from './components/OnlineLobby';
 import { ComboHighlightModal } from './components/ComboHighlightModal';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { CHARACTERS } from './game/characters';
 import { loadSaveData, persistSaveData, STARTER_CHARACTER_IDS } from './game/storage';
 import { soundEngine } from './game/audio';
@@ -18,6 +19,8 @@ import {
   ACHIEVEMENTS,
   getAccessoryUpgradeCost,
   getCharacterUpgradeCost,
+  hasAffordableAccessory,
+  hasAffordableCharacter,
   MAX_ACCESSORY_LEVEL,
   MAX_CHARACTER_LEVEL,
 } from './game/shopData';
@@ -112,6 +115,25 @@ export default function App() {
   );
   const [latestHighlights, setLatestHighlights] = useState<ComboHighlightClip[]>([]);
   const [showHighlightModal, setShowHighlightModal] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const code = new URLSearchParams(window.location.search).get('room');
+      if (code && code.trim().length >= 4) return false;
+      return localStorage.getItem('chaos_arena_whats_new_v5') !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const closeWhatsNew = () => {
+    setShowWhatsNew(false);
+    try {
+      localStorage.setItem('chaos_arena_whats_new_v5', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   // Clean ?room= param from URL bar once read
   useEffect(() => {
@@ -379,6 +401,9 @@ export default function App() {
   };
 
   const handleMatchFinishSave = (result: MatchResult) => {
+    if (result.mode === 'practice') {
+      return;
+    }
     if (result.highlights && result.highlights.length > 0) {
       setLatestHighlights(result.highlights);
     }
@@ -612,6 +637,7 @@ export default function App() {
       return (
         <CreditsScreen
           coins={saveData.coins}
+          redeemedCodes={saveData.redeemedCodes || []}
           onAddCoins={(amount) =>
             setSaveData((prev) => ({
               ...prev,
@@ -622,18 +648,40 @@ export default function App() {
               },
             }))
           }
+          onRedeemCode={(code, reward) =>
+            setSaveData((prev) => {
+              const prevCodes = prev.redeemedCodes || [];
+              if (prevCodes.includes(code)) return prev;
+              return {
+                ...prev,
+                coins: prev.coins + reward,
+                redeemedCodes: [...prevCodes, code],
+                stats: {
+                  ...prev.stats,
+                  totalCoinsEarned: prev.stats.totalCoinsEarned + reward,
+                },
+              };
+            })
+          }
           onBack={() => setScreen('menu')}
         />
       );
     }
 
+    const hasAffordableShopItem =
+      hasAffordableCharacter(saveData.coins, saveData.unlockedCharacters, CHARACTERS) ||
+      hasAffordableAccessory(saveData.coins, saveData.unlockedAccessories);
+
     return (
       <MainMenu
         coins={saveData.coins}
         claimableMissionsCount={countClaimableMissions(saveData.missions)}
+        hasAffordableShopItem={hasAffordableShopItem}
+        showcasePaused={showWhatsNew || showHighlightModal}
         soundEnabled={saveData.settings.soundEnabled}
         latestHighlightsCount={latestHighlights.length}
         onOpenHighlights={() => setShowHighlightModal(true)}
+        onOpenWhatsNew={() => setShowWhatsNew(true)}
         onToggleSound={handleToggleSound}
         onNavigate={setScreen}
       />
@@ -643,6 +691,15 @@ export default function App() {
   return (
     <ErrorBoundary onResetScreen={() => setScreen('menu')}>
       {renderScreen()}
+      {showWhatsNew && screen !== 'battle' && (
+        <WhatsNewModal
+          onClose={closeWhatsNew}
+          onGoToCredits={() => {
+            closeWhatsNew();
+            setScreen('credits');
+          }}
+        />
+      )}
       {showHighlightModal && latestHighlights.length > 0 && (
         <ComboHighlightModal
           clips={latestHighlights}
