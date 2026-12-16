@@ -120,7 +120,7 @@ export default function App() {
     try {
       const code = new URLSearchParams(window.location.search).get('room');
       if (code && code.trim().length >= 4) return false;
-      return localStorage.getItem('chaos_arena_whats_new_v5') !== '1';
+      return localStorage.getItem('chaos_arena_whats_new_v5_binh') !== '1';
     } catch {
       return false;
     }
@@ -129,7 +129,7 @@ export default function App() {
   const closeWhatsNew = () => {
     setShowWhatsNew(false);
     try {
-      localStorage.setItem('chaos_arena_whats_new_v5', '1');
+      localStorage.setItem('chaos_arena_whats_new_v5_binh', '1');
     } catch {
       // Ignore storage errors
     }

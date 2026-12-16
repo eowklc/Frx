@@ -83,7 +83,8 @@ export interface Projectile {
     | 'mouth_wave'
     | 'banana_proj'
     | 'banana_splat'
-    | 'shockwave';
+    | 'shockwave'
+    | 'binh_sleep_wave';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -95,6 +96,8 @@ export interface Projectile {
   burnDuration?: number;
   poisonDuration?: number;
   freezeDuration?: number;
+  sleepDuration?: number;
+  sleepNoHeal?: boolean;
   pullToOwner?: boolean;
   grabThrow?: boolean;
   homing?: boolean;
@@ -514,6 +517,8 @@ export class ParticlePool {
         pr.burnDuration = undefined;
         pr.poisonDuration = undefined;
         pr.freezeDuration = undefined;
+        pr.sleepDuration = undefined;
+        pr.sleepNoHeal = false;
         pr.pullToOwner = false;
         pr.grabThrow = false;
         pr.homing = false;

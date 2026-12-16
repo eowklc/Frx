@@ -9,6 +9,18 @@ interface WhatsNewModalProps {
 
 const UPDATE_ITEMS = [
   {
+    badge: 'NHÂN VẬT MỚI · UPDATE 5',
+    badgeClass: 'bg-red-500/20 border-red-400/50 text-red-300',
+    title: 'Bình Tubi — Kẻ Thích Nghi Laser Đỏ',
+    details: [
+      'Nội tại: Nhảy cao vượt trội hơn mọi đấu sĩ khác; phân tích chiêu thức mỗi khi nhận sát thương — đủ 36 lần thích nghi sẽ tự động phản ngược chiêu địch trả lại!',
+      'Chiêu 1: Nhảy vọt lên không trung và tạo sóng xung kích càn quét toàn bộ sàn đấu.',
+      'Chiêu 2: Bắn tia Laser Đỏ thẳng tới cuối map; nếu bấm ngay sau Chiêu 1 trên không sẽ tự động ngắm bắn tia Laser chéo xuống đầu đối thủ!',
+      'Chiêu 3: Tàng hình dịch chuyển ra sau lưng đối phương, đẩy lùi mạnh và gây Choáng.',
+      'Nộ: Chiêu 1 bắn Laser Đỏ ngang cả 2 phía; Chiêu 2 tự phát nổ diện rộng sát thương cực lớn (mất 40% máu dựa trên máu gốc); Chiêu 3 tung sóng khiến đối phương Ngủ say nhưng không được hồi máu.',
+    ],
+  },
+  {
     badge: 'NHÂN VẬT MỚI',
     badgeClass: 'bg-yellow-500/20 border-yellow-400/50 text-yellow-300',
     title: 'Banana Guy — Chiến Thần Vỏ Chuối',
@@ -77,7 +89,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
   const handleCopy = () => {
     soundEngine.playSfx('click');
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText('UPDATE 5').catch(() => {});
+      navigator.clipboard.writeText('CHUNGMAYGAY').catch(() => {});
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -146,14 +158,15 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
               </div>
               <div className="space-y-0.5">
                 <div className="text-xs font-bold uppercase text-amber-300">
-                  Giftcode Quà Tặng Update 5 (+300 Xu)
+                  Giftcode Quà Tặng Update 5 (+1,000 Xu)
                 </div>
                 <div className="text-xs text-slate-300">
                   Nhập mã{' '}
                   <strong className="font-mono-num text-white bg-slate-900 px-2 py-0.5 rounded border border-amber-400/40">
-                    UPDATE 5
+                    CHUNGMAYGAY
                   </strong>{' '}
-                  tại mục <strong>Credits</strong> để nhận ngay <strong>300 Xu</strong>!
+                  tại mục <strong>Credits</strong> để nhận ngay <strong>1,000 Xu</strong>! (Mã cũ{' '}
+                  <span className="font-mono-num text-amber-200">UPDATE 5</span> vẫn nhận +300 Xu)
                 </div>
               </div>
             </div>

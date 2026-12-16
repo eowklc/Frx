@@ -274,6 +274,8 @@ export interface FighterHudSnapshot {
   adaptedSkillNames: string[]; // for Mahoraga
   isInvisible: boolean;
   infinityTimer?: number;
+  binhAnalyzeHits?: number;
+  binhAnalyzeReady?: boolean;
   roundsWon: number;
   team?: 0 | 1;
   fighterIndex?: number;
@@ -525,6 +527,7 @@ export interface NetFighterState {
   burnTimer: number;
   poisonTimer?: number;
   sleepTimer?: number;
+  sleepNoHeal?: boolean;
   freezeTimer: number;
   timeStopTimer: number;
   tankerTimer: number;
@@ -552,6 +555,13 @@ export interface NetFighterState {
   bananaBunchActive?: boolean;
   bananaBunchDepleted?: boolean;
   bananaPeelArmorTimer?: number;
+  binhAnalyzeHits?: number;
+  strangeIllusion?: {
+    timer: number;
+    centerX: number;
+    centerY: number;
+    teleportStep: number;
+  } | null;
   activeBeam: {
     timer: number;
     maxTimer: number;
@@ -560,6 +570,8 @@ export interface NetFighterState {
     thickness: number;
     color: string;
     skillId?: string;
+    mode?: 'single' | 'both' | 'aimed';
+    aimAngle?: number;
   } | null;
   copiedSkillName: string | null;
   copyReadySkills: string[];

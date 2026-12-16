@@ -111,6 +111,7 @@ const ALLOWED_CHARS = new Set([
   'xi_beo',
   'goat',
   'banana_guy',
+  'binh_tubi',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([

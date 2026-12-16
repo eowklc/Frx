@@ -36,6 +36,8 @@ export interface ActiveBeam {
   startedAt?: number;
   clashLocked?: boolean;
   clashResolved?: boolean;
+  mode?: 'single' | 'both' | 'aimed';
+  aimAngle?: number;
 }
 
 export interface FighterSnapshot {
@@ -131,6 +133,7 @@ export interface FighterEntity {
   poisonTimer: number;
   poisonDps: number;
   sleepTimer: number;
+  sleepNoHeal: boolean;
   freezeTimer: number;
   timeStopTimer: number;
   antiHealTimer: number;
@@ -200,6 +203,20 @@ export interface FighterEntity {
   bananaBunchActive: boolean;
   bananaBunchDepleted: boolean;
   bananaPeelArmorTimer: number;
+  strangeIllusionTimer: number;
+  strangeIllusionCenterX: number;
+  strangeIllusionCenterY: number;
+  strangeIllusionStartY: number;
+  strangeIllusionTargetIdx: number;
+  strangeIllusionTeleportStep: number;
+  strangeIllusionTick: number;
+  strangeIllusionCastId: number;
+  strangeSuspendedTimer: number;
+  binhAnalyzeHits: number;
+  binhReflectCooldown: number;
+  binhJumpLaserReady: boolean;
+  binhAmbushTimer: number;
+  binhAmbushCastId: number;
 
   // Match Stats
   roundsWon: number;

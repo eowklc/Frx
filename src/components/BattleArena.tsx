@@ -474,6 +474,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     Adapted: {hud.p1.adaptedSkillNames[0]}
                   </span>
                 )}
+                {hud.p1.id === 'binh_tubi' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-mono-num font-bold ${
+                      hud.p1.binhAnalyzeReady
+                        ? 'bg-rose-950 border-rose-400 text-rose-200'
+                        : 'bg-slate-900/90 border-cyan-500/60 text-cyan-200'
+                    }`}
+                  >
+                    {hud.p1.binhAnalyzeReady
+                      ? 'PHẢN CHIÊU (36/36)'
+                      : `Phân tích: ${hud.p1.binhAnalyzeHits ?? 0}/36`}
+                  </span>
+                )}
               </div>
               {hud.teamRed && hud.teamRed.length > 1 && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
@@ -791,6 +804,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {hud.p2.adaptedSkillNames.length > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-yellow-950 border border-yellow-400 text-yellow-200">
                     Adapted: {hud.p2.adaptedSkillNames[0]}
+                  </span>
+                )}
+                {hud.p2.id === 'binh_tubi' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border font-mono-num font-bold ${
+                      hud.p2.binhAnalyzeReady
+                        ? 'bg-rose-950 border-rose-400 text-rose-200'
+                        : 'bg-slate-900/90 border-cyan-500/60 text-cyan-200'
+                    }`}
+                  >
+                    {hud.p2.binhAnalyzeReady
+                      ? 'PHẢN CHIÊU (36/36)'
+                      : `Phân tích: ${hud.p2.binhAnalyzeHits ?? 0}/36`}
                   </span>
                 )}
               </div>

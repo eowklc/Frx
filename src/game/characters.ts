@@ -808,7 +808,7 @@ export const CHARACTERS: CharacterDef[] = [
     passiveName: 'Con Mắt Agamotto',
     passiveDesc: 'Toàn bộ phép thuật và kỹ năng của Dr. Strange hồi nhanh hơn 15% so với bình thường.',
     rageName: 'Đa Vũ Trụ Hỗn Loạn',
-    rageDesc: 'Ngưng đọng thời gian lâu hơn và Ảo Ảnh Đa Vũ Trụ tung tới 7 đòn phép thuật.',
+    rageDesc: 'Ngưng đọng thời gian lâu hơn và Ảo Ảnh Đa Vũ Trụ gây sát thương cực đại kèm kết liễu chí mạng.',
     skills: [
       {
         id: 'chro_rewind',
@@ -836,11 +836,11 @@ export const CHARACTERS: CharacterDef[] = [
         id: 'chro_rush',
         slot: 2,
         name: 'Ảo Ảnh Đa Vũ Trụ',
-        cooldown: 5.0,
+        cooldown: 7.2,
         damage: 98,
         element: 'time',
-        description: 'Mở cổng đa vũ trụ lướt qua thời gian tung 4 đòn phép Eldritch siêu tốc.',
-        rageDescription: 'Tung 7 đòn phép liên hoàn xuyên không gian.',
+        description: 'Tạo 9 ảo ảnh Dr. Strange bay quanh rồi kéo đối thủ lên trời, dịch chuyển qua lại 4 lần liên tiếp làm choáng và đánh dồn dập suốt 4 giây.',
+        rageDescription: '9 ảo ảnh tăng mạnh sát thương mỗi đòn đánh trên không và kết liễu chí mạng.',
         color: '#5EEAD4',
       },
     ],
@@ -1405,6 +1405,77 @@ export const CHARACTERS: CharacterDef[] = [
         rageDescription:
           'Khoác Giáp Vỏ Chuối trong 4.5 giây: mọi kẻ địch tấn công trúng sẽ bị Choáng ngược lại và đẩy lùi ra xa!',
         color: '#4ADE80',
+      },
+    ],
+  },
+  {
+    id: 'binh_tubi',
+    name: 'Bình Tubi',
+    title: 'Kẻ Thích Nghi Laser Đỏ',
+    archetype: 'Không Chiến · Phản Chiêu · Laser',
+    category: 'shop',
+    price: 620,
+    primaryColor: '#EF4444',
+    secondaryColor: '#1E293B',
+    accentColor: '#38BDF8',
+    isMetallic: false,
+    stats: {
+      hp: 800,
+      damage: 47,
+      defense: 17,
+      speed: 350,
+      critRate: 0.17,
+      jumpForce: 850,
+      weight: 0.96,
+    },
+    passiveName: 'Bật Nhảy Siêu Cao · Phân Tích (36)',
+    passiveDesc:
+      'Sở hữu độ bật nhảy cao nhất đấu trường. Mỗi lần nhận sát thương sẽ phân tích năng lực đối phương — sau 36 lần nhận damage thích nghi sẽ phân tích thành công và tự động phản ngược lại chiêu thức khi trúng chiêu địch!',
+    rageName: 'Hủy Diệt Toàn Diện',
+    rageDesc:
+      'Cường hóa toàn bộ 3 chiêu thức: [C1 Bắn Laser Đỏ 2 Bên Ngang] · [C2 Tự Phát Nổ Phạm Vi Rộng cực mạnh, mất 40% máu base] · [C3 Gây hiệu ứng Ngủ KHÔNG hồi máu lên đối thủ].',
+    skills: [
+      {
+        id: 'binh_leap_wave',
+        slot: 0,
+        name: 'Nhảy Xung Kích',
+        rageName: 'Song Xung Laser',
+        cooldown: 5.5,
+        damage: 92,
+        element: 'physical',
+        description:
+          'Nhảy vọt lên cực cao, đồng thời phóng ra sóng xung kích chạy dưới mặt đất xuyên toàn bộ bản đồ! Có thể nối tiếp ngay bằng Chiêu 2 trên không.',
+        rageDescription:
+          'Bắn tia Laser Đỏ đồng thời sang CẢ 2 BÊN theo chiều ngang xuyên hết bản đồ.',
+        color: '#EF4444',
+      },
+      {
+        id: 'binh_red_laser',
+        slot: 1,
+        name: 'Tia Laser Đỏ',
+        rageName: 'Tự Hủy Diệt',
+        cooldown: 6.2,
+        damage: 112,
+        element: 'chaos',
+        description:
+          'Bắn tia Laser Đỏ theo đường thẳng tới cuối bản đồ. Nếu dùng trên không ngay sau Chiêu 1 sẽ tự động ngắm bắn Laser Đỏ thẳng xuống đầu đối thủ!',
+        rageDescription:
+          'Phát nổ chính bản thân ở tầm rộng bao quát gây sát thương cực lớn, nhưng đổi lại tự mất 40% máu dựa trên máu base.',
+        color: '#DC2626',
+      },
+      {
+        id: 'binh_ambush_stun',
+        slot: 2,
+        name: 'Ẩn Thân Kích Choáng',
+        rageName: 'Ám Nhãn Ngủ Say',
+        cooldown: 7.4,
+        damage: 98,
+        element: 'shadow',
+        description:
+          'Tàng hình chớp nhoáng, xuất hiện ngay sau lưng đối phương rồi tung đòn đẩy lùi cực mạnh và gây Choáng.',
+        rageDescription:
+          'Tung sóng thôi miên khiến đối phương dính hiệu ứng Ngủ trong 3.2 giây nhưng KHÔNG được hồi máu.',
+        color: '#A855F7',
       },
     ],
   },

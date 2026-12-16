@@ -639,6 +639,7 @@ export class GameEngine {
       poisonTimer: 0,
       poisonDps: 0,
       sleepTimer: 0,
+      sleepNoHeal: false,
       freezeTimer: 0,
       timeStopTimer: 0,
       antiHealTimer: 0,
@@ -706,6 +707,20 @@ export class GameEngine {
       bananaBunchActive: false,
       bananaBunchDepleted: false,
       bananaPeelArmorTimer: 0,
+      strangeIllusionTimer: 0,
+      strangeIllusionCenterX: 0,
+      strangeIllusionCenterY: 0,
+      strangeIllusionStartY: 0,
+      strangeIllusionTargetIdx: -1,
+      strangeIllusionTeleportStep: -1,
+      strangeIllusionTick: 0,
+      strangeIllusionCastId: 0,
+      strangeSuspendedTimer: 0,
+      binhAnalyzeHits: 0,
+      binhReflectCooldown: 0,
+      binhJumpLaserReady: false,
+      binhAmbushTimer: 0,
+      binhAmbushCastId: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -788,7 +803,14 @@ export class GameEngine {
     this.previewSlot = slot;
     this.previewRage = mode === 'rage' ? true : isRage;
     this.previewPhaseTriggered = false;
-    this.previewLoopTimer = mode === 'rage' ? 3.9 : mode === 'passive' ? 3.3 : 2.9;
+    this.previewLoopTimer =
+      charId === 'chronos' && slot === 2 && mode === 'skill'
+        ? 4.6
+        : mode === 'rage'
+          ? 3.9
+          : mode === 'passive'
+            ? 3.3
+            : 2.9;
 
     this.map = getMapById('colosseum');
     this.weather = charId === 'volt' && mode === 'passive' ? 'rain' : 'sunny';
@@ -1021,6 +1043,14 @@ export class GameEngine {
         this.pool.spawnFloatingText(p1.x, p1.y - 102, 'ĐẶT VỎ CHUỐI (10s)!', '#FACC15', true, 1.08);
         break;
       }
+      case 'binh_tubi': {
+        p1.binhAnalyzeHits = 35;
+        p1.vy = -p1.jumpForce;
+        p1.grounded = false;
+        this.pool.spawnFloatingText(p1.x, p1.y - 102, 'SIÊU NHẢY & PHÂN TÍCH 35/36!', '#38BDF8', true, 1.08);
+        this.dispatchCharacterSkill(p2, p1, 'doraemon', 1, 0.45, ++this.skillCastSeq);
+        break;
+      }
       default: {
         p2.x = p1.x + 82;
         this.dispatchCharacterSkill(p1, p2, this.previewCharId, 0, 1.0, ++this.skillCastSeq);
@@ -1050,6 +1080,10 @@ export class GameEngine {
     }
     if (this.previewCharId === 'banana_guy') {
       this.dispatchCharacterSkill(p1, p2, 'banana_guy', 0, 1.0, ++this.skillCastSeq);
+      return;
+    }
+    if (this.previewCharId === 'binh_tubi') {
+      this.dispatchCharacterSkill(p1, p2, 'binh_tubi', 0, 1.0, ++this.skillCastSeq);
       return;
     }
     this.dispatchCharacterSkill(p1, p2, this.previewCharId, 0, 1.0, ++this.skillCastSeq);
@@ -1121,6 +1155,9 @@ export class GameEngine {
           p2Inp.left = p2.x > peel.x;
           p2Inp.right = p2.x < peel.x;
         }
+      } else if (this.previewCharId === 'binh_tubi' && !this.previewPhaseTriggered && p1.binhAnalyzeHits >= 36 && this.previewLoopTimer < 1.9) {
+        this.previewPhaseTriggered = true;
+        this.dispatchCharacterSkill(p2, p1, 'doraemon', 1, 0.75, ++this.skillCastSeq);
       }
     } else if (this.previewMode === 'rage') {
       if (this.previewCharId === 'gojo' && p2.hp > 0) {
@@ -1133,6 +1170,16 @@ export class GameEngine {
         this.previewPhaseTriggered = true;
         this.dispatchCharacterSkill(p1, p2, 'banana_guy', 1, 1.0, ++this.skillCastSeq);
       }
+    } else if (
+      this.previewCharId === 'binh_tubi' &&
+      this.previewSlot === 0 &&
+      !this.previewRage &&
+      !this.previewPhaseTriggered &&
+      this.previewLoopTimer < 2.25 &&
+      !p1.grounded
+    ) {
+      this.previewPhaseTriggered = true;
+      this.dispatchCharacterSkill(p1, p2, 'binh_tubi', 1, 1.0, ++this.skillCastSeq);
     } else if (
       (this.previewCharId === 'steve' && this.previewSlot === 1) ||
       (this.previewCharId === 'boomer' && this.previewSlot === 1)
@@ -1358,6 +1405,7 @@ export class GameEngine {
         burnTimer: f.burnTimer,
         poisonTimer: f.poisonTimer,
         sleepTimer: f.sleepTimer,
+        sleepNoHeal: f.sleepNoHeal,
         freezeTimer: f.freezeTimer,
         timeStopTimer: f.timeStopTimer,
         tankerTimer: f.tankerTimer,
@@ -1385,6 +1433,16 @@ export class GameEngine {
         bananaBunchActive: f.bananaBunchActive,
         bananaBunchDepleted: f.bananaBunchDepleted,
         bananaPeelArmorTimer: f.bananaPeelArmorTimer,
+        binhAnalyzeHits: f.binhAnalyzeHits,
+        strangeIllusion:
+          f.strangeIllusionTimer > 0
+            ? {
+                timer: f.strangeIllusionTimer,
+                centerX: f.strangeIllusionCenterX,
+                centerY: f.strangeIllusionCenterY,
+                teleportStep: f.strangeIllusionTeleportStep,
+              }
+            : null,
         activeBeam: f.activeBeam
           ? {
               timer: f.activeBeam.timer,
@@ -1394,6 +1452,8 @@ export class GameEngine {
               thickness: f.activeBeam.thickness,
               color: f.activeBeam.color,
               skillId: f.activeBeam.skillId,
+              mode: f.activeBeam.mode,
+              aimAngle: f.activeBeam.aimAngle,
             }
           : null,
         copiedSkillName: f.copiedSkill ? f.copiedSkill.name : null,
@@ -1596,6 +1656,7 @@ export class GameEngine {
       f.burnTimer = nf.burnTimer;
       f.poisonTimer = nf.poisonTimer || 0;
       f.sleepTimer = nf.sleepTimer || 0;
+      f.sleepNoHeal = Boolean(nf.sleepNoHeal);
       f.freezeTimer = nf.freezeTimer;
       f.timeStopTimer = nf.timeStopTimer;
       f.tankerTimer = nf.tankerTimer;
@@ -1623,6 +1684,11 @@ export class GameEngine {
       f.bananaBunchActive = Boolean(nf.bananaBunchActive);
       f.bananaBunchDepleted = Boolean(nf.bananaBunchDepleted);
       f.bananaPeelArmorTimer = nf.bananaPeelArmorTimer || 0;
+      f.binhAnalyzeHits = nf.binhAnalyzeHits || 0;
+      f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
+      f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
+      f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
+      f.strangeIllusionTeleportStep = nf.strangeIllusion?.teleportStep ?? -1;
       f.activeBeam = nf.activeBeam
         ? {
             timer: nf.activeBeam.timer,
@@ -1634,6 +1700,8 @@ export class GameEngine {
             tickAccum: 0,
             color: nf.activeBeam.color,
             skillId: nf.activeBeam.skillId || 'bo_milk_beam',
+            mode: nf.activeBeam.mode,
+            aimAngle: nf.activeBeam.aimAngle,
           }
         : null;
       f.copiedSkill = nf.copiedSkillName
@@ -2373,6 +2441,7 @@ export class GameEngine {
     f.megumiShadowCooldown = Math.max(0, f.megumiShadowCooldown - dt);
     f.vineCooldown = Math.max(0, f.vineCooldown - dt);
     f.wallCooldown = Math.max(0, f.wallCooldown - dt);
+    f.strangeSuspendedTimer = Math.max(0, f.strangeSuspendedTimer - dt);
     f.lmsTimer = Math.max(0, f.lmsTimer - dt);
     f.chiliTimer = Math.max(0, f.chiliTimer - dt);
     f.stunTimer = f.def.id === 'steve' ? 0 : Math.max(0, f.stunTimer - dt);
@@ -2385,6 +2454,7 @@ export class GameEngine {
     f.bananaBowTimer = Math.max(0, f.bananaBowTimer - dt);
     f.greenBananaTimer = Math.max(0, f.greenBananaTimer - dt);
     f.bananaPeelArmorTimer = Math.max(0, f.bananaPeelArmorTimer - dt);
+    f.binhReflectCooldown = Math.max(0, f.binhReflectCooldown - dt);
     if (f.def.id === 'banana_guy') {
       if (f.bananaBodyMissing && f.skillCooldowns[0] <= 0) {
         f.bananaBodyMissing = false;
@@ -2452,13 +2522,25 @@ export class GameEngine {
       }
     }
 
-    // Sleep Regen (Xị Béo Rage C3: 30 HP/s for 3s, cannot act while sleeping)
+    // Sleep Regen (Xị Béo Rage C3: 30 HP/s for 3s; Bình Tubi Rage C3: Sleep WITHOUT healing)
     if (f.sleepTimer > 0 && f.hp > 0) {
       const prevSleepBucket = Math.floor(f.sleepTimer * 1.4);
       f.sleepTimer = Math.max(0, f.sleepTimer - dt);
-      this.applyHeal(f, 30 * dt);
+      if (!f.sleepNoHeal) {
+        this.applyHeal(f, 30 * dt);
+      }
       if (Math.floor(f.sleepTimer * 1.4) !== prevSleepBucket) {
-        this.pool.spawnFloatingText(f.x + (Math.random() - 0.5) * 18, f.y - 95, 'Zzz +HP', '#A3E635', false, 0.85);
+        this.pool.spawnFloatingText(
+          f.x + (Math.random() - 0.5) * 18,
+          f.y - 95,
+          f.sleepNoHeal ? 'Zzz' : 'Zzz +HP',
+          f.sleepNoHeal ? '#C084FC' : '#A3E635',
+          false,
+          0.85
+        );
+      }
+      if (f.sleepTimer <= 0) {
+        f.sleepNoHeal = false;
       }
     }
 
@@ -2635,6 +2717,67 @@ export class GameEngine {
       }
     }
 
+    // Bình Tubi C3: Stealth Ambush -> Appear Behind + Knockback + Stun
+    if (f.binhAmbushTimer > 0) {
+      f.binhAmbushTimer -= dt;
+      if (f.binhAmbushTimer <= 0 && f.hp > 0) {
+        f.invisTimer = 0;
+        const ambushCastId = f.binhAmbushCastId;
+        const ambushDmg = f.def.skills[2].damage * (f.isRageActive ? 1.25 : 1) * (f.baseDamage / 47);
+        const botBlind =
+          (this.config.mode === 'vs_bot' || this.config.mode === 'boss') &&
+          f.index === 1 &&
+          opp.invisTimer > 0;
+        if (botBlind) {
+          f.x = Math.max(60, Math.min(this.map.worldWidth - 60, f.x + f.facing * 130));
+          this.playSfx('heavy');
+          this.pool.spawnSlashTrail(f.x + f.facing * 35, f.y - 45, 0, 68, '#EF4444');
+          if (Math.hypot(opp.x - f.x, opp.y - f.y) < 120) {
+            this.applyDamage(
+              f,
+              opp,
+              ambushDmg,
+              'binh_ambush_stun',
+              'shadow',
+              f.facing * 520,
+              -240,
+              false,
+              1.5,
+              true,
+              false,
+              ambushCastId
+            );
+          }
+        } else {
+          const targetSide = opp.x - opp.facing * 64;
+          f.x = Math.max(54, Math.min(this.map.worldWidth - 54, targetSide));
+          f.y = opp.y;
+          f.vx = 0;
+          f.vy = 0;
+          f.facing = opp.x >= f.x ? 1 : -1;
+          this.playSfx('heavy');
+          this.triggerShake(7, 0.18);
+          this.pool.spawnBurst(f.x, f.y - 44, 12, '#EF4444', 70, 210, 3, 7, 0.32, this.settings.graphicsQuality, 'spark', 0);
+          this.pool.spawnSlashTrail(opp.x, opp.y - 46, 0, 72, '#EF4444');
+          this.applyDamage(
+            f,
+            opp,
+            ambushDmg,
+            'binh_ambush_stun',
+            'shadow',
+            f.facing * 520,
+            -240,
+            false,
+            1.5,
+            true,
+            false,
+            ambushCastId
+          );
+          this.pool.spawnFloatingText(opp.x, opp.y - 106, 'ĐẨY LÙI & CHOÁNG!', '#EF4444', true, 1.1);
+        }
+      }
+    }
+
     // Active Beam update (Bò Chiến Binh Milk Beam)
     if (f.activeBeam) {
       f.activeBeam.timer -= dt;
@@ -2653,9 +2796,14 @@ export class GameEngine {
       }
     }
 
-    // Time-stop / Freeze / Stun / Sleep completely disables control
+    // Time-stop / Freeze / Stun / Sleep / Strange Aerial Suspension completely disables control
     const incapacitated =
-      f.stunTimer > 0 || f.freezeTimer > 0 || f.timeStopTimer > 0 || f.sleepTimer > 0 || f.hp <= 0;
+      f.stunTimer > 0 ||
+      f.freezeTimer > 0 ||
+      f.timeStopTimer > 0 ||
+      f.sleepTimer > 0 ||
+      f.strangeSuspendedTimer > 0 ||
+      f.hp <= 0;
     if (incapacitated) {
       f.isBlocking = false;
       f.attachedVineId = null;
@@ -2664,14 +2812,22 @@ export class GameEngine {
       f.milkCharge = 0;
       f.sukunaBarrageTimer = 0;
       f.sukunaBarrageKind = null;
+      f.strangeIllusionTimer = 0;
+      f.strangeIllusionTargetIdx = -1;
+      f.strangeIllusionTeleportStep = -1;
       f.xiBeoBlinkRemaining = 0;
       f.xiBeoSlamActive = false;
       f.xiBeoSlamHitAny = false;
       f.baocSlamActive = false;
       f.baocSlamHitAny = false;
       f.bananaBallTimer = 0;
+      f.binhAmbushTimer = 0;
+      f.binhJumpLaserReady = false;
       f.actionLockTimer = 0;
-      if (f.timeStopTimer > 0 || f.freezeTimer > 0) {
+      if (f.strangeSuspendedTimer > 0) {
+        f.vx = 0;
+        f.vy = 0;
+      } else if (f.timeStopTimer > 0 || f.freezeTimer > 0) {
         f.vx *= 0.85;
       } else {
         this.applyPhysics(dt, f);
@@ -2724,6 +2880,13 @@ export class GameEngine {
     // Active Sukuna multi-hit rush / grab-slash / aerial slam sequence
     if (f.sukunaBarrageTimer > 0 && f.sukunaBarrageKind) {
       this.updateSukunaBarrage(dt, f, opp);
+      this.refreshBuffList(f);
+      return;
+    }
+
+    // Active Dr. Strange 4-second Multiverse Illusion 9-clone aerial sequence
+    if (f.strangeIllusionTimer > 0) {
+      this.updateStrangeIllusion(dt, f, opp);
       this.refreshBuffList(f);
       return;
     }
@@ -3428,7 +3591,10 @@ export class GameEngine {
       f.squashY = 0.84;
     }
     f.grounded = landed;
-    if (landed) f.jumpsUsed = 0;
+    if (landed) {
+      f.jumpsUsed = 0;
+      f.binhJumpLaserReady = false;
+    }
   }
 
   private performBasicAttack(f: FighterEntity, holdingUp: boolean): void {
@@ -4777,27 +4943,35 @@ export class GameEngine {
           }
           this.pool.spawnFloatingText(opp.x, opp.y - 105, 'NGƯNG ĐỌNG!', '#FDE047', true, 1.2);
         } else {
-          // Time Dash Rush
-          f.actionLockTimer = 0.34;
-          this.playSfx('slash');
-          f.x = Math.max(60, Math.min(this.map.worldWidth - 60, opp.x - f.facing * 45));
-          f.y = opp.y;
-          f.activeHitbox = {
-            active: true,
-            offsetX: f.facing * 45,
-            offsetY: -45,
-            w: 105,
-            h: 82,
-            damage: dmg,
-            knockbackX: f.facing * 280,
-            knockbackY: -260,
-            isLauncher: true,
-            isHeavy: true,
-            skillId: skill.id,
-            element: 'time',
-            hitDelivered: false,
-            castId,
-          };
+          // Ảo Ảnh Đa Vũ Trụ (4-second 9-illusion orbit -> aerial lift -> 4x back-and-forth teleport beatdown)
+          const centerX = Math.max(120, Math.min(this.map.worldWidth - 120, opp.x));
+          const skyY = Math.max(125, this.map.groundY - 225);
+          const sideSign = centerX >= f.x ? 1 : -1;
+          f.x = Math.max(60, Math.min(this.map.worldWidth - 60, centerX - sideSign * 165));
+          f.facing = centerX >= f.x ? 1 : -1;
+          f.vx = 0;
+          f.vy = 0;
+          f.actionLockTimer = 4.0;
+          f.strangeIllusionTimer = 4.0;
+          f.strangeIllusionCenterX = centerX;
+          f.strangeIllusionCenterY = skyY;
+          f.strangeIllusionStartY = opp.y;
+          f.strangeIllusionTargetIdx = opp.index;
+          f.strangeIllusionTeleportStep = -1;
+          f.strangeIllusionTick = 0.05;
+          f.strangeIllusionCastId = castId;
+          if (opp.hp > 0 && opp.megumiShadowTimer <= 0 && opp.infinityTimer <= 0) {
+            opp.strangeSuspendedTimer = 0.25;
+            opp.isBlocking = false;
+            opp.activeHitbox.active = false;
+            opp.milkCharge = 0;
+            if (opp.def.id !== 'steve') {
+              opp.stunTimer = Math.max(opp.stunTimer, 4.1);
+            }
+          }
+          this.playSfx('teleport');
+          this.pool.spawnBurst(centerX, opp.y - 44, 16, '#2DD4BF', 80, 260, 4, 8, 0.4, this.settings.graphicsQuality, 'ring', 0);
+          this.pool.spawnFloatingText(centerX, opp.y - 108, 'ẢO ẢNH ĐA VŨ TRỤ!', '#5EEAD4', true, 1.22);
         }
         break;
 
@@ -5545,6 +5719,7 @@ export class GameEngine {
           } else {
             // Nộ C3: Ngủ (hồi 30 HP/s, không thể đánh trong 3s)
             f.sleepTimer = 3.0;
+            f.sleepNoHeal = false;
             f.vx = 0;
             f.isBlocking = false;
             f.activeHitbox.active = false;
@@ -5878,6 +6053,223 @@ export class GameEngine {
           }
         }
         break;
+
+      // 24. BÌNH TUBI (KẺ THÍCH NGHI LASER ĐỎ)
+      case 'binh_tubi':
+        if (slot === 0) {
+          if (rage) {
+            // Nộ C1: Bắn tia laser đỏ cả 2 bên theo chiều ngang
+            f.actionLockTimer = 0.78;
+            f.vx = 0;
+            f.vy = Math.min(f.vy, 0);
+            f.activeBeam = {
+              timer: 0.78,
+              maxTimer: 0.78,
+              dir: f.facing,
+              length: Math.max(2400, this.map.worldWidth),
+              thickness: 44,
+              damagePerSecond: 295 * (f.baseDamage / 47),
+              tickAccum: 0.14,
+              color: '#EF4444',
+              skillId: 'binh_dual_laser',
+              castId,
+              startedAt: this.globalTime,
+              mode: 'both',
+            };
+            this.playSfx('explosion');
+            this.triggerShake(10, 0.32);
+            this.pool.spawnBurst(f.x, f.y - 48, 16, '#EF4444', 90, 260, 4, 8, 0.36, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 110, 'LASER ĐỎ 2 BÊN!', '#EF4444', true, 1.22);
+          } else {
+            // C1 Thường: Nhảy lên cao, đồng thời phóng sóng xung kích dưới mặt đất full map!
+            const surfaceY = this.getSupportSurfaceY(f.x, f.y - 10);
+            f.vy = -f.jumpForce * 1.12;
+            f.grounded = false;
+            f.jumpsUsed = Math.max(1, f.jumpsUsed);
+            f.binhJumpLaserReady = true;
+            f.actionLockTimer = 0.14;
+            f.squashX = 0.8;
+            f.squashY = 1.26;
+            this.playSfx('jump');
+            this.playSfx('heavy');
+            this.triggerShake(7, 0.18);
+            this.pool.spawnBurst(f.x, surfaceY - 12, 16, '#EF4444', 90, 280, 4, 8, 0.4, this.settings.graphicsQuality, 'ring', 0);
+            for (const dir of [-1, 1] as const) {
+              this.pool.spawnProjectile({
+                id: this.nextUid(`binh_sw_${dir > 0 ? 'r' : 'l'}`),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'physical',
+                x: f.x + dir * 24,
+                y: surfaceY - 16,
+                vx: dir * 1180,
+                vy: 0,
+                radius: 28,
+                damage: dmg,
+                knockbackX: dir * 320,
+                knockbackY: -240,
+                life: 2.6,
+                maxLife: 2.6,
+                color: '#EF4444',
+                kind: 'shockwave',
+                gravity: 0,
+                bounces: 0,
+                piercing: true,
+                guardBreak: true,
+                angle: dir === 1 ? 0 : Math.PI,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 106, 'NHẢY XUNG KÍCH FULL MAP!', '#EF4444', true, 1.15);
+          }
+        } else if (slot === 1) {
+          if (rage) {
+            // Nộ C2: Phát nổ chính bản thân tầm rộng bao quát, sát thương rất lớn, mất 40% máu base
+            f.actionLockTimer = 0.42;
+            f.vx = 0;
+            const baseCost = Math.round(f.def.stats.hp * 0.4);
+            f.hp = Math.max(1, f.hp - baseCost);
+            const boomRadius = 350;
+            const boomDmg = dmg * 2.55;
+            this.playSfx('explosion');
+            this.triggerShake(15, 0.38);
+            this.triggerFlash('#EF4444', 0.28);
+            this.pool.spawnExplosion(f.x, f.y - 44, boomRadius * 0.9, '#EF4444', this.settings.graphicsQuality);
+            this.pool.spawnBurst(f.x, f.y - 44, 28, '#FCA5A5', 140, 480, 5, 11, 0.55, this.settings.graphicsQuality, 'ring', 0);
+            this.breakPlatformsNear(f.x, f.y - 44, 280, f);
+            for (const enemy of this.getEnemies(f, true)) {
+              if (enemy.hp <= 0) continue;
+              const dist = Math.hypot(enemy.x - f.x, (enemy.y - enemy.height * 0.5) - (f.y - 44));
+              if (dist <= boomRadius) {
+                const kbDir = enemy.x >= f.x ? 1 : -1;
+                this.applyDamage(
+                  f,
+                  enemy,
+                  boomDmg,
+                  'binh_self_boom',
+                  'explosive',
+                  kbDir * 520,
+                  -380,
+                  true,
+                  1.0,
+                  true,
+                  false,
+                  castId
+                );
+              }
+            }
+            for (const m of this.minions) {
+              if (this.isEnemyMinion(f, m) && m.hp > 0) {
+                const dist = Math.hypot(m.x - f.x, (m.y - 26) - (f.y - 44));
+                if (dist <= boomRadius) {
+                  const kbDir = m.x >= f.x ? 1 : -1;
+                  this.applyDamageToMinion(f, m, boomDmg, 'explosive', kbDir * 520, -380, 1.0, true);
+                }
+              }
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 112, `TỰ HỦY DIỆT! -${baseCost} HP`, '#EF4444', true, 1.28);
+          } else {
+            // C2 Thường: Bắn tia laser đỏ tới cuối map (nếu kết hợp sau C1 trên không -> bắn laser xuống enemy auto-aim!)
+            const isAerialCombo = !f.grounded && f.binhJumpLaserReady;
+            f.binhJumpLaserReady = false;
+            if (isAerialCombo) {
+              const startX = f.x;
+              const startY = f.y - f.height * 0.54;
+              const targetX = opp.x;
+              const targetY = opp.y - opp.height * 0.45;
+              const aimAngle = Math.atan2(targetY - startY, targetX - startX);
+              f.facing = opp.x >= f.x ? 1 : -1;
+              f.actionLockTimer = 0.64;
+              f.vx *= 0.2;
+              f.vy = Math.min(f.vy, 35);
+              f.activeBeam = {
+                timer: 0.64,
+                maxTimer: 0.64,
+                dir: f.facing,
+                length: Math.max(2400, this.map.worldWidth),
+                thickness: 40,
+                damagePerSecond: 315 * (f.baseDamage / 47),
+                tickAccum: 0.14,
+                color: '#EF4444',
+                skillId: 'binh_aim_laser',
+                castId,
+                startedAt: this.globalTime,
+                mode: 'aimed',
+                aimAngle,
+              };
+              this.playSfx('explosion');
+              this.triggerShake(9, 0.24);
+              this.pool.spawnBurst(f.x, startY, 12, '#EF4444', 60, 180, 3, 7, 0.28, this.settings.graphicsQuality, 'spark', 0);
+              this.pool.spawnFloatingText(f.x, f.y - 108, 'LASER ĐỎ AUTO-AIM!', '#EF4444', true, 1.2);
+            } else {
+              f.actionLockTimer = 0.64;
+              f.vx = 0;
+              f.activeBeam = {
+                timer: 0.64,
+                maxTimer: 0.64,
+                dir: f.facing,
+                length: Math.max(2600, this.map.worldWidth + 200),
+                thickness: 38,
+                damagePerSecond: 285 * (f.baseDamage / 47),
+                tickAccum: 0.14,
+                color: '#EF4444',
+                skillId: 'binh_red_laser',
+                castId,
+                startedAt: this.globalTime,
+                mode: 'single',
+              };
+              this.playSfx('explosion');
+              this.triggerShake(8, 0.24);
+              this.pool.spawnBurst(f.x + f.facing * 24, f.y - 48, 12, '#EF4444', 60, 180, 3, 7, 0.28, this.settings.graphicsQuality, 'spark', 0);
+              this.pool.spawnFloatingText(f.x, f.y - 106, 'TIA LASER ĐỎ!', '#EF4444', true, 1.15);
+            }
+          }
+        } else {
+          if (rage) {
+            // Nộ C3: Khiến đối phương dính hiệu ứng Ngủ nhưng KHÔNG hồi máu
+            f.actionLockTimer = 0.32;
+            this.playSfx('adapt');
+            this.pool.spawnBurst(f.x + f.facing * 24, f.y - 48, 14, '#A855F7', 60, 200, 4, 8, 0.38, this.settings.graphicsQuality, 'ring', 0);
+            this.pool.spawnProjectile({
+              id: this.nextUid('binh_sleep'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'shadow',
+              x: f.x + f.facing * 18,
+              y: f.y - 46,
+              vx: f.facing * 980,
+              vy: 0,
+              radius: 36,
+              damage: dmg * 0.55,
+              knockbackX: f.facing * 80,
+              knockbackY: 0,
+              life: 1.4,
+              maxLife: 1.4,
+              color: '#A855F7',
+              kind: 'binh_sleep_wave',
+              gravity: 0,
+              bounces: 0,
+              piercing: true,
+              guardBreak: true,
+              sleepDuration: 3.2,
+              sleepNoHeal: true,
+              angle: f.facing === 1 ? 0 : Math.PI,
+            });
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'ÁM NHÃN NGỦ SAY (KHÔNG HỒI)!', '#C084FC', true, 1.18);
+          } else {
+            // C3 Thường: Tàng hình, xuất hiện đằng sau và đẩy lùi gây choáng
+            f.invisTimer = 0.28;
+            f.invulnTimer = Math.max(f.invulnTimer, 0.28);
+            f.binhAmbushTimer = 0.22;
+            f.binhAmbushCastId = castId;
+            f.actionLockTimer = 0.26;
+            this.playSfx('dash');
+            this.pool.spawnBurst(f.x, f.y - 42, 12, '#38BDF8', 70, 210, 3, 7, 0.34, this.settings.graphicsQuality, 'smoke', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 102, 'ẨN THÂN...', '#38BDF8', true, 1.08);
+          }
+        }
+        break;
     }
   }
 
@@ -6105,6 +6497,162 @@ export class GameEngine {
       f.actionLockTimer = 0;
       f.activeHitbox.active = false;
       f.canCancelToSkill = false;
+    }
+  }
+
+  private updateStrangeIllusion(dt: number, f: FighterEntity, opp: FighterEntity): void {
+    f.strangeIllusionTimer = Math.max(0, f.strangeIllusionTimer - dt);
+    f.strangeIllusionTick -= dt;
+    const elapsed = 4.0 - f.strangeIllusionTimer;
+    const centerX = f.strangeIllusionCenterX;
+    const skyY = f.strangeIllusionCenterY;
+    const startY = f.strangeIllusionStartY;
+    const castId = f.strangeIllusionCastId;
+
+    f.vx = 0;
+    f.vy = 0;
+    this.applyPhysics(dt, f);
+    f.animState = 'skill';
+    f.facing = centerX >= f.x ? 1 : -1;
+
+    const target = this.fighters[f.strangeIllusionTargetIdx] ?? opp;
+    const canHoldTarget =
+      Boolean(target) &&
+      target.hp > 0 &&
+      target.megumiShadowTimer <= 0 &&
+      target.infinityTimer <= 0;
+
+    if (canHoldTarget) {
+      target.x = centerX;
+      target.vx = 0;
+      target.vy = 0;
+      target.grounded = false;
+      target.isBlocking = false;
+      target.activeHitbox.active = false;
+      target.milkCharge = 0;
+      target.strangeSuspendedTimer = 0.16;
+      if (target.def.id !== 'steve') {
+        target.stunTimer = Math.max(target.stunTimer, Math.max(0.25, f.strangeIllusionTimer + 0.12));
+      }
+
+      if (elapsed < 0.45) {
+        // Phase 1a (0.0s -> 0.45s): 9 illusions continuously materialize & orbit around
+        target.y = startY;
+        if (f.strangeIllusionTick <= 0) {
+          f.strangeIllusionTick = 0.11;
+          const a = (elapsed / 0.45) * Math.PI * 2;
+          this.pool.spawnBurst(
+            centerX + Math.cos(a) * 150,
+            startY - 46 + Math.sin(a) * 50,
+            6,
+            '#2DD4BF',
+            50,
+            150,
+            3,
+            6,
+            0.25,
+            this.settings.graphicsQuality,
+            'ring',
+            0
+          );
+        }
+      } else if (elapsed < 1.05) {
+        // Phase 1b (0.45s -> 1.05s): Enemy is pulled straight up into the sky!
+        const liftT = Math.min(1, (elapsed - 0.45) / 0.6);
+        const eased = 1 - Math.pow(1 - liftT, 2.4);
+        target.y = startY + (skyY - startY) * eased;
+        if (f.strangeIllusionTick <= 0) {
+          f.strangeIllusionTick = 0.15;
+          this.playSfx('adapt');
+          this.pool.spawnBurst(target.x, target.y - 30, 8, '#FACC15', 60, 180, 3, 6, 0.28, this.settings.graphicsQuality, 'spark', -120);
+        }
+      } else if (elapsed < 3.85) {
+        // Phase 2 (1.05s -> 3.85s): 9 illusions teleport back-and-forth 4 times, hitting enemy continuously in the sky!
+        target.y = skyY + Math.sin(elapsed * 14) * 4;
+        const step = Math.min(3, Math.floor((elapsed - 1.05) / 0.7));
+        if (step > f.strangeIllusionTeleportStep) {
+          f.strangeIllusionTeleportStep = step;
+          this.playSfx('teleport');
+          this.triggerShake(3.5, 0.12);
+          const dir = step % 2 === 0 ? 1 : -1;
+          this.pool.spawnBurst(centerX - dir * 155, skyY - 44, 8, '#2DD4BF', 70, 210, 3, 6, 0.28, this.settings.graphicsQuality, 'ring', 0);
+          this.pool.spawnBurst(centerX + dir * 155, skyY - 44, 8, '#F59E0B', 70, 210, 3, 6, 0.28, this.settings.graphicsQuality, 'spark', 0);
+        }
+
+        if (f.strangeIllusionTick <= 0) {
+          f.strangeIllusionTick = 0.21;
+          const baseSkillDmg = f.def.skills[2].damage * (f.baseDamage / 45) * (f.isRageActive ? 1.45 : 1.0);
+          const perHitDmg = baseSkillDmg / 8.5;
+          const dir = f.strangeIllusionTeleportStep % 2 === 0 ? 1 : -1;
+          this.applyDamage(
+            f,
+            target,
+            perHitDmg,
+            'chro_rush',
+            'time',
+            dir * 6,
+            -4,
+            false,
+            0.35,
+            true,
+            false,
+            castId
+          );
+          this.pool.spawnSlashTrail(
+            target.x + (Math.random() - 0.5) * 42,
+            target.y - 46 + (Math.random() - 0.5) * 32,
+            (Math.random() - 0.5) * 2.8,
+            74,
+            Math.random() < 0.5 ? '#2DD4BF' : '#FACC15'
+          );
+          this.playSfx('slash');
+        }
+      } else if (f.strangeIllusionTeleportStep < 4) {
+        // Phase 3 (3.85s -> 4.0s): Convergence finisher in the sky before releasing!
+        f.strangeIllusionTeleportStep = 4;
+        target.y = skyY;
+        target.strangeSuspendedTimer = 0;
+        const baseSkillDmg = f.def.skills[2].damage * (f.baseDamage / 45) * (f.isRageActive ? 1.45 : 1.0);
+        this.playSfx('explosion');
+        this.triggerShake(10, 0.28);
+        this.pool.spawnExplosion(centerX, skyY - 44, 130, '#2DD4BF', this.settings.graphicsQuality);
+        this.applyDamage(
+          f,
+          target,
+          baseSkillDmg * 0.42,
+          'chro_rush',
+          'time',
+          f.facing * 320,
+          260,
+          true,
+          0.45,
+          true,
+          false,
+          castId
+        );
+      }
+    } else if ((target && target.hp <= 0) || elapsed >= 0.45) {
+      // Target KO'd or protected by Infinity / Shadow Dive -> finish cleanly without soft-locking
+      if (target && target.hp > 0) {
+        this.pool.spawnFloatingText(
+          target.x,
+          target.y - 102,
+          target.infinityTimer > 0 ? 'VÔ HẠ HẠN!' : 'ĐỘN BÓNG NÉ!',
+          '#38BDF8',
+          true,
+          1.05
+        );
+      }
+      f.strangeIllusionTimer = 0;
+    }
+
+    if (f.strangeIllusionTimer <= 0) {
+      f.strangeIllusionTimer = 0;
+      f.strangeIllusionTargetIdx = -1;
+      f.strangeIllusionTeleportStep = -1;
+      f.actionLockTimer = 0;
+      f.canCancelToSkill = false;
+      if (target) target.strangeSuspendedTimer = 0;
     }
   }
 
@@ -6423,30 +6971,54 @@ export class GameEngine {
         }
       }
 
-      // 2. Active Beam Check (Bò Chiến Binh Milk Beam & Banana Guy Milkshake Laser)
+      // 2. Active Beam Check (Bò Chiến Binh Milk Beam, Banana Guy Milkshake Laser & Bình Tubi Red Lasers)
       const beam = attacker.activeBeam;
       if (beam && !beam.clashLocked && beam.tickAccum >= 0.14) {
         beam.tickAccum = 0;
-        const startX = attacker.x + beam.dir * 20;
-        const endX = startX + beam.dir * beam.length;
-        const minX = Math.min(startX, endX);
-        const maxX = Math.max(startX, endX);
         const beamY = attacker.y - attacker.height * 0.54;
+
+        const pointToSegDist = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
+          const sdx = bx - ax;
+          const sdy = by - ay;
+          const lenSq = sdx * sdx + sdy * sdy;
+          const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * sdx + (py - ay) * sdy) / lenSq)) : 0;
+          return Math.hypot(px - (ax + t * sdx), py - (ay + t * sdy));
+        };
+
+        const checkBeamHitsTarget = (cx: number, cy: number, pad: number): { hit: boolean; kbDir: number } => {
+          if (beam.mode === 'aimed') {
+            const ang = beam.aimAngle ?? (beam.dir === 1 ? 0 : Math.PI);
+            const ax = attacker.x;
+            const ay = beamY;
+            const bx = ax + Math.cos(ang) * beam.length;
+            const by = ay + Math.sin(ang) * beam.length;
+            const d = pointToSegDist(cx, cy, ax, ay, bx, by);
+            return { hit: d <= beam.thickness * 0.65 + pad, kbDir: Math.cos(ang) >= 0 ? 1 : -1 };
+          }
+          if (beam.mode === 'both') {
+            const hitY = Math.abs(cy - beamY) <= beam.thickness * 0.8 + pad;
+            const hitX = Math.abs(cx - attacker.x) <= beam.length + pad;
+            return { hit: hitY && hitX, kbDir: cx >= attacker.x ? 1 : -1 };
+          }
+          const startX = attacker.x + beam.dir * 20;
+          const endX = startX + beam.dir * beam.length;
+          const minX = Math.min(startX, endX);
+          const maxX = Math.max(startX, endX);
+          const hit = cx + pad * 0.6 >= minX && cx - pad * 0.6 <= maxX && Math.abs(cy - beamY) <= beam.thickness * 0.8 + pad;
+          return { hit, kbDir: beam.dir };
+        };
 
         for (const defender of enemies) {
           if (defender.hp <= 0) continue;
-          if (
-            defender.x + defender.width * 0.5 >= minX &&
-            defender.x - defender.width * 0.5 <= maxX &&
-            Math.abs(defender.y - defender.height * 0.5 - beamY) <= beam.thickness * 0.8 + 40
-          ) {
+          const res = checkBeamHitsTarget(defender.x, defender.y - defender.height * 0.5, 40);
+          if (res.hit) {
             this.applyDamage(
               attacker,
               defender,
               beam.damagePerSecond * 0.14,
               beam.skillId,
               'chaos',
-              beam.dir * 190,
+              res.kbDir * 190,
               -120,
               false,
               0.15,
@@ -6459,17 +7031,14 @@ export class GameEngine {
 
         for (const m of this.minions) {
           if (!this.isEnemyMinion(attacker, m) || m.hp <= 0) continue;
-          if (
-            m.x + 16 >= minX &&
-            m.x - 16 <= maxX &&
-            Math.abs(m.y - 26 - beamY) <= beam.thickness * 0.8 + 30
-          ) {
+          const res = checkBeamHitsTarget(m.x, m.y - 26, 26);
+          if (res.hit) {
             this.applyDamageToMinion(
               attacker,
               m,
               beam.damagePerSecond * 0.14,
               'chaos',
-              beam.dir * 190,
+              res.kbDir * 190,
               -120,
               0.15,
               false
@@ -6671,6 +7240,57 @@ export class GameEngine {
         this.playSfx('adapt');
         return;
       }
+    }
+
+    // 1.5 Bình Tubi Passive: After 36 hits analyzed, reflect incoming enemy skill back!
+    if (
+      defender.def.id === 'binh_tubi' &&
+      !isReflected &&
+      attacker.index !== defender.index &&
+      defender.binhAnalyzeHits >= 36 &&
+      defender.binhReflectCooldown <= 0 &&
+      skillId !== 'basic' &&
+      skillId !== 'gojo_domain_ram' &&
+      skillId !== 'binh_self_boom' &&
+      skillId !== 'binh_reflect'
+    ) {
+      defender.binhReflectCooldown = 1.6;
+      defender.invulnTimer = Math.max(defender.invulnTimer, 0.35);
+      defender.facing = attacker.x >= defender.x ? 1 : -1;
+      this.playSfx('adapt');
+      this.pool.spawnBurst(defender.x, defender.y - 46, 16, '#EF4444', 80, 250, 4, 8, 0.42, this.settings.graphicsQuality, 'ring', 0);
+      this.pool.spawnFloatingText(defender.x, defender.y - 114, 'PHẢN CHIÊU!', '#EF4444', true, 1.3);
+
+      const canonicalSkill = attacker.def.skills.find(
+        (s) =>
+          s.id === skillId ||
+          (skillId === 'bomb' && s.id === 'boom_toss') ||
+          (skillId === 'bo_milk_beam' && s.id === 'bo_milk') ||
+          (skillId === 'banana_milkshake_laser' && s.id === 'banana_roll') ||
+          (skillId === 'binh_aim_laser' && s.id === 'binh_red_laser') ||
+          (skillId === 'binh_dual_laser' && s.id === 'binh_leap_wave')
+      );
+      if (skillId === 'bo_milk_beam') {
+        this.fireBoMilkBeam(defender);
+      } else if (canonicalSkill) {
+        this.dispatchCharacterSkill(defender, attacker, attacker.def.id, canonicalSkill.slot, 1.0, ++this.skillCastSeq);
+      } else {
+        this.applyDamage(
+          defender,
+          attacker,
+          rawDamage * 1.15,
+          'binh_reflect',
+          element,
+          -kbX || defender.facing * 320,
+          kbY || -220,
+          false,
+          stunDur,
+          true,
+          true,
+          ++this.skillCastSeq
+        );
+      }
+      return;
     }
 
     // 2. Kensei Parry & Sukuna Counter Stance Checks!
@@ -7012,6 +7632,24 @@ export class GameEngine {
       }
     }
 
+    // Bình Tubi Passive: Analyzes enemy abilities on every hit taken (36 damage instances needed to adapt & reflect!)
+    if (
+      defender.def.id === 'binh_tubi' &&
+      !isReflected &&
+      attacker.index !== defender.index &&
+      finalDmg > 0 &&
+      defender.binhAnalyzeHits < 36
+    ) {
+      defender.binhAnalyzeHits = Math.min(36, defender.binhAnalyzeHits + 1);
+      if (defender.binhAnalyzeHits >= 36) {
+        this.playSfx('adapt');
+        this.pool.spawnBurst(defender.x, defender.y - 46, 18, '#38BDF8', 80, 260, 4, 8, 0.5, this.settings.graphicsQuality, 'ring', 0);
+        this.pool.spawnFloatingText(defender.x, defender.y - 118, 'PHÂN TÍCH HOÀN TẤT (36/36)!', '#38BDF8', true, 1.25);
+      } else {
+        this.pool.spawnFloatingText(defender.x, defender.y - 104, `Phân tích ${defender.binhAnalyzeHits}/36`, '#38BDF8', false, 0.88);
+      }
+    }
+
     // Knockback & Stun (if not Tanker immune or blocked)
     if (!blocked) {
       const kbResist = (defender.tankerTimer > 0 ? 0 : 1 / defender.weight) * (defender.def.id === 'baoc' ? 0.7 : 1);
@@ -7301,6 +7939,8 @@ export class GameEngine {
           pr.y = this.map.groundY - 18;
           if (pr.vy > 0) pr.vy = 0;
         }
+      } else if (pr.kind === 'shockwave') {
+        // Ground shockwaves glide cleanly along their floor/platform until map edge or expiry
       } else if (pr.kind === 'megumi_rabbit' || pr.kind === 'goat_kid') {
         if (pr.y >= this.map.groundY - pr.radius * 0.5) {
           pr.y = this.map.groundY - pr.radius * 0.5;
@@ -7535,6 +8175,17 @@ export class GameEngine {
             if (pr.poisonDuration) {
               target.poisonTimer = Math.max(target.poisonTimer, pr.poisonDuration);
               target.poisonDps = 15;
+            }
+            if (pr.sleepDuration) {
+              const sleepRel = getCounterRelation(owner.def.id, target.def.id);
+              target.sleepTimer = Math.max(
+                target.sleepTimer,
+                pr.sleepDuration * target.statusResistFactor * sleepRel.statusDurationMultiplier
+              );
+              target.sleepNoHeal = Boolean(pr.sleepNoHeal);
+              if (pr.sleepNoHeal) {
+                this.pool.spawnFloatingText(target.x, target.y - 110, 'NGỦ SAY (KHÔNG HỒI MÁU)!', '#C084FC', true, 1.12);
+              }
             }
             if (pr.pullToOwner) {
               target.x = Math.max(48, Math.min(this.map.worldWidth - 48, owner.x + owner.facing * 64));
@@ -8502,6 +9153,15 @@ export class GameEngine {
       f.bananaBunchActive = false;
       f.bananaBunchDepleted = false;
       f.bananaPeelArmorTimer = 0;
+      f.strangeIllusionTimer = 0;
+      f.strangeIllusionTargetIdx = -1;
+      f.strangeIllusionTeleportStep = -1;
+      f.strangeSuspendedTimer = 0;
+      f.sleepNoHeal = false;
+      f.binhReflectCooldown = 0;
+      f.binhJumpLaserReady = false;
+      f.binhAmbushTimer = 0;
+      f.binhAmbushCastId = 0;
     }
     this.resetStageHazards();
     this.emitHud();
@@ -8762,7 +9422,24 @@ export class GameEngine {
       f.buffs.push({ id: 'poison', name: 'Ngộ Độc', type: 'debuff', remaining: f.poisonTimer, duration: 4, color: '#84CC16' });
     }
     if (f.sleepTimer > 0) {
-      f.buffs.push({ id: 'sleep', name: 'Ngủ (+30 HP/s)', type: 'buff', remaining: f.sleepTimer, duration: 3, color: '#A3E635' });
+      f.buffs.push({
+        id: 'sleep',
+        name: f.sleepNoHeal ? 'Ngủ Say (Không Hồi)' : 'Ngủ (+30 HP/s)',
+        type: f.sleepNoHeal ? 'debuff' : 'buff',
+        remaining: f.sleepTimer,
+        duration: f.sleepNoHeal ? 3.2 : 3,
+        color: f.sleepNoHeal ? '#C084FC' : '#A3E635',
+      });
+    }
+    if (f.binhJumpLaserReady && !f.grounded) {
+      f.buffs.push({
+        id: 'binh_aim_ready',
+        name: 'C2 Auto-Aim',
+        type: 'buff',
+        remaining: 1.5,
+        duration: 1.5,
+        color: '#EF4444',
+      });
     }
     if (f.def.id === 'goat' && f.hp > 0 && f.hp <= f.maxHp * 0.7) {
       f.buffs.push({ id: 'goat_passive', name: '+10% DMG/SPD', type: 'buff', remaining: 10, duration: 10, color: '#4ADE80' });
@@ -8869,6 +9546,8 @@ export class GameEngine {
         ),
         isInvisible: f.invisTimer > 0,
         infinityTimer: f.infinityTimer,
+        binhAnalyzeHits: f.binhAnalyzeHits,
+        binhAnalyzeReady: f.binhAnalyzeHits >= 36,
         roundsWon: f.roundsWon,
         counterStatus: rel.relation,
         counterReason: rel.reason,

@@ -131,6 +131,17 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
       onRedeemCode('UPDATE 5', 300);
       setCodeInput('');
       setFeedback({ ok: true, text: '+300 Xu (UPDATE 5)!' });
+    } else if (upper === 'CHUNGMAYGAY') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes('CHUNGMAYGAY')) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã CHUNGMAYGAY đã được sử dụng!' });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onRedeemCode('CHUNGMAYGAY', 1000);
+      setCodeInput('');
+      setFeedback({ ok: true, text: '+1,000 Xu (CHUNGMAYGAY)!' });
     } else {
       soundEngine.playSfx('click');
       setFeedback({ ok: false, text: 'Mã không đúng!' });
@@ -241,7 +252,7 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
               setCodeInput(e.target.value);
               if (feedback) setFeedback(null);
             }}
-            placeholder="Nhập mã (vd: UPDATE 5)..."
+            placeholder="Nhập mã (vd: CHUNGMAYGAY)..."
             className="flex-1 sm:flex-none sm:w-52 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
           />
           <button

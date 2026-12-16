@@ -541,6 +541,33 @@ export class BotController {
                 choseSkill = true;
               }
             }
+          } else if (self.def.id === 'binh_tubi') {
+            if (!self.grounded && self.binhJumpLaserReady && skillReady[1]) {
+              out.skill2 = true; // C1 -> C2: Auto-aim laser xuống đối thủ!
+              choseSkill = true;
+            } else if (self.isRageActive) {
+              if (skillReady[2] && dist < 560 && opp.sleepTimer <= 0 && Math.random() < 0.65) {
+                out.skill3 = true; // Sóng Ngủ Không Hồi Máu!
+                choseSkill = true;
+              } else if (skillReady[1] && dist < 310 && self.hp > self.maxHp * 0.55 && Math.random() < 0.6) {
+                out.skill2 = true; // Tự Bạo -40% Base HP sát thương cực đại!
+                choseSkill = true;
+              } else if (skillReady[0] && Math.abs(dy) < 95 && dist < 850) {
+                out.skill1 = true; // Laser Đỏ 2 bên!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[0] && (dist > 220 || Math.random() < 0.55)) {
+                out.skill1 = true; // Siêu Nhảy + Sóng Xung Kích toàn map!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 520 && Math.random() < 0.62) {
+                out.skill3 = true; // Tàng hình ra sau lưng đẩy lùi + choáng!
+                choseSkill = true;
+              } else if (skillReady[1] && Math.abs(dy) < 85 && dist < 850) {
+                out.skill2 = true; // Bắn tia Laser Đỏ thẳng cuối map!
+                choseSkill = true;
+              }
+            }
           } else {
             // General skill selection by range
             const canMahoCopy =
