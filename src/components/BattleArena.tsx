@@ -483,7 +483,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     }`}
                   >
                     {hud.p1.binhAnalyzeReady
-                      ? 'PHẢN CHIÊU (36/36)'
+                      ? hud.p1.binhReflectedSkillName
+                        ? `PHẢN: ${hud.p1.binhReflectedSkillName}`
+                        : 'PHẢN CHIÊU (36/36)'
                       : `Phân tích: ${hud.p1.binhAnalyzeHits ?? 0}/36`}
                   </span>
                 )}
@@ -815,7 +817,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     }`}
                   >
                     {hud.p2.binhAnalyzeReady
-                      ? 'PHẢN CHIÊU (36/36)'
+                      ? hud.p2.binhReflectedSkillName
+                        ? `PHẢN: ${hud.p2.binhReflectedSkillName}`
+                        : 'PHẢN CHIÊU (36/36)'
                       : `Phân tích: ${hud.p2.binhAnalyzeHits ?? 0}/36`}
                   </span>
                 )}

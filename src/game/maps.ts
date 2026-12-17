@@ -175,7 +175,85 @@ export const MAPS: MapDef[] = [
       { x: 1880, y: 755, w: 300, h: 22 },
     ],
   },
+  {
+    id: 'sky_sanctum',
+    name: 'Thiên Đàn Mây Trời',
+    subtitle: 'Đấu trường trên tầng mây với Bệ Bật Lò Xo Mây độc quyền giúp tung đòn không chiến.',
+    worldWidth: 2500,
+    worldHeight: 1180,
+    groundY: 880,
+    gravityScale: 0.94,
+    frictionScale: 1.0,
+    skyTop: '#0F172A',
+    skyBottom: '#1E3A5F',
+    groundColor: '#E2E8F0',
+    groundTrim: '#FACC15',
+    accentColor: '#FDE047',
+    allowedWeathers: ['sunny', 'thunderstorm'],
+    theme: 'sky_temple',
+    platforms: [
+      { x: 240, y: 760, w: 240, h: 22, kind: 'bounce', bounceForce: 940 },
+      { x: 640, y: 675, w: 270, h: 22 },
+      { x: 1110, y: 740, w: 280, h: 22, kind: 'bounce', bounceForce: 1020 },
+      { x: 1590, y: 675, w: 270, h: 22 },
+      { x: 2020, y: 760, w: 240, h: 22, kind: 'bounce', bounceForce: 940 },
+    ],
+  },
+  {
+    id: 'cyber_express',
+    name: 'Tuyến Tàu Cao Tốc',
+    subtitle: 'Nhà ga tương lai với Sàn Bay Di Động (Moving Platform) lướt ngang liên tục.',
+    worldWidth: 2600,
+    worldHeight: 1150,
+    groundY: 870,
+    gravityScale: 1.0,
+    frictionScale: 1.05,
+    skyTop: '#050816',
+    skyBottom: '#161B38',
+    groundColor: '#1E293B',
+    groundTrim: '#22D3EE',
+    accentColor: '#38BDF8',
+    allowedWeathers: ['sunny', 'rain', 'thunderstorm'],
+    theme: 'cyber_rail',
+    platforms: [
+      { x: 320, y: 745, w: 260, h: 22, isMetallic: true, kind: 'moving', moveRangeX: 170, moveSpeed: 1.35, movePhase: 0 },
+      { x: 880, y: 640, w: 260, h: 22, isMetallic: true, kind: 'moving', moveRangeX: 210, moveSpeed: 1.55, movePhase: 1.5 },
+      { x: 1460, y: 640, w: 260, h: 22, isMetallic: true, kind: 'moving', moveRangeX: 210, moveSpeed: 1.55, movePhase: 4.6 },
+      { x: 2020, y: 745, w: 260, h: 22, isMetallic: true, kind: 'moving', moveRangeX: 170, moveSpeed: 1.35, movePhase: 3.1 },
+    ],
+  },
+  {
+    id: 'titan_foundry',
+    name: 'Lò Rèn Băng Chuyền',
+    subtitle: 'Xưởng rèn cổ đại với Băng Chuyền Tăng Tốc đẩy đấu sĩ và Bệ Bật trung tâm.',
+    worldWidth: 2550,
+    worldHeight: 1140,
+    groundY: 875,
+    gravityScale: 1.02,
+    frictionScale: 1.0,
+    skyTop: '#160B18',
+    skyBottom: '#3B1522',
+    groundColor: '#27272A',
+    groundTrim: '#F97316',
+    accentColor: '#FB923C',
+    allowedWeathers: ['heatwave', 'sandstorm'],
+    theme: 'void_forge',
+    platforms: [
+      { x: 240, y: 745, w: 340, h: 22, isMetallic: true, kind: 'conveyor', conveyorSpeed: 290 },
+      { x: 700, y: 650, w: 260, h: 22, isMetallic: true },
+      { x: 1145, y: 760, w: 260, h: 22, kind: 'bounce', bounceForce: 960 },
+      { x: 1590, y: 650, w: 260, h: 22, isMetallic: true },
+      { x: 1970, y: 745, w: 340, h: 22, isMetallic: true, kind: 'conveyor', conveyorSpeed: -290 },
+    ],
+  },
 ];
+
+export function getPlatformDynamicX(plat: MapDef['platforms'][number], time: number): number {
+  if (plat.kind === 'moving' && plat.moveRangeX) {
+    return plat.x + Math.sin(time * (plat.moveSpeed ?? 1.4) + (plat.movePhase ?? 0)) * plat.moveRangeX;
+  }
+  return plat.x;
+}
 
 export const PRACTICE_MAP: MapDef = {
   id: 'practice_arena',

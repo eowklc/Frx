@@ -214,9 +214,33 @@ export interface FighterEntity {
   strangeSuspendedTimer: number;
   binhAnalyzeHits: number;
   binhReflectCooldown: number;
+  binhReflectedSkillId: string | null;
+  binhReflectedSkillName: string | null;
   binhJumpLaserReady: boolean;
   binhAmbushTimer: number;
   binhAmbushCastId: number;
+  freezeEndSlowDuration: number;
+  flyTimer: number;
+  hanaHealAuraTimer: number;
+  kashimoOrbTimer: number;
+  kashimoOrbTick: number;
+  kashimoOrbCastId: number;
+  kashimoOrbTargetX: number;
+  kashimoOrbTargetY: number;
+  kashimoStormTimer: number;
+  kashimoStormTick: number;
+  kashimoStormCastId: number;
+  kashimoBasicHits: number;
+  hanaFlyBanTimer: number;
+  tanjiroCounterTimer: number;
+  tanjiroFlowTimer: number;
+  tanjiroFlowTick: number;
+  tanjiroFlowStep: number;
+  tanjiroFlowCastId: number;
+  tanjiroViemVuTimer: number;
+  tanjiroViemVuTick: number;
+  tanjiroViemVuRemaining: number;
+  tanjiroViemVuCastId: number;
 
   // Match Stats
   roundsWon: number;

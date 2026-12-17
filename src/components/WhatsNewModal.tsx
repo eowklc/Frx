@@ -9,76 +9,42 @@ interface WhatsNewModalProps {
 
 const UPDATE_ITEMS = [
   {
-    badge: 'NHÂN VẬT MỚI · UPDATE 5',
-    badgeClass: 'bg-red-500/20 border-red-400/50 text-red-300',
-    title: 'Bình Tubi — Kẻ Thích Nghi Laser Đỏ',
+    badge: 'ĐẤU SĨ MỚI · LÀM LẠI · UPDATE 6',
+    badgeClass: 'bg-rose-500/20 border-rose-400/50 text-rose-300',
+    title: 'Đấu Sĩ Mới Chou & Làm Lại Tanjiro (Hơi Thở Mặt Trời)',
     details: [
-      'Nội tại: Nhảy cao vượt trội hơn mọi đấu sĩ khác; phân tích chiêu thức mỗi khi nhận sát thương — đủ 36 lần thích nghi sẽ tự động phản ngược chiêu địch trả lại!',
-      'Chiêu 1: Nhảy vọt lên không trung và tạo sóng xung kích càn quét toàn bộ sàn đấu.',
-      'Chiêu 2: Bắn tia Laser Đỏ thẳng tới cuối map; nếu bấm ngay sau Chiêu 1 trên không sẽ tự động ngắm bắn tia Laser chéo xuống đầu đối thủ!',
-      'Chiêu 3: Tàng hình dịch chuyển ra sau lưng đối phương, đẩy lùi mạnh và gây Choáng.',
-      'Nộ: Chiêu 1 bắn Laser Đỏ ngang cả 2 phía; Chiêu 2 tự phát nổ diện rộng sát thương cực lớn (mất 40% máu dựa trên máu gốc); Chiêu 3 tung sóng khiến đối phương Ngủ say nhưng không được hồi máu.',
+      'Chou (Mới): Nguyệt Trảm (3 trảm trắng + vòng mặt trăng mini), Thường Dạ Cô Nguyệt Vô Gian (16 trảm 8 hướng + 32 trăng khuyết mini bay không quy tắc), Vạn Nguyệt Trảm và Nộ Quái Vật kiếm dài gấp rưỡi.',
+      'Tanjiro (Làm lại từ Kensei): Nội tại Nhịp Đập Cuối Cùng; Chiêu thường Thủy Trảm, Long Hải (Rồng Nước uốn éo), Sinh Sinh Lưu Chuyển (combo hất tung gây choáng); Nộ Hơi Thở Mặt Trời: Huyễn Nhật Hồng (dính đòn tốc biến ra sau chém), Viêm Vũ (dịch chuyển chém lửa), Luyện Ngục (Rồng Lửa auto-aim).',
     ],
   },
   {
-    badge: 'NHÂN VẬT MỚI',
-    badgeClass: 'bg-yellow-500/20 border-yellow-400/50 text-yellow-300',
-    title: 'Banana Guy — Chiến Thần Vỏ Chuối',
-    details: [
-      'Nội tại: Mỗi 10 giây tự đặt 1 vỏ chuối trên sàn, kẻ địch dẫm vào bị làm choáng.',
-      'Chiêu 1: Cúi đầu bắn đạn quả chuối (thân chỉ còn vỏ chuối cho đến khi hồi chiêu 1).',
-      'Chiêu 2: Hóa quả cầu chuối lăn tới phát nổ tung tóe (lăn trượt đâm cuối map mất 100 máu).',
-      'Chiêu 3: Hóa chuối xanh không tách vỏ trong 4 giây, khóa 2 chiêu còn lại nhưng giảm 70% sát thương nhận vào.',
-      'Nộ: Chiêu 1 hóa 1 Nải Chuối 8 quả (khóa đến hết Nộ); Chiêu 2 bắn hết 8 quả chuối hoặc bắn Laser Sữa Chuối Lắc nếu chưa hóa nải; Chiêu 3 tạo Giáp Vỏ Chuối phản choáng & đẩy lùi kẻ địch tấn công.',
-    ],
-  },
-  {
-    badge: 'TÍNH NĂNG MỚI',
+    badge: 'CÂN BẰNG & KỸ NĂNG',
     badgeClass: 'bg-sky-500/20 border-sky-400/50 text-sky-300',
-    title: 'Đọ Laser Chuối vs Beam Sữa (Bò Chiến Binh)',
+    title: 'Cân Bằng Gojo, Sukuna, Uraume, Kashimo & Hana',
     details: [
-      'Khi Banana Guy bắn Laser Sữa Chuối Lắc và Bò Chiến Binh bắn Beam Sữa chênh lệch tối đa 0.3 giây, cùng ở mặt đất hoặc chênh lệch độ cao Y tối đa 100 pixel, hai luồng tia sẽ đọ sức trực tiếp.',
-      'Xác suất thắng mỗi bên là 40% (20% hòa nổ triệt tiêu cả hai tia).',
+      'Gojo: Cả 3 chiêu đều phá Block ở cả dạng Thường lẫn Nộ; Vô Hạ Hạn kích hoạt dưới 10% máu sẽ hồi lại khi hồi máu vượt 40% HP.',
+      'Sukuna & Uraume: Cân bằng sát thương chiêu 1 & 3 dạng Nộ; Thiên Thạch Băng của Uraume rơi tại vị trí ngẫu nhiên và giảm sát thương theo khoảng cách.',
+      'Kashimo: Đấm thường đủ 10 lần thì lần đấm thứ 11 đánh ra tia Sét bùng nổ gây Choáng và reset bộ đếm.',
+      'Hana: Đang bay mà bị Choáng sẽ rơi xuống và không thể bay trong 6 giây tới.',
     ],
   },
   {
-    badge: 'CHẾ ĐỘ MỚI',
-    badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
-    title: 'Chế độ Luyện Tập (Practice Mode)',
-    details: [
-      'Sàn đấu trống hoàn toàn không có platform, đối thủ Dummy 4.000 HP tự hồi đầy máu sau 2.5 giây không nhận đòn.',
-      'Tích hợp nút Reset Dummy và Max Nộ / 0 CD ngay trên màn hình để luyện combo.',
-    ],
-  },
-  {
-    badge: 'PHỤ KIỆN MỚI',
-    badgeClass: 'bg-purple-500/20 border-purple-400/50 text-purple-300',
-    title: '5 Phụ Kiện Mới Trong Cửa Hàng',
-    details: [
-      'Ấn Đoạt Sinh: Đòn đánh và kỹ năng gây Vết Thương Sâu trong 4 giây, giảm mạnh khả năng hồi phục của đối thủ.',
-      'Cùng 4 phụ kiện mới: Mũi Khoan Phá Giáp (xuyên giáp), Dao Găm Kết Liễu (tăng sát thương mục tiêu máu thấp), Ngọc Khuếch Đại (+% sát thương kỹ năng) và Tù Và Khai Cuộc (tăng % Nộ khởi đầu).',
-    ],
-  },
-  {
-    badge: 'LÀM LẠI KỸ NĂNG',
+    badge: 'BẢN ĐỒ ĐỘC QUYỀN',
     badgeClass: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300',
-    title: 'Nâng Cấp Kashimo & Megumi (Chimera Shadow Garden)',
+    title: '3 Map Đặc Biệt Mới Với Platform Độc Quyền',
     details: [
-      'Kashimo: Miễn nhiễm hoàn toàn với sát thương & choáng từ Sấm Sét (Điện). Chiêu 1 đổi thành Tia Điện Bách Phát tự động truy đuổi bách phát bách trúng.',
-      'Megumi: Tên Nộ đổi thành Chimera Shadow Garden và sở hữu bộ 3 Thức Thần Nộ độc quyền (trạng thái thường vẫn dùng Thoát Thỏ, Hàm Mô, Nue):',
-      '• C1 (Nộ) — Mãn Tượng: Triệu hồi voi khổng lồ rơi từ trên trời đè bẹp đối phương, phá được platform và gây Choáng 2 giây.',
-      '• C2 (Nộ) — Đại Xà: Triệu hồi rắn khổng lồ lao tới ngoạm chặt rồi quăng ném đối thủ đi chỗ khác.',
-      '• C3 (Nộ) — Oán Ngưu: Triệu hồi trâu húc thẳng theo đường thẳng, lao quãng đường càng xa sát thương càng mạnh.',
+      'Thiên Đàn Mây Trời: Bệ Bật Lò Xo Mây tung đấu sĩ lên không trung cực cao.',
+      'Tuyến Tàu Cao Tốc: Sàn Bay Di Động (Moving Platform) lướt ngang liên tục qua lại.',
+      'Lò Rèn Băng Chuyền: Băng Chuyền Tăng Tốc đẩy nhân vật kết hợp Bệ Bật trung tâm.',
     ],
   },
   {
-    badge: 'CÂN BẰNG & CỘNG ĐỒNG',
-    badgeClass: 'bg-amber-500/20 border-amber-400/50 text-amber-300',
-    title: 'Điều chỉnh Gameplay & Nhóm Zalo Cộng Đồng',
+    badge: 'CỬA HÀNG & THÀNH TỰU',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
+    title: 'Giảm Điều Kiện Mở Khóa Còn 5 Trận Expert & Thành Tựu Mới',
     details: [
-      'Thời gian tích Beam Sữa của Bò Chiến Binh giảm từ 3 giây xuống còn 2 giây.',
-      'Điều chỉnh tốc độ tích % Nộ trong trận còn 1/2 so với bản gốc (dễ tích gấp đôi bản Update 5 đầu) để Nộ cân bằng và dễ kích hoạt hơn.',
-      'Thêm nút Tham gia nhóm cộng đồng ngay! trong mục Credits & Guide.',
+      'Mua nhân vật trong Cửa hàng: Giảm điều kiện từ 10 xuống còn 5 trận thắng Bot Expert dùng chính nhân vật đó.',
+      'Thêm 4 Thành Tựu mới dành riêng cho thử thách Expert và Boss Expert cùng Vòng Quay May Mắn mỗi ngày!',
     ],
   },
 ];
@@ -89,7 +55,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
   const handleCopy = () => {
     soundEngine.playSfx('click');
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText('CHUNGMAYGAY').catch(() => {});
+      navigator.clipboard.writeText('UDP6').catch(() => {});
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -109,7 +75,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
                 Có gì mới?
               </h2>
               <p className="text-[11px] font-mono-num text-amber-400 font-bold mt-0.5">
-                BẢN CẬP NHẬT UPDATE 5 · FRX ARENA
+                BẢN CẬP NHẬT UPDATE 6 · FRX ARENA
               </p>
             </div>
           </div>
@@ -158,15 +124,14 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
               </div>
               <div className="space-y-0.5">
                 <div className="text-xs font-bold uppercase text-amber-300">
-                  Giftcode Quà Tặng Update 5 (+1,000 Xu)
+                  Giftcode Quà Tặng Update 6 (+300 Vàng)
                 </div>
                 <div className="text-xs text-slate-300">
                   Nhập mã{' '}
                   <strong className="font-mono-num text-white bg-slate-900 px-2 py-0.5 rounded border border-amber-400/40">
-                    CHUNGMAYGAY
+                    UDP6
                   </strong>{' '}
-                  tại mục <strong>Credits</strong> để nhận ngay <strong>1,000 Xu</strong>! (Mã cũ{' '}
-                  <span className="font-mono-num text-amber-200">UPDATE 5</span> vẫn nhận +300 Xu)
+                  tại mục <strong>Credits</strong> để nhận ngay <strong>300 Vàng</strong>!
                 </div>
               </div>
             </div>

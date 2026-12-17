@@ -23,11 +23,11 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'glacius', name: 'Uraume', title: 'Tinh Tú Băng Ngưng · JJK' },
   { id: 'volt', name: 'Kashimo', title: 'Thần Sấm Thời Chiến · JJK' },
   { id: 'titan', name: 'Titan', title: 'Búa Tạ Thần Sơn' },
-  { id: 'seraphina', name: 'Seraphina', title: 'Ánh Sáng Thiên Sứ' },
+  { id: 'seraphina', name: 'Hana', title: 'Thiên Sứ · Nấc Thang Jacob' },
   { id: 'graviton', name: 'Graviton', title: 'Chúa Tể Trọng Lực' },
   { id: 'boomer', name: 'Kim Jong Un', title: 'Lãnh Tụ Hạt Nhân' },
   { id: 'chronos', name: 'Dr. Strange', title: 'Phù Thủy Tối Thượng' },
-  { id: 'kensei', name: 'Kensei', title: 'Kiếm Thánh Độc Cô' },
+  { id: 'kensei', name: 'Tanjiro', title: 'Kiếm Sĩ Hơi Thở' },
   { id: 'chef_bun_bo', name: 'Đầu Bếp Bún Bò', title: 'Chảo Lửa Cố Đô' },
   { id: 'steve', name: 'Steve', title: 'Thợ Mỏ Kim Cương' },
   { id: 'gojo', name: 'Gojo', title: 'Chú Thuật Sư Vô Hạ Hạn' },
@@ -36,6 +36,8 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'xi_beo', name: 'Xị Béo', title: 'Đại Ca Ăn Vặt' },
   { id: 'goat', name: 'Goat', title: 'Chiến Dê Đỉnh Núi' },
   { id: 'banana_guy', name: 'Banana Guy', title: 'Chiến Thần Vỏ Chuối' },
+  { id: 'binh_tubi', name: 'Bình Tubi', title: 'Kẻ Thích Nghi Công Nghệ' },
+  { id: 'chou', name: 'Chou', title: 'Nguyệt Quỷ Thượng Huyền' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -46,6 +48,9 @@ const MAP_MISSION_DEFS: { id: string; name: string }[] = [
   { id: 'space', name: 'Trạm Vũ Trụ' },
   { id: 'volcano', name: 'Núi Lửa Địa Ngục' },
   { id: 'snowpeak', name: 'Đỉnh Tuyết Vĩnh Cửu' },
+  { id: 'sky_sanctum', name: 'Thiên Đàn Mây Trời' },
+  { id: 'cyber_express', name: 'Tuyến Tàu Cao Tốc' },
+  { id: 'titan_foundry', name: 'Lò Rèn Băng Chuyền' },
 ];
 
 const WEATHER_MISSION_DEFS: { id: string; name: string }[] = [

@@ -98,13 +98,13 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'binh_tubi', reason: 'Ngưng Đọng Thời Gian cắt đứt combo nhảy laser và Tua Ngược hóa giải pha tự nổ.' },
   ],
   kensei: [
-    { targetId: 'gojo', reason: 'Kiếm ý chém đứt không gian và Phản Đòn bắt bài Hách lao tới.' },
-    { targetId: 'sukuna', reason: 'Phản Đòn Kiếm Đạo bắt chết các pha lao tới và Hắc Thiểm trên thân hình máu giấy.' },
-    { targetId: 'megumi', reason: 'Phản Đòn Kiếm Đạo chặt đứt đòn kéo Hàm Mô và dứt điểm khi Megumi vừa trồi lên.' },
+    { targetId: 'gojo', reason: 'Hơi Thở Mặt Trời áp sát liên hoàn và Huyễn Nhật Hồng phản công khi bị ép góc.' },
+    { targetId: 'sukuna', reason: 'Huyễn Nhật Hồng tốc biến ra sau lưng phản kích Trảm & Viêm Vũ thiêu đốt tầm gần.' },
+    { targetId: 'glacius', reason: 'Hơi Thở Mặt Trời khắc chế Băng Sương và Luyện Ngục Rồng Lửa truy đuổi Uraume.' },
   ],
   chef_bun_bo: [
     { targetId: 'xi_beo', reason: 'Ớt hiểm tăng sát thương khắc chế hoàn toàn lối đánh hồi máu dai dẳng của Xị Béo.' },
-    { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau phá thế Phản Đòn Kiếm Đạo.' },
+    { targetId: 'kensei', reason: 'Chảo Boomerang đánh trúng từ phía sau làm Tanjiro khó giữ thế áp sát.' },
     { targetId: 'graviton', reason: 'Mưa Xúc Xích dội từ đỉnh màn hình áp đảo không gian của Graviton.' },
   ],
   steve: [
@@ -132,7 +132,7 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   xi_beo: [
     { targetId: 'ninja', reason: 'Nhảy Đè & Xả Rắm tự động ngắm sau lưng lột sạch phân thân lẫn tàng hình.' },
     { targetId: 'volt', reason: 'Thể lực dồi dào chịu sốc điện tốt, Võ Mồm & Ngộ Độc cắt đứt tốc độ Kashimo.' },
-    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Thánh Nữ ra khỏi Thánh Địa hồi máu.' },
+    { targetId: 'seraphina', reason: '5 lần dịch chuyển & Xả Rắm đẩy văng Hana ra khỏi Thánh Địa hồi máu.' },
   ],
   goat: [
     { targetId: 'bo_chien_binh', reason: 'Chuyên ăn sạch Bãi Cỏ của Bò Chiến Binh để hồi máu ngược lại cực mạnh.' },
@@ -142,12 +142,17 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
   banana_guy: [
     { targetId: 'baoc', reason: 'Vỏ Chuối ngáng chân pha Lăn Lông Lốc và Giáp Vỏ Chuối phản choáng đòn cận chiến.' },
     { targetId: 'titan', reason: 'Chuối Xanh giảm 70% sát thương Búa Tạ và Laser Sữa Chuối Lắc cấu rỉa mục tiêu chậm.' },
-    { targetId: 'kensei', reason: 'Vỏ Chuối & Laser Sữa Chuối Lắc phá thế Phản Đòn Kiếm Đạo dễ dàng.' },
+    { targetId: 'kensei', reason: 'Vỏ Chuối & Laser Sữa Chuối Lắc làm gián đoạn chuỗi Sinh Sinh Lưu Chuyển của Tanjiro.' },
   ],
   binh_tubi: [
     { targetId: 'boomer', reason: 'Độ bật nhảy siêu cao và Laser Đỏ xuyên map trừng phạt mưa tên lửa & bẫy mìn.' },
     { targetId: 'bo_chien_binh', reason: 'Sóng xung kích full map và combo nhảy Laser auto-aim phá thế tụ Beam Sữa.' },
     { targetId: 'xi_beo', reason: 'Laser Đỏ xuyên tầm xa và Nộ Chiêu 3 gây Ngủ không hồi máu khắc chế hồi phục của Xị Béo.' },
+  ],
+  chou: [
+    { targetId: 'seraphina', reason: 'Thường Dạ Cô Nguyệt Vô Gian bắn 8 hướng và 32 trăng mini khống chế hoàn toàn bầu trời.' },
+    { targetId: 'mit_to_bit', reason: 'Nguyệt Trảm và Vạn Nguyệt Trảm quét sạch đàn Minions trong nháy mắt.' },
+    { targetId: 'kensei', reason: 'Thanh kiếm dài ở dạng Quái Vật vượt trội tầm chém của Tanjiro và áp đảo bằng trăng khuyết.' },
   ],
 };
 

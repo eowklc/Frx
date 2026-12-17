@@ -23,6 +23,7 @@ export type WeatherType =
 export type ElementType =
   | 'physical'
   | 'fire'
+  | 'water'
   | 'ice'
   | 'electric'
   | 'shadow'
@@ -179,6 +180,12 @@ export interface PlatformRect {
   w: number;
   h: number;
   isMetallic?: boolean;
+  kind?: 'normal' | 'bounce' | 'moving' | 'conveyor';
+  bounceForce?: number;
+  moveRangeX?: number;
+  moveSpeed?: number;
+  movePhase?: number;
+  conveyorSpeed?: number;
 }
 
 export interface VineDef {
@@ -205,7 +212,18 @@ export interface MapDef {
   allowedWeathers: WeatherType[];
   platforms: PlatformRect[];
   vines?: VineDef[];
-  theme: 'city' | 'colosseum' | 'forest' | 'factory' | 'space' | 'volcano' | 'snowpeak' | 'training';
+  theme:
+    | 'city'
+    | 'colosseum'
+    | 'forest'
+    | 'factory'
+    | 'space'
+    | 'volcano'
+    | 'snowpeak'
+    | 'training'
+    | 'sky_temple'
+    | 'cyber_rail'
+    | 'void_forge';
 }
 
 export interface TeamFighterConfig {
@@ -276,6 +294,7 @@ export interface FighterHudSnapshot {
   infinityTimer?: number;
   binhAnalyzeHits?: number;
   binhAnalyzeReady?: boolean;
+  binhReflectedSkillName?: string | null;
   roundsWon: number;
   team?: 0 | 1;
   fighterIndex?: number;
@@ -390,6 +409,21 @@ export interface AchievementDef {
   reward: number;
 }
 
+export interface CharacterUpgradeProgress {
+  winsNormalPlus: number;
+  winsHardPlus: number;
+  winsExpert: number;
+  kills: number;
+  damageDealt: number;
+  skillsUsed: number;
+  rageUsed: number;
+  bestCombo: number;
+  critsLanded: number;
+  blocksLanded: number;
+  flawlessHardPlus: number;
+  bossWins: number;
+}
+
 export interface PlayerStats {
   matchesPlayed: number;
   matchesWon: number;
@@ -399,6 +433,10 @@ export interface PlayerStats {
   totalCrits: number;
   totalCoinsEarned: number;
   unlockedAchievements: string[];
+  expertWinsByChar?: Record<string, number>;
+  expertWins?: number;
+  bossExpertWins?: number;
+  characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
 export type MissionFrequency = 'daily' | 'weekly';
@@ -424,6 +462,18 @@ export interface MissionState {
   weeklyClaimed: string[];
 }
 
+export interface DailyWheelHistoryEntry {
+  date: string;
+  rewardId: string;
+  label: string;
+}
+
+export interface DailyWheelState {
+  lastSpinDate: string;
+  totalSpins: number;
+  history: DailyWheelHistoryEntry[];
+}
+
 export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
@@ -436,6 +486,7 @@ export interface SaveData {
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes?: string[];
+  dailyWheel?: DailyWheelState;
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -556,12 +607,19 @@ export interface NetFighterState {
   bananaBunchDepleted?: boolean;
   bananaPeelArmorTimer?: number;
   binhAnalyzeHits?: number;
+  binhReflectedSkillName?: string | null;
   strangeIllusion?: {
     timer: number;
     centerX: number;
     centerY: number;
     teleportStep: number;
   } | null;
+  flyTimer?: number;
+  hanaHealAuraTimer?: number;
+  kashimoOrbTimer?: number;
+  kashimoOrbTargetX?: number;
+  kashimoOrbTargetY?: number;
+  kashimoStormTimer?: number;
   activeBeam: {
     timer: number;
     maxTimer: number;
@@ -609,6 +667,7 @@ export interface NetZoneState {
   life: number;
   maxLife: number;
   color: string;
+  isUltimate?: boolean;
 }
 
 export interface RageCutinState {

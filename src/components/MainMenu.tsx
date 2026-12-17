@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -19,12 +19,14 @@ export type ScreenName =
 interface MainMenuProps {
   coins: number;
   claimableMissionsCount: number;
+  canSpinDailyWheel?: boolean;
   hasAffordableShopItem?: boolean;
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
+  onOpenDailyWheel?: () => void;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -32,12 +34,14 @@ interface MainMenuProps {
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
   claimableMissionsCount,
+  canSpinDailyWheel = false,
   hasAffordableShopItem = false,
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
   onOpenHighlights,
   onOpenWhatsNew,
+  onOpenDailyWheel,
   onToggleSound,
   onNavigate,
 }) => {
@@ -108,7 +112,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>Có gì mới?</span>
               <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-num text-[10px] font-extrabold">
-                U5
+                U6
               </span>
             </button>
           )}
@@ -187,6 +191,33 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-300 pb-2 border-b border-slate-800">
             Arena Directory
           </h2>
+
+          {onOpenDailyWheel && (
+            <button
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenDailyWheel();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-slate-800 hover:border-amber-500/60 rounded-lg transition-colors text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Gift className="w-5 h-5 text-amber-400 shrink-0" />
+                <div className="font-semibold text-sm sm:text-base text-white truncate">
+                  Vòng Quay May Mắn
+                </div>
+              </div>
+              {canSpinDailyWheel ? (
+                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0 ml-2">
+                  MIỄN PHÍ
+                </span>
+              ) : (
+                <span className="font-mono-num text-xs font-semibold text-slate-400 shrink-0 ml-2">
+                  ĐÃ QUAY
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => navClick('missions')}
