@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, RotateCw, Coins, Gift, Clock, CheckCircle2, Trophy } from 'lucide-react';
+import { X, RotateCw, Coins, Gift, Clock, CheckCircle2, Trophy, Zap } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import {
   canSpinDailyWheel,
@@ -21,6 +21,7 @@ export interface DailyWheelOutcome {
 interface DailyWheelModalProps {
   coins: number;
   dailyWheel?: DailyWheelState;
+  x2CoinBoost?: boolean;
   onSpinComplete: (segment: WheelSegmentDef) => DailyWheelOutcome;
   onClose: () => void;
 }
@@ -28,6 +29,7 @@ interface DailyWheelModalProps {
 export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
   coins,
   dailyWheel,
+  x2CoinBoost = false,
   onSpinComplete,
   onClose,
 }) => {
@@ -299,6 +301,12 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {x2CoinBoost && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-lg bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 text-xs font-mono-num font-bold">
+                <Zap className="w-3.5 h-3.5" />
+                x2 COIN
+              </span>
+            )}
             <div className="flex items-center gap-1.5 px-3 min-h-[38px] bg-[#141824] border border-slate-800 rounded-lg">
               <Coins className="w-4 h-4 text-amber-400" />
               <span className="font-mono-num text-sm font-bold text-amber-300">
@@ -401,6 +409,11 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
                         />
                         <span className="text-sm font-medium text-slate-100 truncate">
                           {seg.label}
+                          {x2CoinBoost && seg.kind === 'coins' && seg.coins ? (
+                            <span className="ml-1.5 text-xs font-mono-num font-bold text-emerald-400">
+                              (x2 → +{(seg.coins * 2).toLocaleString()})
+                            </span>
+                          ) : null}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 text-xs">

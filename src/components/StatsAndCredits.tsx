@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Trophy, CheckCircle2, CloudRain, Coins, Users, ExternalLink, Award, ShieldCheck, Flame } from 'lucide-react';
+import { getTitleById } from '../game/ranks';
 import { ACHIEVEMENTS } from '../game/shopData';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
-import { PlayerStats, WeatherType } from '../game/types';
+import { GiftCodeEntry, socialClient } from '../game/socialClient';
+import { AchievementDef, PlayerStats, WeatherType } from '../game/types';
 
 interface StatsScreenProps {
   stats: PlayerStats;
@@ -56,37 +58,85 @@ export const StatisticsScreen: React.FC<StatsScreenProps> = ({ stats, onBack }) 
         ))}
       </div>
 
-      <div className="space-y-3">
-        <h2 className="font-display text-2xl font-bold uppercase text-white flex items-center gap-2">
-          <Trophy className="w-5 h-5 text-amber-400" />
-          Thành Tích Đấu Trường
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {ACHIEVEMENTS.map((ach) => {
-            const done = stats.unlockedAchievements.includes(ach.id);
-            return (
-              <div
-                key={ach.id}
-                className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${
-                  done
-                    ? 'bg-emerald-950/20 border-emerald-500/40'
-                    : 'bg-[#141824] border-slate-800'
-                }`}
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-white">{ach.title}</span>
-                    {done && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+      <div className="space-y-6">
+        {(
+          [
+            {
+              key: 'expert_perfect',
+              label: 'Nhóm Hoàn Hảo (Expert & Raid)',
+              icon: <ShieldCheck className="w-5 h-5 text-sky-400" />,
+              accent: 'text-sky-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'expert_perfect'),
+            },
+            {
+              key: 'expert_lowhp',
+              label: 'Nhóm Máu Thấp Lật Kèo (Expert)',
+              icon: <Flame className="w-5 h-5 text-rose-400" />,
+              accent: 'text-rose-300',
+              list: ACHIEVEMENTS.filter((a) => a.category === 'expert_lowhp'),
+            },
+            {
+              key: 'general',
+              label: 'Thành Tích Đấu Trường',
+              icon: <Trophy className="w-5 h-5 text-amber-400" />,
+              accent: 'text-amber-300',
+              list: ACHIEVEMENTS.filter((a) => !a.category || a.category === 'general'),
+            },
+          ] as {
+            key: string;
+            label: string;
+            icon: React.ReactNode;
+            accent: string;
+            list: AchievementDef[];
+          }[]
+        ).map((group) => (
+          <div key={group.key} className="space-y-3">
+            <h2 className={`font-display text-2xl font-bold uppercase flex items-center gap-2 ${group.accent}`}>
+              {group.icon}
+              {group.label}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {group.list.map((ach) => {
+                const done = stats.unlockedAchievements.includes(ach.id);
+                const titleReward = ach.titleRewardId ? getTitleById(ach.titleRewardId) : null;
+                return (
+                  <div
+                    key={ach.id}
+                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${
+                      done
+                        ? 'bg-emerald-950/20 border-emerald-500/40'
+                        : 'bg-[#141824] border-slate-800'
+                    }`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-white">{ach.title}</span>
+                        {done && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+                        {titleReward && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold"
+                            style={{
+                              color: titleReward.color,
+                              borderColor: `${titleReward.color}55`,
+                              backgroundColor: `${titleReward.color}18`,
+                            }}
+                          >
+                            <Award className="w-3 h-3" />
+                            {titleReward.name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400">{ach.description}</p>
+                    </div>
+                    <div className="font-mono-num text-sm font-bold text-amber-400 shrink-0">
+                      +{ach.reward} Xu
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-400">{ach.description}</p>
-                </div>
-                <div className="font-mono-num text-sm font-bold text-amber-400 shrink-0">
-                  +{ach.reward} Coins
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -97,29 +147,80 @@ interface CreditsScreenProps {
   redeemedCodes: string[];
   onAddCoins: (amount: number) => void;
   onRedeemCode: (code: string, reward: number) => void;
+  onUnlockAllCharacters?: (code: string) => void;
+  onOpenAdmin?: () => void;
+  onRedeemCustomGiftCode?: (gift: GiftCodeEntry) => void;
   onBack: () => void;
 }
+
+const CUSTOM_CODE_REGEX = /^[A-Z0-9_-]{3,32}$/;
 
 export const CreditsScreen: React.FC<CreditsScreenProps> = ({
   coins,
   redeemedCodes,
   onAddCoins,
   onRedeemCode,
+  onUnlockAllCharacters,
+  onOpenAdmin,
+  onRedeemCustomGiftCode,
   onBack,
 }) => {
   const [codeInput, setCodeInput] = useState('');
+  const [submittingCode, setSubmittingCode] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const handleSubmitCode = (e: React.FormEvent) => {
+  const handleSubmitCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingCode) return;
     const raw = codeInput.trim();
     const upper = raw.toUpperCase();
-    if (raw === 'minhdz') {
+    if (!raw) return;
+
+    if (raw === 'taodz') {
+      soundEngine.unlock();
+      setSubmittingCode(true);
+      const res = await socialClient.unlockAdmin('taodz');
+      setSubmittingCode(false);
+      if (res.ok) {
+        soundEngine.playSfx('buy');
+        setCodeInput('');
+        setFeedback({ ok: true, text: 'Đã mở khóa Trang Quản Trị Admin!' });
+        onOpenAdmin?.();
+      } else {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: res.error || 'Không thể mở Admin.' });
+      }
+      return;
+    }
+
+    if (raw === 'LInXJXcV1NMJlMnT') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes('LInXJXcV1NMJlMnT')) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã này đã được sử dụng!' });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onUnlockAllCharacters?.('LInXJXcV1NMJlMnT');
+      setCodeInput('');
+      setFeedback({ ok: true, text: 'Mở khóa toàn bộ nhân vật!' });
+    } else if (raw === 'minhdz') {
       soundEngine.unlock();
       soundEngine.playSfx('buy');
       onAddCoins(10000);
       setCodeInput('');
       setFeedback({ ok: true, text: '+10,000 Coins!' });
+    } else if (upper === 'TAMBIETTITANVAMRBIT' || upper === 'UPDATE7VUIVE') {
+      soundEngine.unlock();
+      if (redeemedCodes.includes(upper)) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: `Mã ${upper} đã được sử dụng!` });
+        return;
+      }
+      soundEngine.playSfx('buy');
+      onRedeemCode(upper, 300);
+      setCodeInput('');
+      setFeedback({ ok: true, text: `+300 Xu (${upper})!` });
     } else if (upper === 'UDP6') {
       soundEngine.unlock();
       if (redeemedCodes.includes('UDP6')) {
@@ -130,10 +231,46 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
       soundEngine.playSfx('buy');
       onRedeemCode('UDP6', 300);
       setCodeInput('');
-      setFeedback({ ok: true, text: '+300 Vàng (UDP6)!' });
+      setFeedback({ ok: true, text: '+300 Xu (UDP6)!' });
     } else {
-      soundEngine.playSfx('click');
-      setFeedback({ ok: false, text: 'Mã không đúng!' });
+      soundEngine.unlock();
+      if (!CUSTOM_CODE_REGEX.test(upper)) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: 'Mã không đúng!' });
+        return;
+      }
+      if (redeemedCodes.includes(upper)) {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: `Mã ${upper} đã được sử dụng!` });
+        return;
+      }
+      setSubmittingCode(true);
+      const res = await socialClient.redeemGiftCode(upper);
+      setSubmittingCode(false);
+      if (res.ok && res.giftCode) {
+        soundEngine.playSfx('buy');
+        onRedeemCustomGiftCode?.(res.giftCode);
+        setCodeInput('');
+        const parts: string[] = [];
+        if (res.giftCode.coins > 0) parts.push(`+${res.giftCode.coins.toLocaleString()} Xu`);
+        if (res.giftCode.unlockCharacters.includes('all')) {
+          parts.push('Mở khóa toàn bộ nhân vật');
+        } else if (res.giftCode.unlockCharacters.length > 0) {
+          parts.push(`Mở khóa ${res.giftCode.unlockCharacters.length} nhân vật`);
+        }
+        if (res.giftCode.unlockAccessories.includes('all')) {
+          parts.push('Mở khóa toàn bộ phụ kiện');
+        } else if (res.giftCode.unlockAccessories.length > 0) {
+          parts.push(`Mở khóa ${res.giftCode.unlockAccessories.length} phụ kiện`);
+        }
+        setFeedback({
+          ok: true,
+          text: parts.length > 0 ? `${parts.join(' · ')}!` : 'Nhận mã thành công!',
+        });
+      } else {
+        soundEngine.playSfx('click');
+        setFeedback({ ok: false, text: res.error || 'Mã không đúng!' });
+      }
     }
   };
 
@@ -241,14 +378,15 @@ export const CreditsScreen: React.FC<CreditsScreenProps> = ({
               setCodeInput(e.target.value);
               if (feedback) setFeedback(null);
             }}
-            placeholder="Nhập mã (vd: UDP6)..."
+            placeholder="Nhập mã (vd: UPDATE7VUIVE)..."
             className="flex-1 sm:flex-none sm:w-52 min-h-[42px] px-3 py-1.5 rounded-lg bg-[#0B0D14] border border-slate-700 focus:border-amber-400 focus:outline-none text-base sm:text-xs text-white placeholder:text-slate-500"
           />
           <button
             type="submit"
-            className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors"
+            disabled={submittingCode}
+            className="px-4 min-h-[42px] rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-xs transition-colors"
           >
-            Nhận
+            {submittingCode ? '...' : 'Nhận'}
           </button>
           {feedback && (
             <span

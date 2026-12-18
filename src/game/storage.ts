@@ -1,8 +1,11 @@
 import { createInitialMissionState, syncMissionPeriods } from './missions';
+import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
 import { MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from './shopData';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins } from './skins';
 import {
   GameSettings,
   PlayerKeyBindings,
+  PublicRecentMatch,
   SaveData,
   TouchButtonPos,
   TouchControlId,
@@ -82,6 +85,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.45,
   sfxVolume: 0.7,
   graphicsQuality: 'high',
+  showFps: false,
   touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
 };
 
@@ -90,7 +94,6 @@ export const STARTER_CHARACTER_IDS = [
   'baoc',
   'ninja',
   'bo_chien_binh',
-  'mit_to_bit',
   'mahoraga',
   'steve',
 ];
@@ -125,6 +128,18 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalSpins: 0,
     history: [],
   },
+  ownedSkins: [],
+  equippedSkins: {},
+  skinTickets: 1,
+  skinGachaPity: 0,
+  skinGachaLegendaryPity: 0,
+  unlockedTitles: ['title_rookie'],
+  equippedTitle: 'title_rookie',
+  profileHidden: false,
+  rankPoints: RANK_BALANCE.INITIAL_POINTS,
+  fastestRaidMs: null,
+  charMatchStats: {},
+  recentMatches: [],
 };
 
 export function loadSaveData(): SaveData {
@@ -134,7 +149,12 @@ export function loadSaveData(): SaveData {
     const parsed = JSON.parse(raw) as Partial<SaveData>;
 
     const unlockedChars = Array.from(
-      new Set([...STARTER_CHARACTER_IDS, ...(parsed.unlockedCharacters || [])])
+      new Set([
+        ...STARTER_CHARACTER_IDS,
+        ...((parsed.unlockedCharacters || []).filter(
+          (id) => id !== 'mit_to_bit' && id !== 'titan'
+        )),
+      ])
     );
 
     const unlockedAccs = Array.isArray(parsed.unlockedAccessories)
@@ -216,6 +236,7 @@ export function loadSaveData(): SaveData {
           ...DEFAULT_SETTINGS,
           ...(parsed.settings || {}),
           graphicsQuality,
+          showFps: Boolean(parsed.settings?.showFps),
           musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
           sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
           p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },
@@ -313,6 +334,53 @@ export function loadSaveData(): SaveData {
           : [];
         return { lastSpinDate, totalSpins, history };
       })(),
+      ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
+      equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
+      skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
+      skinGachaPity: Math.floor(safeNum(parsed.skinGachaPity, 0, 0)),
+      skinGachaLegendaryPity: Math.floor(safeNum(parsed.skinGachaLegendaryPity, 0, 0)),
+      unlockedTitles: (() => {
+        const validSet = new Set(TITLES_CATALOG.map((t) => t.id));
+        const raw = Array.isArray(parsed.unlockedTitles)
+          ? parsed.unlockedTitles.filter((t): t is string => typeof t === 'string' && validSet.has(t))
+          : [];
+        if (!raw.includes('title_rookie')) raw.unshift('title_rookie');
+        return Array.from(new Set(raw));
+      })(),
+      equippedTitle: (() => {
+        const validSet = new Set(TITLES_CATALOG.map((t) => t.id));
+        const rawTitle = typeof parsed.equippedTitle === 'string' ? parsed.equippedTitle : 'title_rookie';
+        return validSet.has(rawTitle) ? rawTitle : 'title_rookie';
+      })(),
+      profileHidden: Boolean(parsed.profileHidden),
+      rankPoints: Math.floor(safeNum(parsed.rankPoints, RANK_BALANCE.INITIAL_POINTS, 0)),
+      fastestRaidMs:
+        typeof parsed.fastestRaidMs === 'number' && Number.isFinite(parsed.fastestRaidMs) && parsed.fastestRaidMs > 0
+          ? Math.round(parsed.fastestRaidMs)
+          : null,
+      charMatchStats: (() => {
+        const out: Record<string, { matches: number; wins: number }> = {};
+        if (parsed.charMatchStats && typeof parsed.charMatchStats === 'object') {
+          for (const [k, v] of Object.entries(parsed.charMatchStats)) {
+            if (!v || typeof v !== 'object') continue;
+            const matches = Math.floor(safeNum((v as { matches?: unknown }).matches, 0, 0));
+            const wins = Math.min(matches, Math.floor(safeNum((v as { wins?: unknown }).wins, 0, 0)));
+            if (matches > 0) out[k] = { matches, wins };
+          }
+        }
+        return out;
+      })(),
+      recentMatches: Array.isArray(parsed.recentMatches)
+        ? parsed.recentMatches
+            .filter(
+              (m): m is PublicRecentMatch =>
+                Boolean(m) &&
+                typeof m.id === 'string' &&
+                typeof m.charId === 'string' &&
+                typeof m.mode === 'string'
+            )
+            .slice(0, 15)
+        : [],
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

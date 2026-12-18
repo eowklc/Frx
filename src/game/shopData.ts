@@ -267,6 +267,62 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     title: 'Thợ Săn Trùm Cuối',
     description: 'Đánh bại Boss độ khó Expert 5 lần.',
     reward: 450,
+    category: 'general',
+  },
+  // Nhóm Hoàn hảo (Expert)
+  {
+    id: 'ach_exp_round_no_hit',
+    title: 'Hoàn Hảo Tuyệt Đối',
+    description: 'Thắng 1 round ở độ khó Expert mà không bị trúng đòn nào.',
+    reward: 180,
+    category: 'expert_perfect',
+  },
+  {
+    id: 'ach_exp_match_no_hit',
+    title: 'Bất Khả Xâm Phạm',
+    description: 'Thắng trọn trận đấu độ khó Expert mà không bị trúng bất kỳ đòn nào.',
+    reward: 360,
+    category: 'expert_perfect',
+    titleRewardId: 'title_untouchable',
+  },
+  {
+    id: 'ach_exp_boss_no_hp',
+    title: 'Kẻ Diệt Hắc Đế Hoàn Mỹ',
+    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu.',
+    reward: 420,
+    category: 'expert_perfect',
+    titleRewardId: 'title_boss_slayer',
+  },
+  {
+    id: 'ach_raid_team_no_death',
+    title: 'Đội Hình Bất Tử',
+    description: 'Hoàn thành Co-op Raid Boss Online mà cả đội không có thành viên nào gục chết.',
+    reward: 450,
+    category: 'expert_perfect',
+    titleRewardId: 'title_immortal_squad',
+  },
+  // Nhóm Máu thấp (Expert)
+  {
+    id: 'ach_exp_lowhp_5',
+    title: 'Vực Thẳm Hồi Sinh',
+    description: 'Chiến thắng trận đấu độ khó Expert sau khi HP từng tụt xuống ≤ 5%.',
+    reward: 240,
+    category: 'expert_lowhp',
+    titleRewardId: 'title_death_defier',
+  },
+  {
+    id: 'ach_exp_round_lowhp_3',
+    title: 'Sợi Chỉ Ngàn Cân',
+    description: 'Thắng 1 round độ khó Expert với HP cuối round ≤ 3%.',
+    reward: 220,
+    category: 'expert_lowhp',
+  },
+  {
+    id: 'ach_boss_lowhp_10',
+    title: 'Nghịch Thiên Trảm Đế',
+    description: 'Hạ gục Boss sau khi HP từng tụt xuống ≤ 10%.',
+    reward: 280,
+    category: 'expert_lowhp',
   },
 ];
 
@@ -442,22 +498,6 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       ],
     },
   },
-  mit_to_bit: {
-    lv2: {
-      title: 'Thử Thách Triệu Hồi',
-      objectives: [
-        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 30 },
-        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
-      ],
-    },
-    lv3: {
-      title: 'Ông Hoàng Đấu Trường',
-      objectives: [
-        { key: 'kills', label: 'Hạ gục đối thủ', target: 25 },
-        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
-      ],
-    },
-  },
   mahoraga: {
     lv2: {
       title: 'Vòng Quay Thích Nghi',
@@ -534,22 +574,6 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       title: 'Thần Sấm Bách Phát',
       objectives: [
         { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
-        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
-      ],
-    },
-  },
-  titan: {
-    lv2: {
-      title: 'Uy Lực Trọng Giáp',
-      objectives: [
-        { key: 'damageDealt', label: 'Gây sát thương', target: 6000 },
-        { key: 'blocksLanded', label: 'Đỡ đòn (Block)', target: 12 },
-      ],
-    },
-    lv3: {
-      title: 'Cự Nhân Bất Bại',
-      objectives: [
-        { key: 'kills', label: 'Hạ gục đối thủ', target: 25 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
       ],
     },
@@ -774,6 +798,22 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       title: 'Thượng Huyền Quái Vật',
       objectives: [
         { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  goku: {
+    lv2: {
+      title: 'Bản Năng Chiến Binh',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 6500 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Khỉ Đột Hủy Diệt',
+      objectives: [
+        { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 10 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
       ],
     },

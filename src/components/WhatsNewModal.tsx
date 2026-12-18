@@ -1,64 +1,88 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Sparkles, Gift, Copy, Check, ArrowRight } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { copyTextToClipboard } from '../game/clipboard';
+import { socialClient } from '../game/socialClient';
+import type { WhatsNewPayload, WhatsNewSectionPayload } from '../game/types';
 
 interface WhatsNewModalProps {
   onClose: () => void;
   onGoToCredits: () => void;
 }
 
-const UPDATE_ITEMS = [
-  {
-    badge: 'ĐẤU SĨ MỚI · LÀM LẠI · UPDATE 6',
-    badgeClass: 'bg-rose-500/20 border-rose-400/50 text-rose-300',
-    title: 'Đấu Sĩ Mới Chou & Làm Lại Tanjiro (Hơi Thở Mặt Trời)',
-    details: [
-      'Chou (Mới): Nguyệt Trảm (3 trảm trắng + vòng mặt trăng mini), Thường Dạ Cô Nguyệt Vô Gian (16 trảm 8 hướng + 32 trăng khuyết mini bay không quy tắc), Vạn Nguyệt Trảm và Nộ Quái Vật kiếm dài gấp rưỡi.',
-      'Tanjiro (Làm lại từ Kensei): Nội tại Nhịp Đập Cuối Cùng; Chiêu thường Thủy Trảm, Long Hải (Rồng Nước uốn éo), Sinh Sinh Lưu Chuyển (combo hất tung gây choáng); Nộ Hơi Thở Mặt Trời: Huyễn Nhật Hồng (dính đòn tốc biến ra sau chém), Viêm Vũ (dịch chuyển chém lửa), Luyện Ngục (Rồng Lửa auto-aim).',
-    ],
-  },
-  {
-    badge: 'CÂN BẰNG & KỸ NĂNG',
-    badgeClass: 'bg-sky-500/20 border-sky-400/50 text-sky-300',
-    title: 'Cân Bằng Gojo, Sukuna, Uraume, Kashimo & Hana',
-    details: [
-      'Gojo: Cả 3 chiêu đều phá Block ở cả dạng Thường lẫn Nộ; Vô Hạ Hạn kích hoạt dưới 10% máu sẽ hồi lại khi hồi máu vượt 40% HP.',
-      'Sukuna & Uraume: Cân bằng sát thương chiêu 1 & 3 dạng Nộ; Thiên Thạch Băng của Uraume rơi tại vị trí ngẫu nhiên và giảm sát thương theo khoảng cách.',
-      'Kashimo: Đấm thường đủ 10 lần thì lần đấm thứ 11 đánh ra tia Sét bùng nổ gây Choáng và reset bộ đếm.',
-      'Hana: Đang bay mà bị Choáng sẽ rơi xuống và không thể bay trong 6 giây tới.',
-    ],
-  },
-  {
-    badge: 'BẢN ĐỒ ĐỘC QUYỀN',
-    badgeClass: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300',
-    title: '3 Map Đặc Biệt Mới Với Platform Độc Quyền',
-    details: [
-      'Thiên Đàn Mây Trời: Bệ Bật Lò Xo Mây tung đấu sĩ lên không trung cực cao.',
-      'Tuyến Tàu Cao Tốc: Sàn Bay Di Động (Moving Platform) lướt ngang liên tục qua lại.',
-      'Lò Rèn Băng Chuyền: Băng Chuyền Tăng Tốc đẩy nhân vật kết hợp Bệ Bật trung tâm.',
-    ],
-  },
-  {
-    badge: 'CỬA HÀNG & THÀNH TỰU',
-    badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
-    title: 'Giảm Điều Kiện Mở Khóa Còn 5 Trận Expert & Thành Tựu Mới',
-    details: [
-      'Mua nhân vật trong Cửa hàng: Giảm điều kiện từ 10 xuống còn 5 trận thắng Bot Expert dùng chính nhân vật đó.',
-      'Thêm 4 Thành Tựu mới dành riêng cho thử thách Expert và Boss Expert cùng Vòng Quay May Mắn mỗi ngày!',
-    ],
-  },
+const BADGE_COLOR_CLASSES: Record<WhatsNewSectionPayload['badgeColor'], string> = {
+  amber: 'bg-orange-500/20 border-orange-400/50 text-orange-300',
+  rose: 'bg-rose-500/20 border-rose-400/50 text-rose-300',
+  sky: 'bg-sky-500/20 border-sky-400/50 text-sky-300',
+  emerald: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
+};
+
+const DEFAULT_WHATS_NEW: WhatsNewPayload = {
+  version: 'UPDATE 8 · RAID & SKIN GACHA',
+  subtitle: 'BẢN CẬP NHẬT HẮC ĐẾ HƯ KHÔNG · FRX ARENA',
+  updatedAt: 0,
+  sections: [
+    {
+      badge: 'BOSS RIÊNG · 4 PHA',
+      badgeColor: 'rose',
+      title: 'Boss Hắc Đế Hư Không & Co-op Raid Boss (2–4 Người)',
+      items: [
+        'Boss mới Hắc Đế Hư Không với 4 Pha (100% → 75% → 45% → 20% HP) và 12 chiêu thức cảnh báo né đòn riêng biệt.',
+        'Chế độ Online Co-op Raid Boss (2–4 người chung Đội Đỏ): phá Trụ Hư Không cùng lúc, đứng chắn đòn Dấu Ấn, cứu đồng đội gục và chạy đua trước khi Boss Enrage.',
+        'Phần thưởng Raid Boss chia theo đóng góp (sát thương, cơ chế, hỗ trợ, sống sót), đảm bảo sàn 15% và trần tối đa 60%/người, được máy chủ xác thực.',
+      ],
+    } as WhatsNewSectionPayload,
+    {
+      badge: 'XẾP HẠNG & HỒ SƠ',
+      badgeColor: 'sky',
+      title: 'Bảng Xếp Hạng Toàn Server & Hồ Sơ Công Khai',
+      items: [
+        'Bảng xếp hạng Rank, Thắng, Tốc độ Clear Raid, Combo Cao Nhất và Thành Tựu (lọc Tuần / Mùa / Mọi thời đại) kèm huy hiệu Rank vẽ Canvas.',
+        'Hồ sơ công khai đồng bộ đa thiết bị: xem tướng tủ, tỉ lệ thắng, danh hiệu, chuỗi trận gần nhất, kết bạn hoặc mời phòng nhanh.',
+      ],
+    },
+    {
+      badge: 'SKIN GACHA & EXPERT',
+      badgeColor: 'amber',
+      title: 'Skin Nhân Vật Gacha (1–8% Buff) & Thành Tựu Expert Mới',
+      items: [
+        'Hoàn thành Nhiệm Vụ để nhận Vé Gacha Skin! Mỗi Skin chỉ có 1 chỉ số chính (1%–8% theo độ hiếm), không cộng dồn và kiểm tra sở hữu trên server.',
+        'Thêm hai nhóm Thành Tựu Expert mới: Nhóm Hoàn Hảo (không mất máu / không trúng đòn) và Nhóm Máu Thấp (lật kèo ≤ 3–10% HP) kèm Danh Hiệu độc quyền.',
+      ],
+    },
+  ],
+};
+
+const PUBLIC_UPDATE_CODES = [
+  { code: 'TAMBIETTITANVAMRBIT', reward: '300 Xu' },
+  { code: 'UPDATE7VUIVE', reward: '300 Xu' },
 ];
 
 export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCredits }) => {
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [liveContent, setLiveContent] = useState<WhatsNewPayload | null>(
+    () => socialClient.getState().whatsNew
+  );
 
-  const handleCopy = () => {
+  useEffect(() => {
+    const unsub = socialClient.subscribe((snap) => {
+      if (snap.whatsNew) {
+        setLiveContent(snap.whatsNew);
+      }
+    });
+    void socialClient.fetchWhatsNew();
+    return unsub;
+  }, []);
+
+  const display = liveContent && liveContent.sections?.length > 0 ? liveContent : DEFAULT_WHATS_NEW;
+
+  const handleCopy = async (code: string) => {
     soundEngine.playSfx('click');
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText('UDP6').catch(() => {});
+    const copied = await copyTextToClipboard(code);
+    if (copied) {
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1800);
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
   };
 
   return (
@@ -75,7 +99,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
                 Có gì mới?
               </h2>
               <p className="text-[11px] font-mono-num text-amber-400 font-bold mt-0.5">
-                BẢN CẬP NHẬT UPDATE 6 · FRX ARENA
+                {display.version} · {display.subtitle}
               </p>
             </div>
           </div>
@@ -93,14 +117,16 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
 
         {/* Changelog Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
-          {UPDATE_ITEMS.map((item) => (
+          {display.sections.map((item, sIdx) => (
             <div
-              key={item.title}
+              key={`${item.title}_${sIdx}`}
               className="bg-[#0F131F] border border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-2"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold uppercase ${item.badgeClass}`}
+                  className={`px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold uppercase ${
+                    BADGE_COLOR_CLASSES[item.badgeColor] || BADGE_COLOR_CLASSES.amber
+                  }`}
                 >
                   {item.badge}
                 </span>
@@ -109,7 +135,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
                 </h3>
               </div>
               <ul className="space-y-1 text-xs sm:text-[13px] text-slate-300 leading-relaxed list-disc pl-4">
-                {item.details.map((line, idx) => (
+                {item.items.map((line, idx) => (
                   <li key={idx}>{line}</li>
                 ))}
               </ul>
@@ -117,42 +143,63 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ onClose, onGoToCre
           ))}
 
           {/* Giftcode Highlight Card */}
-          <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border border-amber-400/50 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="text-xs font-bold uppercase text-amber-300">
-                  Giftcode Quà Tặng Update 6 (+300 Vàng)
+          <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border border-amber-400/50 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
+                  <Gift className="w-5 h-5" />
                 </div>
-                <div className="text-xs text-slate-300">
-                  Nhập mã{' '}
-                  <strong className="font-mono-num text-white bg-slate-900 px-2 py-0.5 rounded border border-amber-400/40">
-                    UDP6
-                  </strong>{' '}
-                  tại mục <strong>Credits</strong> để nhận ngay <strong>300 Vàng</strong>!
+                <div>
+                  <div className="text-xs font-bold uppercase text-amber-300">
+                    Giftcode Quà Tặng (Tổng 600 Xu)
+                  </div>
+                  <div className="text-xs text-slate-300">
+                    Nhập tại mục <strong>Credits</strong> để nhận ngay <strong>300 Xu</strong> mỗi mã!
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleCopy}
-                className="px-3 min-h-[38px] rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? 'Đã chép' : 'Copy mã'}
-              </button>
               <button
                 onClick={() => {
                   soundEngine.playSfx('click');
                   onGoToCredits();
                 }}
-                className="px-3.5 min-h-[38px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+                className="px-3.5 min-h-[36px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0"
               >
                 Nhập ngay
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {PUBLIC_UPDATE_CODES.map((entry) => {
+                const isCopied = copiedCode === entry.code;
+                return (
+                  <div
+                    key={entry.code}
+                    className="flex items-center justify-between gap-2 bg-slate-950/70 border border-amber-400/30 rounded-lg px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono-num text-xs sm:text-sm font-bold text-white truncate">
+                        {entry.code}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-amber-300 font-semibold">
+                        +{entry.reward}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleCopy(entry.code)}
+                      className="px-2.5 min-h-[34px] rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1 shrink-0"
+                    >
+                      {isCopied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {isCopied ? 'Đã chép' : 'Copy'}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

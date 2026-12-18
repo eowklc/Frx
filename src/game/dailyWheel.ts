@@ -157,8 +157,10 @@ export interface AppliedWheelReward {
 export function applyDailyWheelReward(
   prev: SaveData,
   segment: WheelSegmentDef,
-  date = new Date()
+  date = new Date(),
+  coinMultiplier = 1
 ): AppliedWheelReward {
+  const mult = Math.max(1, Math.floor(coinMultiplier));
   const today = getDailyPeriodKey(date);
   const prevWheel = prev.dailyWheel || { lastSpinDate: '', totalSpins: 0, history: [] };
 
@@ -170,12 +172,16 @@ export function applyDailyWheelReward(
   let detail = '';
 
   if (segment.kind === 'coins') {
-    coinsAdded = segment.coins || 30;
-    headline = `+${coinsAdded.toLocaleString()} Vàng`;
+    const baseCoins = segment.coins || 30;
+    coinsAdded = baseCoins * mult;
+    headline =
+      mult > 1
+        ? `+${coinsAdded.toLocaleString()} Vàng (x${mult})`
+        : `+${coinsAdded.toLocaleString()} Vàng`;
     detail =
       segment.id === 'coins_500'
-        ? 'Trúng giải Độc Đắc! 500 Vàng đã được cộng trực tiếp vào tài khoản của bạn.'
-        : `${coinsAdded} Vàng đã được cộng vào số dư Cửa hàng.`;
+        ? `Trúng giải Độc Đắc! ${coinsAdded.toLocaleString()} Vàng đã được cộng trực tiếp vào tài khoản của bạn.`
+        : `${coinsAdded.toLocaleString()} Vàng đã được cộng vào số dư Cửa hàng.`;
   } else if (segment.kind === 'expert_win') {
     const candidates = CHARACTERS.filter(
       (c) =>
@@ -190,9 +196,12 @@ export function applyDailyWheelReward(
       headline = `+1 Thắng Expert (${picked.name})`;
       detail = `Tiến độ mở khóa ${picked.name} tăng lên ${nextCount}/${REQUIRED_EXPERT_WINS_TO_UNLOCK} trận thắng Bot Expert!`;
     } else {
-      coinsAdded = 120;
-      headline = '+120 Vàng (Quy Đổi)';
-      detail = 'Bạn đã hoàn thành toàn bộ mốc thắng Expert mở khóa nhân vật — nhận ngay 120 Vàng thay thế.';
+      coinsAdded = 120 * mult;
+      headline =
+        mult > 1
+          ? `+${coinsAdded.toLocaleString()} Vàng (Quy Đổi x${mult})`
+          : '+120 Vàng (Quy Đổi)';
+      detail = `Bạn đã hoàn thành toàn bộ mốc thắng Expert mở khóa nhân vật — nhận ngay ${coinsAdded.toLocaleString()} Vàng thay thế.`;
     }
   } else if (segment.kind === 'accessory') {
     const lockedAccs = ACCESSORIES.filter((a) => !unlockedAccs.includes(a.id));
@@ -203,9 +212,12 @@ export function applyDailyWheelReward(
       headline = `Nhận Phụ Kiện: ${picked.name}`;
       detail = `${picked.description} (Có thể trang bị ngay trong Shop & Accessories)`;
     } else {
-      coinsAdded = 180;
-      headline = '+180 Vàng (Quy Đổi)';
-      detail = 'Bạn đã sở hữu toàn bộ Phụ Kiện trong Cửa hàng — nhận ngay 180 Vàng thay thế.';
+      coinsAdded = 180 * mult;
+      headline =
+        mult > 1
+          ? `+${coinsAdded.toLocaleString()} Vàng (Quy Đổi x${mult})`
+          : '+180 Vàng (Quy Đổi)';
+      detail = `Bạn đã sở hữu toàn bộ Phụ Kiện trong Cửa hàng — nhận ngay ${coinsAdded.toLocaleString()} Vàng thay thế.`;
     }
   }
 

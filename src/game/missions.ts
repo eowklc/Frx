@@ -5,8 +5,10 @@ interface MissionTemplate {
   title: string;
   dailyTarget: number;
   weeklyTarget: number;
-  dailyReward: number; // 10..40
-  weeklyReward: number; // 15..100
+  dailyReward: number; // 25..100
+  weeklyReward: number; // 110..420
+  dailyTickets?: number;
+  weeklyTickets?: number;
   mode: 'add' | 'max';
   buildDescription: (target: number, freq: MissionFrequency) => string;
   evaluate: (result: MatchResult, isWin: boolean) => number;
@@ -17,12 +19,10 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'baoc', name: 'Bão C', title: 'Nắm Đấm Rực Cháy' },
   { id: 'ninja', name: 'Ninja', title: 'Ảnh Sát Nhẫn Giả' },
   { id: 'bo_chien_binh', name: 'Bò Chiến Binh', title: 'Cơn Thịnh Nộ Đồng Cỏ' },
-  { id: 'mit_to_bit', name: 'Mít Tơ Bít', title: 'Triệu Phú Tác Chiến' },
   { id: 'mahoraga', name: 'Mahoraga', title: 'Bánh Xe Thích Nghi' },
   { id: 'pyra', name: 'Pyra', title: 'Ngọn Lửa Phượng Hoàng' },
   { id: 'glacius', name: 'Uraume', title: 'Tinh Tú Băng Ngưng · JJK' },
   { id: 'volt', name: 'Kashimo', title: 'Thần Sấm Thời Chiến · JJK' },
-  { id: 'titan', name: 'Titan', title: 'Búa Tạ Thần Sơn' },
   { id: 'seraphina', name: 'Hana', title: 'Thiên Sứ · Nấc Thang Jacob' },
   { id: 'graviton', name: 'Graviton', title: 'Chúa Tể Trọng Lực' },
   { id: 'boomer', name: 'Kim Jong Un', title: 'Lãnh Tụ Hạt Nhân' },
@@ -38,6 +38,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'banana_guy', name: 'Banana Guy', title: 'Chiến Thần Vỏ Chuối' },
   { id: 'binh_tubi', name: 'Bình Tubi', title: 'Kẻ Thích Nghi Công Nghệ' },
   { id: 'chou', name: 'Chou', title: 'Nguyệt Quỷ Thượng Huyền' },
+  { id: 'goku', name: 'Son Goku', title: 'Chiến Binh Saiyan' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
@@ -70,8 +71,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Khởi Động Sa Trường',
     dailyTarget: 2,
     weeklyTarget: 20,
-    dailyReward: 15,
-    weeklyReward: 55,
+    dailyReward: 35,
+    weeklyReward: 180,
     mode: 'add',
     buildDescription: (t) => `Hoàn thành ${t} trận đấu với Bot (độ khó Normal trở lên).`,
     evaluate: () => 1,
@@ -81,8 +82,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Chiến Thắng Vinh Quang',
     dailyTarget: 2,
     weeklyTarget: 15,
-    dailyReward: 25,
-    weeklyReward: 75,
+    dailyReward: 50,
+    weeklyReward: 240,
     mode: 'add',
     buildDescription: (t) => `Giành ${t} chiến thắng trước Bot (độ khó Normal trở lên).`,
     evaluate: (_r, isWin) => (isWin ? 1 : 0),
@@ -92,8 +93,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Thợ Săn Hạ Gục',
     dailyTarget: 5,
     weeklyTarget: 45,
-    dailyReward: 20,
-    weeklyReward: 70,
+    dailyReward: 40,
+    weeklyReward: 220,
     mode: 'add',
     buildDescription: (t) => `Hạ gục đối thủ ${t} lần trước Bot (Normal trở lên).`,
     evaluate: (r) => r.p1Stats.kills,
@@ -103,8 +104,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Nhãn Quan Sắc Bén',
     dailyTarget: 12,
     weeklyTarget: 95,
-    dailyReward: 20,
-    weeklyReward: 65,
+    dailyReward: 40,
+    weeklyReward: 200,
     mode: 'add',
     buildDescription: (t) => `Gây ${t} đòn Chí mạng (Critical) trước Bot (Normal trở lên).`,
     evaluate: (r) => r.p1Stats.critsLanded,
@@ -114,8 +115,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Cơn Mưa Chiêu Thức',
     dailyTarget: 20,
     weeklyTarget: 160,
-    dailyReward: 18,
-    weeklyReward: 60,
+    dailyReward: 35,
+    weeklyReward: 190,
     mode: 'add',
     buildDescription: (t) => `Thi triển ${t} lần kỹ năng khi đấu với Bot (Normal trở lên).`,
     evaluate: (r) => r.p1Stats.skillsUsed,
@@ -125,8 +126,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Cơn Thịnh Nộ Sát Thương',
     dailyTarget: 6500,
     weeklyTarget: 85000,
-    dailyReward: 25,
-    weeklyReward: 85,
+    dailyReward: 55,
+    weeklyReward: 280,
     mode: 'add',
     buildDescription: (t) => `Gây tổng cộng ${t.toLocaleString()} sát thương trước Bot (Normal+).`,
     evaluate: (r) => Math.round(r.p1Stats.damageDealt),
@@ -136,8 +137,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Liên Hoàn Kích Tuyệt Kỹ',
     dailyTarget: 9,
     weeklyTarget: 18,
-    dailyReward: 22,
-    weeklyReward: 70,
+    dailyReward: 45,
+    weeklyReward: 230,
     mode: 'max',
     buildDescription: (t) => `Đạt chuỗi Combo từ ${t} hits trở lên trong 1 trận (Normal+).`,
     evaluate: (r) => r.p1Stats.maxCombo,
@@ -147,8 +148,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Vượt Ngưỡng Khắc Nghiệt',
     dailyTarget: 1,
     weeklyTarget: 10,
-    dailyReward: 30,
-    weeklyReward: 90,
+    dailyReward: 70,
+    weeklyReward: 320,
     mode: 'add',
     buildDescription: (t) => `Đánh bại Bot ở độ khó Hard hoặc Expert ${t} lần.`,
     evaluate: (r, isWin) => (isWin && (r.botDifficulty === 'hard' || r.botDifficulty === 'expert') ? 1 : 0),
@@ -158,8 +159,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Ác Mộng Của AI',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 40,
-    weeklyReward: 100,
+    dailyReward: 95,
+    weeklyReward: 400,
     mode: 'add',
     buildDescription: (t) => `Đánh bại Bot ở độ khó Expert ${t} lần.`,
     evaluate: (r, isWin) => (isWin && r.botDifficulty === 'expert' ? 1 : 0),
@@ -169,8 +170,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Tốc Chiến Chớp Nhoáng',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 35,
-    weeklyReward: 85,
+    dailyReward: 75,
+    weeklyReward: 290,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) trong vòng 45 giây.`,
     evaluate: (r, isWin) => (isWin && r.durationSeconds <= 45 ? 1 : 0),
@@ -180,8 +181,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Sát Thủ Siêu Thanh',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 38,
-    weeklyReward: 95,
+    dailyReward: 90,
+    weeklyReward: 360,
     mode: 'add',
     buildDescription: (t) => `Kết liễu và thắng ${t} trận trước Bot (Normal+) dưới 30 giây.`,
     evaluate: (r, isWin) => (isWin && r.durationSeconds <= 30 ? 1 : 0),
@@ -191,8 +192,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Bùng Nổ Nộ Khí',
     dailyTarget: 2,
     weeklyTarget: 18,
-    dailyReward: 18,
-    weeklyReward: 65,
+    dailyReward: 35,
+    weeklyReward: 190,
     mode: 'add',
     buildDescription: (t) => `Kích hoạt Chế độ Nộ (Rage Mode) ${t} lần.`,
     evaluate: (r) => r.p1Stats.rageUsed || 0,
@@ -202,8 +203,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Khiên Thép Vững Chãi',
     dailyTarget: 5,
     weeklyTarget: 35,
-    dailyReward: 20,
-    weeklyReward: 65,
+    dailyReward: 40,
+    weeklyReward: 200,
     mode: 'add',
     buildDescription: (t) => `Đỡ đòn thành công (Block) ${t} lần trước Bot.`,
     evaluate: (r) => r.p1Stats.blocksLanded || 0,
@@ -213,8 +214,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Ảnh Bộ Thần Tốc',
     dailyTarget: 14,
     weeklyTarget: 95,
-    dailyReward: 15,
-    weeklyReward: 50,
+    dailyReward: 30,
+    weeklyReward: 160,
     mode: 'add',
     buildDescription: (t) => `Sử dụng Lướt (Dash) ${t} lần trong giao chiến với Bot.`,
     evaluate: (r) => r.p1Stats.dashesUsed || 0,
@@ -224,8 +225,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Kiến Trúc Sư Hủy Diệt',
     dailyTarget: 2,
     weeklyTarget: 16,
-    dailyReward: 24,
-    weeklyReward: 75,
+    dailyReward: 50,
+    weeklyReward: 230,
     mode: 'add',
     buildDescription: (t) => `Phá vỡ ${t} Platform bằng kỹ năng hủy diệt hoặc môi trường.`,
     evaluate: (r) => r.p1Stats.platformsBroken || 0,
@@ -235,8 +236,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Thắng Tuyệt Đối',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 32,
-    weeklyReward: 85,
+    dailyReward: 75,
+    weeklyReward: 300,
     mode: 'add',
     buildDescription: (t) => `Giành ${t} chiến thắng hoàn hảo (không thua round nào) trước Bot.`,
     evaluate: (r, isWin) => (isWin && r.flawlessWin ? 1 : 0),
@@ -246,8 +247,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Lội Ngược Dòng Kinh Điển',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 36,
-    weeklyReward: 95,
+    dailyReward: 85,
+    weeklyReward: 350,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận khi HP từng tụt xuống dưới 15% (Normal+).`,
     evaluate: (r, isWin) => (isWin && r.p1MinHpPct !== undefined && r.p1MinHpPct <= 0.15 ? 1 : 0),
@@ -257,8 +258,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Thực Lực Thuần Khiết',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 28,
-    weeklyReward: 80,
+    dailyReward: 65,
+    weeklyReward: 270,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) mà không trang bị phụ kiện.`,
     evaluate: (r, isWin) => (isWin && !r.hadAccessories ? 1 : 0),
@@ -268,8 +269,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Trang Bị Tối Tân',
     dailyTarget: 2,
     weeklyTarget: 10,
-    dailyReward: 20,
-    weeklyReward: 60,
+    dailyReward: 40,
+    weeklyReward: 190,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) khi đang trang bị ít nhất 1 phụ kiện.`,
     evaluate: (r, isWin) => (isWin && r.hadAccessories ? 1 : 0),
@@ -279,8 +280,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Chinh Phục BO3',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 25,
-    weeklyReward: 75,
+    dailyReward: 50,
+    weeklyReward: 240,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận đấu có thể thức từ 3 Round trở lên (Normal+).`,
     evaluate: (r, isWin) => (isWin && r.p1Rounds >= 2 ? 1 : 0),
@@ -290,8 +291,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Trường Chinh BO5',
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 35,
-    weeklyReward: 90,
+    dailyReward: 75,
+    weeklyReward: 310,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận đấu dài 5 Round (đạt 3 điểm thắng trước Bot Normal+).`,
     evaluate: (r, isWin) => (isWin && r.p1Rounds >= 3 ? 1 : 0),
@@ -301,8 +302,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Bình Tĩnh Thư Sinh',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 26,
-    weeklyReward: 80,
+    dailyReward: 60,
+    weeklyReward: 260,
     mode: 'add',
     buildDescription: (t) => `Thắng ${t} trận trước Bot (Normal+) mà không cần bật Nộ.`,
     evaluate: (r, isWin) => (isWin && (r.p1Stats.rageUsed || 0) === 0 ? 1 : 0),
@@ -312,8 +313,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Đòn Đánh Hủy Diệt',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 26,
-    weeklyReward: 75,
+    dailyReward: 55,
+    weeklyReward: 240,
     mode: 'add',
     buildDescription: (t) => `Gây từ 1.800 sát thương trở lên trong ${t} trận đấu khác nhau.`,
     evaluate: (r) => (r.p1Stats.damageDealt >= 1800 ? 1 : 0),
@@ -323,8 +324,8 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Mưa Chí Mạng',
     dailyTarget: 1,
     weeklyTarget: 6,
-    dailyReward: 25,
-    weeklyReward: 70,
+    dailyReward: 50,
+    weeklyReward: 230,
     mode: 'add',
     buildDescription: (t) => `Tung từ 10 đòn Chí mạng trở lên trong một trận đấu (${t} lần).`,
     evaluate: (r) => (r.p1Stats.critsLanded >= 10 ? 1 : 0),
@@ -334,11 +335,38 @@ const CORE_TEMPLATES: MissionTemplate[] = [
     title: 'Nghệ Thuật Phòng Thủ',
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 24,
-    weeklyReward: 70,
+    dailyReward: 45,
+    weeklyReward: 210,
     mode: 'add',
     buildDescription: (t) => `Đỡ đòn (Block) thành công ít nhất 4 lần trong một trận (${t} trận).`,
     evaluate: (r) => ((r.p1Stats.blocksLanded || 0) >= 4 ? 1 : 0),
+  },
+  {
+    typeId: 'boss_slayer',
+    title: 'Thợ Săn Hắc Đế',
+    dailyTarget: 1,
+    weeklyTarget: 4,
+    dailyReward: 80,
+    weeklyReward: 340,
+    dailyTickets: 2,
+    weeklyTickets: 4,
+    mode: 'add',
+    buildDescription: (t) => `Hạ gục Boss Hắc Đế Hư Không (Normal trở lên hoặc Co-op Raid) ${t} lần.`,
+    evaluate: (r, isWin) =>
+      isWin && (r.mode === 'boss' || r.onlineVariant === 'raid_boss') ? 1 : 0,
+  },
+  {
+    typeId: 'raid_coop_clear',
+    title: 'Chiến Hữu Raid Boss',
+    dailyTarget: 1,
+    weeklyTarget: 3,
+    dailyReward: 95,
+    weeklyReward: 400,
+    dailyTickets: 2,
+    weeklyTickets: 5,
+    mode: 'add',
+    buildDescription: (t) => `Hoàn thành Co-op Raid Boss Online (2–4 người) ${t} lần.`,
+    evaluate: (r, isWin) => (isWin && r.onlineVariant === 'raid_boss' ? 1 : 0),
   },
 ];
 
@@ -348,8 +376,8 @@ const MAP_TEMPLATES: MissionTemplate[] = MAP_MISSION_DEFS.flatMap((m, idx) => [
     title: `Chinh Phục ${m.name}`,
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 22 + (idx % 4) * 3,
-    weeklyReward: 55 + (idx % 5) * 8,
+    dailyReward: 48 + (idx % 4) * 4,
+    weeklyReward: 170 + (idx % 5) * 15,
     mode: 'add' as const,
     buildDescription: (t: number) => `Giành ${t} chiến thắng tại bản đồ ${m.name} (Normal+).`,
     evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.mapId === m.id ? 1 : 0),
@@ -359,8 +387,8 @@ const MAP_TEMPLATES: MissionTemplate[] = MAP_MISSION_DEFS.flatMap((m, idx) => [
     title: `Thám Hiểm ${m.name}`,
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 12 + (idx % 3) * 3,
-    weeklyReward: 35 + (idx % 4) * 6,
+    dailyReward: 30 + (idx % 3) * 4,
+    weeklyReward: 120 + (idx % 4) * 12,
     mode: 'add' as const,
     buildDescription: (t: number) => `Hoàn thành ${t} trận đấu tại bản đồ ${m.name} (Normal+).`,
     evaluate: (r: MatchResult) => (r.mapId === m.id ? 1 : 0),
@@ -373,8 +401,8 @@ const WEATHER_TEMPLATES: MissionTemplate[] = WEATHER_MISSION_DEFS.flatMap((w, id
     title: `Bậc Thầy ${w.name}`,
     dailyTarget: 1,
     weeklyTarget: 4,
-    dailyReward: 24 + (idx % 4) * 3,
-    weeklyReward: 60 + (idx % 5) * 7,
+    dailyReward: 50 + (idx % 4) * 4,
+    weeklyReward: 180 + (idx % 5) * 14,
     mode: 'add' as const,
     buildDescription: (t: number) => `Thắng ${t} trận khi thời tiết là ${w.name} (Normal+).`,
     evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.weather === w.id ? 1 : 0),
@@ -384,8 +412,8 @@ const WEATHER_TEMPLATES: MissionTemplate[] = WEATHER_MISSION_DEFS.flatMap((w, id
     title: `Thích Nghi ${w.name}`,
     dailyTarget: 1,
     weeklyTarget: 5,
-    dailyReward: 10 + (idx % 4) * 3,
-    weeklyReward: 30 + (idx % 5) * 6,
+    dailyReward: 28 + (idx % 4) * 4,
+    weeklyReward: 115 + (idx % 5) * 12,
     mode: 'add' as const,
     buildDescription: (t: number) => `Thi đấu ${t} trận trong điều kiện ${w.name} (Normal+).`,
     evaluate: (r: MatchResult) => (r.weather === w.id ? 1 : 0),
@@ -397,8 +425,8 @@ const CHAR_MASTERY_TEMPLATES: MissionTemplate[] = CHAR_MASTERY_DEFS.map((c, idx)
   title: `${c.title} (${c.name})`,
   dailyTarget: 1,
   weeklyTarget: 4,
-  dailyReward: 18 + (idx % 5) * 3,
-  weeklyReward: 45 + (idx % 6) * 8,
+  dailyReward: 42 + (idx % 5) * 4,
+  weeklyReward: 165 + (idx % 6) * 12,
   mode: 'add' as const,
   buildDescription: (t: number) => `Điều khiển ${c.name} chiến thắng ${t} trận trước Bot (Normal+).`,
   evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.p1CharId === c.id ? 1 : 0),
@@ -409,8 +437,8 @@ const CHAR_SLAYER_TEMPLATES: MissionTemplate[] = CHAR_MASTERY_DEFS.map((c, idx) 
   title: `Khắc Tinh Của ${c.name}`,
   dailyTarget: 1,
   weeklyTarget: 3,
-  dailyReward: 20 + (idx % 5) * 4,
-  weeklyReward: 50 + (idx % 6) * 9,
+  dailyReward: 45 + (idx % 5) * 5,
+  weeklyReward: 160 + (idx % 6) * 15,
   mode: 'add' as const,
   buildDescription: (t: number) => `Đánh bại Bot sử dụng ${c.name} ${t} lần (Normal+).`,
   evaluate: (r: MatchResult, isWin: boolean) => (isWin && r.p2CharId === c.id ? 1 : 0),
@@ -445,8 +473,11 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function clampReward(reward: number): number {
-  return Math.max(10, Math.min(100, Math.round(reward)));
+function clampReward(reward: number, frequency: MissionFrequency): number {
+  if (frequency === 'weekly') {
+    return Math.max(100, Math.min(450, Math.round(reward)));
+  }
+  return Math.max(25, Math.min(120, Math.round(reward)));
 }
 
 function selectMissionsForPeriod(
@@ -485,7 +516,11 @@ function selectMissionsForPeriod(
 
   return selected.map((tpl) => {
     const target = frequency === 'daily' ? tpl.dailyTarget : tpl.weeklyTarget;
-    const reward = clampReward(frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward);
+    const reward = clampReward(frequency === 'daily' ? tpl.dailyReward : tpl.weeklyReward, frequency);
+    const ticketReward =
+      frequency === 'daily'
+        ? tpl.dailyTickets ?? 1
+        : tpl.weeklyTickets ?? (reward >= 280 ? 3 : 2);
     return {
       id: `${prefix}_${tpl.typeId}`,
       frequency,
@@ -494,6 +529,7 @@ function selectMissionsForPeriod(
       metric: tpl.typeId,
       target,
       reward,
+      ticketReward,
     };
   });
 }
@@ -561,14 +597,17 @@ export function syncMissionPeriods(state?: Partial<MissionState>, date = new Dat
 export function applyMatchToMissions(prevState: MissionState, result: MatchResult): MissionState {
   const synced = syncMissionPeriods(prevState);
 
-  // Anti-exploit: Only AI-vs-Player modes (Normal+) count toward coin-rewarding missions!
+  const isRaidCoop = result.onlineVariant === 'raid_boss';
+
+  // Anti-exploit: Only AI-vs-Player modes (Normal+) and Online Co-op Raid Boss count toward missions!
   if (
-    result.mode === 'practice' ||
-    result.mode === 'local_1v1' ||
-    result.mode === 'online_host' ||
-    result.mode === 'online_guest' ||
-    result.mode === 'online_spectator' ||
-    result.botDifficulty === 'easy'
+    !isRaidCoop &&
+    (result.mode === 'practice' ||
+      result.mode === 'local_1v1' ||
+      result.mode === 'online_host' ||
+      result.mode === 'online_guest' ||
+      result.mode === 'online_spectator' ||
+      result.botDifficulty === 'easy')
   ) {
     return synced;
   }

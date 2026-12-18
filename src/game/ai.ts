@@ -247,12 +247,14 @@ export class BotController {
       } else {
         // Character-aware spacing
         const preferredRange =
-          self.def.id === 'bo_chien_binh' ||
-          self.def.id === 'pyra' ||
-          self.def.id === 'glacius' ||
-          self.def.id === 'boomer'
-            ? 240
-            : 88;
+          self.def.id === 'boss_void_emperor'
+            ? 125
+            : self.def.id === 'bo_chien_binh' ||
+                self.def.id === 'pyra' ||
+                self.def.id === 'glacius' ||
+                self.def.id === 'boomer'
+              ? 240
+              : 88;
 
         if (self.invisTimer > 0) {
           // Approach swiftly while invisible
@@ -262,7 +264,7 @@ export class BotController {
           if (dist > 460 && self.dashCooldown <= 0 && Math.random() < 0.45 * diffScale) {
             out.dash = true;
           }
-        } else if (dist < preferredRange - 55 && self.def.id !== 'baoc' && self.def.id !== 'titan') {
+        } else if (dist < preferredRange - 55 && self.def.id !== 'baoc') {
           this.moveDir = (-dirToOpp) as -1 | 1;
         } else {
           this.moveDir = Math.random() < 0.7 ? dirToOpp : 0;
@@ -280,7 +282,9 @@ export class BotController {
 
       // Skill & Attack decision (only tracks and aims when opponent is visible!)
       if (!oppInvisible && (self.actionLockTimer <= 0 || self.canCancelToSkill)) {
-        const canPunch = dist < 112 && Math.abs(dy) < 95 && self.attackCooldown <= 0;
+        const isBigGoku = self.def.id === 'goku' && self.isRageActive;
+        const isBoss = self.def.id === 'boss_void_emperor';
+        const canPunch = dist < (isBigGoku ? 205 : isBoss ? 145 : 112) && Math.abs(dy) < (isBigGoku ? 220 : isBoss ? 140 : 95) && self.attackCooldown <= 0;
         const gojoSkillsLocked =
           self.def.id === 'gojo' && self.isRageActive && self.rageRemaining > 5;
         const boBeamSkillsLocked =
@@ -415,12 +419,6 @@ export class BotController {
             dist > 150
           ) {
             out.skill2 = true; // Clones!
-            choseSkill = true;
-          } else if (
-            self.def.id === 'mit_to_bit' &&
-            skillReady[1]
-          ) {
-            out.skill2 = true; // Summon brown minions!
             choseSkill = true;
           } else if (
             self.def.id === 'volt' &&
@@ -656,6 +654,33 @@ export class BotController {
               out.skill1 = true; // Nguyệt Trảm!
               choseSkill = true;
             }
+          } else if (self.def.id === 'goku') {
+            if (self.isRageActive) {
+              if (skillReady[1] && dist < 920) {
+                out.skill2 = true; // Rage C2: Cầm Platform ném vào đối thủ!
+                choseSkill = true;
+              } else if (skillReady[2] && dist < 520) {
+                out.skill3 = true; // Rage C3: Lao tới đập xuống!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 440) {
+                out.skill1 = true; // Rage C1: Nhảy lên trời đập xuống đất!
+                choseSkill = true;
+              }
+            } else {
+              if (skillReady[2] && dist < 420 && Math.random() < 0.6) {
+                out.skill3 = true; // C3: Tốc biến 3 bước liên hoàn Choáng!
+                choseSkill = true;
+              } else if (skillReady[1] && Math.abs(dy) < 130 && dist < 760) {
+                out.skill2 = true; // C2: Kamehameha!
+                choseSkill = true;
+              } else if (skillReady[0] && dist < 520) {
+                out.skill1 = true; // C1: Tốc biến ra đằng sau đấm phá Block!
+                choseSkill = true;
+              }
+            }
+          } else if (self.def.id === 'boss_void_emperor') {
+            // Boss phase skills are dispatched by GameEngine with telegraph warnings!
+            choseSkill = false;
           } else {
             // General skill selection by range
             const canMahoCopy =
