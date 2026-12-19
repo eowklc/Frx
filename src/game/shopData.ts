@@ -288,8 +288,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_exp_boss_no_hp',
     title: 'Kẻ Diệt Hắc Đế Hoàn Mỹ',
-    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu.',
-    reward: 420,
+    description: 'Hạ gục Boss Hắc Đế Hư Không ở độ khó Expert mà không mất máu. Thưởng: 5.000 xu + 10 Vé Gacha Skin.',
+    reward: 5000,
+    ticketReward: 10,
     category: 'expert_perfect',
     titleRewardId: 'title_boss_slayer',
   },

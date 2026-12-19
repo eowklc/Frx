@@ -24,7 +24,7 @@ interface WeatherDrop {
 
 export class GameRenderer {
   private weatherDrops: WeatherDrop[] = [];
-  private weatherInitFor: WeatherType | null = null;
+  private weatherInitFor: string | null = null;
   private activeBeamFighters: FighterEntity[] = [];
   private cachedCtx: CanvasRenderingContext2D | null = null;
   private cachedSkyKey = '';
@@ -39,9 +39,10 @@ export class GameRenderer {
   private cachedFogGrad: CanvasGradient | null = null;
 
   private ensureWeatherDrops(weather: WeatherType, w: number, h: number, quality: GraphicsQuality): void {
-    if (this.weatherInitFor === weather && this.weatherDrops.length > 0) return;
-    this.weatherInitFor = weather;
-    const density = quality === 'low' ? 0.4 : quality === 'medium' ? 0.7 : 1.0;
+    const key = `${weather}:${quality}`;
+    if (this.weatherInitFor === key && this.weatherDrops.length > 0) return;
+    this.weatherInitFor = key;
+    const density = quality === 'low' || quality === 'potato' ? 0 : quality === 'medium' ? 0.5 : 1.0;
     let count = 0;
     if (weather === 'rain' || weather === 'thunderstorm') count = Math.round(130 * density);
     else if (weather === 'snow') count = Math.round(85 * density);
@@ -86,6 +87,9 @@ export class GameRenderer {
       return;
     }
     const isPotato = quality === 'potato';
+    const isLow = quality === 'low';
+    const isMedium = quality === 'medium';
+    const isMinimalFx = isPotato || isLow;
 
     if (this.cachedCtx !== ctx) {
       this.cachedCtx = ctx;
@@ -113,65 +117,75 @@ export class GameRenderer {
       ctx.fillStyle = this.cachedSkyGrad;
       ctx.fillRect(0, 0, viewportW, viewportH);
 
-      // 2. Parallax Backdrop (skipped in potato mode)
-      this.drawMapParallax(ctx, viewportW, viewportH, time, map, camera);
+      // 2. Parallax Backdrop (skipped in potato and low modes)
+      if (!isMinimalFx) {
+        this.drawMapParallax(ctx, viewportW, viewportH, time, map, camera);
+      }
 
       // 2b. Gojo Domain Expansion: Lãnh Địa Vô Lượng Không Xứ (Full-map Void)
       const domainGojo = fighters.find((fg) => fg.def.id === 'gojo' && fg.isRageActive && fg.hp > 0);
       if (domainGojo) {
         ctx.save();
-        const voidKey = `${viewportW}:${viewportH}`;
-        if (this.cachedVoidKey !== voidKey || !this.cachedVoidGrad) {
-          const voidGrad = ctx.createRadialGradient(
-            viewportW * 0.5,
-            viewportH * 0.44,
-            24,
-            viewportW * 0.5,
-            viewportH * 0.44,
-            Math.max(viewportW, viewportH) * 0.72
-          );
-          voidGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-          voidGrad.addColorStop(0.16, 'rgba(99, 102, 241, 0.34)');
-          voidGrad.addColorStop(0.42, 'rgba(30, 27, 75, 0.58)');
-          voidGrad.addColorStop(1, 'rgba(2, 6, 23, 0.82)');
-          this.cachedVoidGrad = voidGrad;
-          this.cachedVoidKey = voidKey;
-        }
-        ctx.fillStyle = this.cachedVoidGrad;
-        ctx.fillRect(0, 0, viewportW, viewportH);
+        if (isMinimalFx) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+          ctx.fillRect(0, 0, viewportW, viewportH);
+        } else {
+          const voidKey = `${viewportW}:${viewportH}`;
+          if (this.cachedVoidKey !== voidKey || !this.cachedVoidGrad) {
+            const voidGrad = ctx.createRadialGradient(
+              viewportW * 0.5,
+              viewportH * 0.44,
+              24,
+              viewportW * 0.5,
+              viewportH * 0.44,
+              Math.max(viewportW, viewportH) * 0.72
+            );
+            voidGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+            voidGrad.addColorStop(0.16, 'rgba(99, 102, 241, 0.34)');
+            voidGrad.addColorStop(0.42, 'rgba(30, 27, 75, 0.58)');
+            voidGrad.addColorStop(1, 'rgba(2, 6, 23, 0.82)');
+            this.cachedVoidGrad = voidGrad;
+            this.cachedVoidKey = voidKey;
+          }
+          ctx.fillStyle = this.cachedVoidGrad;
+          ctx.fillRect(0, 0, viewportW, viewportH);
 
-        const cx = viewportW * 0.5;
-        const cy = viewportH * 0.44;
-        const maxR = Math.max(viewportW, viewportH) * 0.65;
-        for (let i = 0; i < 24; i++) {
-          const ang = (i / 24) * Math.PI * 2 + time * 0.25;
-          const inner = 75 + ((time * 90 + i * 29) % 120);
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(192, 132, 252, 0.26)' : 'rgba(56, 189, 248, 0.24)';
-          ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.2;
+          const cx = viewportW * 0.5;
+          const cy = viewportH * 0.44;
+          const maxR = Math.max(viewportW, viewportH) * 0.65;
+          const rayStep = isMedium ? 2 : 1;
+          for (let i = 0; i < 24; i += rayStep) {
+            const ang = (i / 24) * Math.PI * 2 + time * 0.25;
+            const inner = 75 + ((time * 90 + i * 29) % 120);
+            ctx.strokeStyle = i % 2 === 0 ? 'rgba(192, 132, 252, 0.26)' : 'rgba(56, 189, 248, 0.24)';
+            ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.2;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
+            ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
-          ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
+          ctx.arc(cx, cy, Math.max(1, 58 + Math.sin(time * 5) * 4), 0, Math.PI * 2);
           ctx.stroke();
+
+          if (!isMedium) {
+            ctx.strokeStyle = 'rgba(168, 85, 247, 0.65)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([16, 10]);
+            ctx.beginPath();
+            ctx.arc(cx, cy, 86, time * 1.6, time * 1.6 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
         }
-
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(1, 58 + Math.sin(time * 5) * 4), 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(168, 85, 247, 0.65)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([16, 10]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, 86, time * 1.6, time * 1.6 + Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
 
         ctx.font = '800 18px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(224, 231, 255, 0.72)';
-        ctx.fillText('LÃNH ĐỊA: VÔ LƯỢNG KHÔNG XỨ', cx, Math.max(64, viewportH * 0.14));
+        ctx.fillText('LÃNH ĐỊA: VÔ LƯỢNG KHÔNG XỨ', viewportW * 0.5, Math.max(64, viewportH * 0.14));
         ctx.restore();
       }
 
@@ -179,59 +193,65 @@ export class GameRenderer {
       const domainSukuna = fighters.find((fg) => fg.def.id === 'sukuna' && fg.isRageActive && fg.hp > 0);
       if (domainSukuna) {
         ctx.save();
-        const shrineKey = `${viewportW}:${viewportH}`;
-        if (this.cachedShrineKey !== shrineKey || !this.cachedShrineGrad) {
-          const shrineGrad = ctx.createRadialGradient(
-            viewportW * 0.5,
-            viewportH * 0.62,
-            24,
-            viewportW * 0.5,
-            viewportH * 0.5,
-            Math.max(viewportW, viewportH) * 0.75
-          );
-          shrineGrad.addColorStop(0, 'rgba(220, 38, 38, 0.34)');
-          shrineGrad.addColorStop(0.45, 'rgba(127, 29, 29, 0.42)');
-          shrineGrad.addColorStop(1, 'rgba(10, 4, 8, 0.78)');
-          this.cachedShrineGrad = shrineGrad;
-          this.cachedShrineKey = shrineKey;
-        }
-        ctx.fillStyle = this.cachedShrineGrad;
-        ctx.fillRect(0, 0, viewportW, viewportH);
+        if (isMinimalFx) {
+          ctx.fillStyle = 'rgba(69, 10, 10, 0.42)';
+          ctx.fillRect(0, 0, viewportW, viewportH);
+        } else {
+          const shrineKey = `${viewportW}:${viewportH}`;
+          if (this.cachedShrineKey !== shrineKey || !this.cachedShrineGrad) {
+            const shrineGrad = ctx.createRadialGradient(
+              viewportW * 0.5,
+              viewportH * 0.62,
+              24,
+              viewportW * 0.5,
+              viewportH * 0.5,
+              Math.max(viewportW, viewportH) * 0.75
+            );
+            shrineGrad.addColorStop(0, 'rgba(220, 38, 38, 0.34)');
+            shrineGrad.addColorStop(0.45, 'rgba(127, 29, 29, 0.42)');
+            shrineGrad.addColorStop(1, 'rgba(10, 4, 8, 0.78)');
+            this.cachedShrineGrad = shrineGrad;
+            this.cachedShrineKey = shrineKey;
+          }
+          ctx.fillStyle = this.cachedShrineGrad;
+          ctx.fillRect(0, 0, viewportW, viewportH);
 
-        const sx = viewportW * 0.5;
-        const sy = viewportH * 0.78;
-        const sc = Math.min(viewportW, viewportH) / 620;
-        ctx.save();
-        ctx.translate(sx, sy);
-        ctx.scale(sc, sc);
-        ctx.fillStyle = 'rgba(24, 8, 12, 0.65)';
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
-        ctx.lineWidth = 2.5;
-        for (const tier of [0, 1]) {
-          const y0 = -150 - tier * 58;
-          const w0 = 135 - tier * 34;
-          ctx.beginPath();
-          ctx.moveTo(-w0, y0);
-          ctx.quadraticCurveTo(0, y0 - 32, w0, y0);
-          ctx.lineTo(w0 - 20, y0 + 20);
-          ctx.lineTo(-w0 + 20, y0 + 20);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.fillRect(-72, -132, 20, 132);
-        ctx.fillRect(52, -132, 20, 132);
-        ctx.restore();
+          const sx = viewportW * 0.5;
+          const sy = viewportH * 0.78;
+          const sc = Math.min(viewportW, viewportH) / 620;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.scale(sc, sc);
+          ctx.fillStyle = 'rgba(24, 8, 12, 0.65)';
+          ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+          ctx.lineWidth = 2.5;
+          for (const tier of [0, 1]) {
+            const y0 = -150 - tier * 58;
+            const w0 = 135 - tier * 34;
+            ctx.beginPath();
+            ctx.moveTo(-w0, y0);
+            ctx.quadraticCurveTo(0, y0 - 32, w0, y0);
+            ctx.lineTo(w0 - 20, y0 + 20);
+            ctx.lineTo(-w0 + 20, y0 + 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.fillRect(-72, -132, 20, 132);
+          ctx.fillRect(52, -132, 20, 132);
+          ctx.restore();
 
-        for (let i = 0; i < 8; i++) {
-          const rx = ((i * 193 + time * 140) % viewportW);
-          const ry = 80 + ((i * 87) % (viewportH * 0.65));
-          ctx.strokeStyle = 'rgba(248, 113, 113, 0.25)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(rx - 22, ry + 14);
-          ctx.lineTo(rx + 22, ry - 14);
-          ctx.stroke();
+          const streakCount = isMedium ? 4 : 8;
+          for (let i = 0; i < streakCount; i++) {
+            const rx = ((i * 193 + time * 140) % viewportW);
+            const ry = 80 + ((i * 87) % (viewportH * 0.65));
+            ctx.strokeStyle = 'rgba(248, 113, 113, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(rx - 22, ry + 14);
+            ctx.lineTo(rx + 22, ry - 14);
+            ctx.stroke();
+          }
         }
 
         ctx.font = '800 18px "Barlow Condensed", sans-serif';
@@ -245,35 +265,43 @@ export class GameRenderer {
       const domainMegumi = fighters.find((fg) => fg.def.id === 'megumi' && fg.isRageActive && fg.hp > 0);
       if (domainMegumi) {
         ctx.save();
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
-        ctx.fillRect(0, 0, viewportW, viewportH);
-        // Swirling liquid shadow pool along lower arena
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-        ctx.fillRect(0, viewportH * 0.72, viewportW, viewportH * 0.28);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 6; i++) {
-          const waveX = ((i * 230 + time * 85) % (viewportW + 200)) - 100;
-          const waveY = viewportH * 0.74 + (i % 3) * 18;
-          ctx.beginPath();
-          ctx.ellipse(waveX, waveY, 72 + Math.sin(time * 3 + i) * 14, 10, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        // Shadow ribcage silhouettes rising from darkness
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-        ctx.lineWidth = 4;
-        const cx = viewportW * 0.5;
-        for (let r = -2; r <= 2; r++) {
-          if (r === 0) continue;
-          ctx.beginPath();
-          ctx.moveTo(cx + r * 70, viewportH * 0.76);
-          ctx.quadraticCurveTo(cx + r * 115, viewportH * 0.48, cx + r * 42, viewportH * 0.28);
-          ctx.stroke();
+        if (isMinimalFx) {
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.44)';
+          ctx.fillRect(0, 0, viewportW, viewportH);
+        } else {
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+          ctx.fillRect(0, 0, viewportW, viewportH);
+          // Swirling liquid shadow pool along lower arena
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+          ctx.fillRect(0, viewportH * 0.72, viewportW, viewportH * 0.28);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+          ctx.lineWidth = 2;
+          const waveCount = isMedium ? 3 : 6;
+          for (let i = 0; i < waveCount; i++) {
+            const waveX = ((i * 230 + time * 85) % (viewportW + 200)) - 100;
+            const waveY = viewportH * 0.74 + (i % 3) * 18;
+            ctx.beginPath();
+            ctx.ellipse(waveX, waveY, 72 + Math.sin(time * 3 + i) * 14, 10, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          // Shadow ribcage silhouettes rising from darkness
+          if (!isMedium) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+            ctx.lineWidth = 4;
+            const cx = viewportW * 0.5;
+            for (let r = -2; r <= 2; r++) {
+              if (r === 0) continue;
+              ctx.beginPath();
+              ctx.moveTo(cx + r * 70, viewportH * 0.76);
+              ctx.quadraticCurveTo(cx + r * 115, viewportH * 0.48, cx + r * 42, viewportH * 0.28);
+              ctx.stroke();
+            }
+          }
         }
         ctx.font = '800 18px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
-        ctx.fillText('LÃNH ĐỊA: CHIMERA SHADOW GARDEN', cx, Math.max(64, viewportH * 0.14));
+        ctx.fillText('LÃNH ĐỊA: CHIMERA SHADOW GARDEN', viewportW * 0.5, Math.max(64, viewportH * 0.14));
         ctx.restore();
       }
     }
@@ -285,13 +313,13 @@ export class GameRenderer {
     ctx.translate(-camera.x, -camera.y);
 
     // 4. World Ground & Platforms (and Forest Vines!)
-    this.drawWorldStage(ctx, map, time, platformBrokenTimers, isPotato);
+    this.drawWorldStage(ctx, map, time, platformBrokenTimers, isMinimalFx);
     if (map.vines && map.vines.length > 0) {
       this.drawVines(ctx, map, time, vineStates);
     }
 
-    // 5. Blood Stains on Ground & Platforms (skipped in potato mode)
-    if (!isPotato && pool.activeStainCount > 0) {
+    // 5. Blood Stains on Ground & Platforms (skipped in potato & low modes; single layer in medium)
+    if (!isMinimalFx && pool.activeStainCount > 0) {
       for (const bs of pool.bloodStains) {
         if (!bs.active) continue;
         const fade = Math.min(1, bs.life / Math.max(0.25, bs.maxLife * 0.35));
@@ -302,10 +330,12 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.ellipse(bs.x, bs.y, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#B91C1C';
-        ctx.beginPath();
-        ctx.ellipse(bs.x - rx * 0.18, bs.y - ry * 0.1, Math.max(0.5, rx * 0.55), Math.max(0.5, ry * 0.55), 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (!isMedium) {
+          ctx.fillStyle = '#B91C1C';
+          ctx.beginPath();
+          ctx.ellipse(bs.x - rx * 0.18, bs.y - ry * 0.1, Math.max(0.5, rx * 0.55), Math.max(0.5, ry * 0.55), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -347,15 +377,16 @@ export class GameRenderer {
         time,
         tag,
         isBotMode,
-        isPotato,
-        raidMarkedTargetIndex === f.index
+        isMinimalFx,
+        raidMarkedTargetIndex === f.index,
+        isMedium
       );
     }
 
     // 7b. Dr. Strange 9-Illusion Multiverse Sequence & Kashimo 3 Electric Orb Auto-Aim Beams
     for (const f of fighters) {
       if (f.strangeIllusionTimer > 0) {
-        this.drawStrangeIllusions(ctx, f, fighters, time, isPotato);
+        this.drawStrangeIllusions(ctx, f, fighters, time, isMinimalFx, isMedium);
       }
       if (f.kashimoOrbTimer > 0 && f.hp > 0) {
         this.drawKashimoOrbBeams(ctx, f, time);
@@ -367,7 +398,7 @@ export class GameRenderer {
     for (const f of fighters) {
       if (f.activeBeam) {
         this.activeBeamFighters.push(f);
-        this.drawBeam(ctx, f, time, isPotato);
+        this.drawBeam(ctx, f, time, isMinimalFx);
       }
     }
     if (this.activeBeamFighters.length >= 2) {
@@ -402,7 +433,7 @@ export class GameRenderer {
     // 9. Projectiles
     for (const pr of pool.projectiles) {
       if (pr.active) {
-        this.drawProjectile(ctx, pr, time, isPotato);
+        this.drawProjectile(ctx, pr, time, isMinimalFx);
       }
     }
 
@@ -469,10 +500,10 @@ export class GameRenderer {
     // 12. Screen-Space Weather Particles & Atmospheric Fog/Lighting
     this.drawWeatherOverlay(ctx, viewportW, viewportH, time, weather, quality);
 
-    // 13. Screen Flash (Crit / Rage / Lightning — skipped in potato mode)
-    if (!isPotato && screenFlashAlpha > 0.01) {
+    // 13. Screen Flash (Crit / Rage / Lightning — skipped in potato & low modes, halved in medium)
+    if (!isMinimalFx && screenFlashAlpha > 0.01) {
       ctx.fillStyle = screenFlashColor;
-      ctx.globalAlpha = Math.min(0.65, screenFlashAlpha);
+      ctx.globalAlpha = Math.min(0.65, screenFlashAlpha * (isMedium ? 0.5 : 1));
       ctx.fillRect(0, 0, viewportW, viewportH);
       ctx.globalAlpha = 1;
     }
@@ -1279,6 +1310,44 @@ export class GameRenderer {
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+    } else if (z.kind === 'boss_blessing_orb') {
+      // Ngọc Chiến Thần: floating golden-cyan blessing crystal in Boss arenas
+      const bob = Math.sin(time * 4.5) * 6;
+      const pulse = 1 + Math.sin(time * 7) * 0.1;
+      const cy = z.y + bob;
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
+      ctx.beginPath();
+      ctx.arc(z.x, cy, z.radius * 0.92 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(z.x, cy, z.radius * 0.72, time * 2.4, time * 2.4 + Math.PI * 1.45);
+      ctx.stroke();
+
+      // Golden crystal core
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#FEF9C3';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(z.x, cy - 18);
+      ctx.lineTo(z.x + 13, cy);
+      ctx.lineTo(z.x, cy + 18);
+      ctx.lineTo(z.x - 13, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(z.x - 2, cy - 4, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '700 11px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillText('NGỌC CHIẾN THẦN', z.x, cy - 26);
     }
     ctx.restore();
   }
@@ -2398,8 +2467,9 @@ export class GameRenderer {
     time: number,
     overheadLabel = f.team === 0 ? 'P1' : 'P2',
     isBotMode = false,
-    isPotato = false,
-    isRaidMarked = false
+    isMinimalFx = false,
+    isRaidMarked = false,
+    isMediumFx = false
   ): void {
     // Invisible handling (Ninja)
     const isHidden = f.invisTimer > 0;
@@ -2409,8 +2479,8 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(f.x, f.y);
 
-    // Shadow on ground (skipped in potato mode)
-    if (!isPotato && f.grounded && !isHidden) {
+    // Shadow on ground (skipped in potato & low modes)
+    if (!isMinimalFx && f.grounded && !isHidden) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
       ctx.beginPath();
       ctx.ellipse(0, 2, 28 * gokuScale, 7 * gokuScale, 0, 0, Math.PI * 2);
@@ -2428,10 +2498,10 @@ export class GameRenderer {
     }
 
     // Skin Aura Ring & Boss Phase/Enrage Aura
-    if (f.skinDef && f.hp > 0 && !f.isDowned && !isPotato) {
+    if (f.skinDef && f.hp > 0 && !f.isDowned && !isMinimalFx) {
       ctx.save();
       ctx.strokeStyle = f.skinDef.auraColor;
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = isMediumFx ? 0.42 : 0.55;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.ellipse(0, 0, 34, 9, 0, 0, Math.PI * 2);
@@ -2439,33 +2509,85 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    if (f.def.id === 'boss_void_emperor' && f.hp > 0) {
-      const bossScale = 1.24;
+    if (f.bossWeakenTimer > 0 && f.hp > 0 && !f.isDowned) {
       ctx.save();
-      const pulse = 1 + Math.sin(time * 9) * 0.08;
-      ctx.fillStyle = f.isEnraged ? 'rgba(239, 68, 68, 0.22)' : 'rgba(168, 85, 247, 0.18)';
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = isMinimalFx ? 1.8 : 2.5;
       ctx.beginPath();
-      ctx.arc(0, -56, 68 * bossScale * pulse, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = f.isEnraged ? '#EF4444' : f.bossPhase >= 3 ? '#F43F5E' : '#A855F7';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([10, 6]);
-      ctx.beginPath();
-      ctx.arc(0, -56, 56 * bossScale, time * 2, time * 2 + Math.PI * 2);
+      ctx.ellipse(0, -42, 30 * gokuScale, 46 * gokuScale, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
       ctx.restore();
     }
 
-    // Rage Aura (minimal ring in potato mode, fast concentric glow otherwise)
+    if (f.bossSlayerTimer > 0 && f.hp > 0 && !f.isDowned) {
+      ctx.save();
+      const slayerPulse = isMinimalFx ? 1 : 1 + Math.sin(time * 10) * 0.06;
+      if (!isMinimalFx) {
+        ctx.fillStyle = isMediumFx ? 'rgba(250, 204, 21, 0.14)' : 'rgba(250, 204, 21, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(0, -44 * gokuScale, 36 * gokuScale * slayerPulse, 52 * gokuScale * slayerPulse, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = isMinimalFx ? 2 : 2.8;
+      ctx.beginPath();
+      ctx.ellipse(0, -44 * gokuScale, 34 * gokuScale, 50 * gokuScale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (!isMediumFx) {
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(0, -44 * gokuScale, 42 * gokuScale, time * 3, time * 3 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    if (f.def.id === 'boss_void_emperor' && f.hp > 0) {
+      const bossScale = 1.24;
+      ctx.save();
+      const pulse = isMinimalFx ? 1 : 1 + Math.sin(time * 9) * 0.08;
+      if (!isMinimalFx) {
+        ctx.fillStyle = f.isEnraged ? 'rgba(239, 68, 68, 0.22)' : 'rgba(168, 85, 247, 0.18)';
+        ctx.beginPath();
+        ctx.arc(0, -56, 68 * bossScale * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!isMediumFx) {
+        ctx.strokeStyle = f.isEnraged ? '#EF4444' : f.bossPhase >= 3 ? '#F43F5E' : '#A855F7';
+        ctx.lineWidth = 2.5;
+        if (!isMinimalFx) {
+          ctx.setLineDash([10, 6]);
+          ctx.beginPath();
+          ctx.arc(0, -56, 56 * bossScale, time * 2, time * 2 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, -56, 56 * bossScale, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Rage Aura (minimal ring in potato & low, 1 layer in medium, full concentric glow in high)
     if (f.isRageActive) {
       const auraY = -45 * gokuScale;
-      if (isPotato) {
+      if (isMinimalFx) {
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
         ctx.lineWidth = 2 * gokuScale;
         ctx.beginPath();
         ctx.arc(0, auraY, 48 * gokuScale, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (isMediumFx) {
+        const auraPulse = 1 + Math.sin(time * 14) * 0.06;
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+        ctx.beginPath();
+        ctx.arc(0, auraY, 50 * gokuScale * auraPulse, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         const auraPulse = 1 + Math.sin(time * 14) * 0.08;
         ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
@@ -2491,24 +2613,26 @@ export class GameRenderer {
 
     // Gojo Limitless Infinity 10s Spatial Barrier
     if (f.infinityTimer > 0) {
-      const infPulse = isPotato ? 1 : 1 + Math.sin(time * 10) * 0.04;
+      const infPulse = isMinimalFx ? 1 : 1 + Math.sin(time * 10) * 0.04;
       const infRad = 54 * infPulse;
-      if (!isPotato) {
+      if (!isMinimalFx) {
         ctx.fillStyle = 'rgba(168, 85, 247, 0.18)';
         ctx.beginPath();
         ctx.arc(0, -46, infRad, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.beginPath();
-        ctx.arc(0, -46, infRad * 0.72, 0, Math.PI * 2);
-        ctx.fill();
+        if (!isMediumFx) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+          ctx.beginPath();
+          ctx.arc(0, -46, infRad * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = isPotato ? 2 : 3;
+      ctx.lineWidth = isMinimalFx ? 2 : 3;
       ctx.beginPath();
       ctx.arc(0, -46, infRad, 0, Math.PI * 2);
       ctx.stroke();
-      if (!isPotato) {
+      if (!isMinimalFx && !isMediumFx) {
         ctx.strokeStyle = 'rgba(224, 242, 254, 0.75)';
         ctx.setLineDash([8, 6]);
         ctx.beginPath();
@@ -2885,7 +3009,7 @@ export class GameRenderer {
     const arrowAlpha = isHidden ? (isBotMode && f.team === 0 ? 0.38 : 0) : 0.96;
     if (f.hp > 0 && arrowAlpha > 0) {
       ctx.save();
-      const floatY = isPotato ? 0 : Math.sin(time * 5.2 + f.index * Math.PI) * 3.5;
+      const floatY = isMinimalFx ? 0 : Math.sin(time * 5.2 + f.index * Math.PI) * 3.5;
       const tagY = isBigGoku
         ? f.y - 296
         : f.def.id === 'megumi' && f.megumiShadowTimer > 0
@@ -3045,7 +3169,8 @@ export class GameRenderer {
     f: FighterEntity,
     fighters: FighterEntity[],
     time: number,
-    isPotato: boolean
+    isMinimalFx: boolean,
+    isMediumFx = false
   ): void {
     const elapsed = Math.max(0, 4.0 - f.strangeIllusionTimer);
     const cx = f.strangeIllusionCenterX;
@@ -3055,7 +3180,7 @@ export class GameRenderer {
 
     ctx.save();
     // Multiverse Eldritch arena mandala behind lifted target
-    if (!isPotato) {
+    if (!isMinimalFx) {
       ctx.save();
       ctx.translate(cx, focusY - 46);
       ctx.rotate(time * 2.2);
@@ -3067,8 +3192,10 @@ export class GameRenderer {
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
       ctx.lineWidth = 2;
       ctx.strokeRect(-96, -96, 192, 192);
-      ctx.rotate(Math.PI * 0.25);
-      ctx.strokeRect(-96, -96, 192, 192);
+      if (!isMediumFx) {
+        ctx.rotate(Math.PI * 0.25);
+        ctx.strokeRect(-96, -96, 192, 192);
+      }
       ctx.restore();
     }
 
@@ -3097,7 +3224,7 @@ export class GameRenderer {
         const iy = focusY - 8 + Math.sin(angle) * ry;
         const dir: 1 | -1 = ix <= cx ? 1 : -1;
 
-        if (!isPotato) {
+        if (!isMinimalFx) {
           ctx.strokeStyle = i % 2 === 0 ? 'rgba(45, 212, 191, 0.55)' : 'rgba(250, 204, 21, 0.55)';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -3127,7 +3254,7 @@ export class GameRenderer {
         const iy = skyY + row * 62 + Math.sin(p * Math.PI * 2 + i * 0.9) * 20;
 
         // Teleport entry / exit portal rings
-        if (!isPotato && (p < 0.2 || p > 0.8)) {
+        if (!isMinimalFx && (p < 0.2 || p > 0.8)) {
           const portalX = cx + sweepDir * ((p < 0.2 ? -1 : 1) * 185 + col * 58);
           ctx.strokeStyle = i % 2 === 0 ? '#2DD4BF' : '#FACC15';
           ctx.lineWidth = 2.5;
@@ -4795,25 +4922,37 @@ export class GameRenderer {
         ctx.arc(tel.x, tel.y, Math.max(6, tel.radius * progress), 0, Math.PI * 2);
         ctx.fill();
       } else if (tel.kind === 'line') {
-        ctx.fillStyle = `${tel.color}26`;
+        const isFullWidth = tel.w >= map.worldWidth * 0.75;
+        ctx.fillStyle = `${tel.color}28`;
         ctx.strokeStyle = tel.color;
         ctx.lineWidth = 2.5;
-        ctx.fillRect(0, tel.y - tel.h * 0.5, map.worldWidth, tel.h);
-        ctx.strokeRect(0, tel.y - tel.h * 0.5, map.worldWidth, tel.h);
-        ctx.fillStyle = `${tel.color}66`;
-        ctx.fillRect(0, tel.y - (tel.h * 0.5) * progress, map.worldWidth, tel.h * progress);
+        if (isFullWidth) {
+          ctx.fillRect(0, tel.y - tel.h * 0.5, map.worldWidth, tel.h);
+          ctx.strokeRect(0, tel.y - tel.h * 0.5, map.worldWidth, tel.h);
+          ctx.fillStyle = `${tel.color}66`;
+          ctx.fillRect(0, tel.y - (tel.h * 0.5) * progress, map.worldWidth, tel.h * progress);
+        } else {
+          const lx = tel.x - tel.w * 0.5;
+          const ly = tel.y - tel.h * 0.5;
+          ctx.fillRect(lx, ly, tel.w, tel.h);
+          ctx.strokeRect(lx, ly, tel.w, tel.h);
+          ctx.fillStyle = `${tel.color}66`;
+          ctx.fillRect(tel.x - (tel.w * 0.5) * progress, ly, tel.w * progress, tel.h);
+        }
       } else if (tel.kind === 'meteor') {
-        ctx.fillStyle = `${tel.color}32`;
+        ctx.fillStyle = `${tel.color}24`;
+        ctx.fillRect(tel.x - tel.radius * 0.35, Math.max(0, map.groundY - 260), tel.radius * 0.7, 256);
+        ctx.fillStyle = `${tel.color}36`;
         ctx.strokeStyle = tel.color;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(tel.x, map.groundY - 4, tel.radius, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(tel.x, map.groundY - 4, tel.radius, 20, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        const dropY = map.groundY - (1 - progress) * 260;
+        const dropY = map.groundY - (1 - progress) * 280;
         ctx.fillStyle = tel.color;
         ctx.beginPath();
-        ctx.arc(tel.x, dropY, 18, 0, Math.PI * 2);
+        ctx.arc(tel.x, dropY, 20, 0, Math.PI * 2);
         ctx.fill();
       } else if (tel.kind === 'mark') {
         ctx.strokeStyle = '#FACC15';
@@ -4841,7 +4980,7 @@ export class GameRenderer {
         ctx.fillText('VÙNG AN TOÀN', safeX, map.groundY - 230);
       }
 
-      if (tel.kind !== 'collapse' && tel.label) {
+      if (tel.kind !== 'collapse' && tel.label && tel.label.trim().length > 0) {
         ctx.font = '800 13px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#FFFFFF';
@@ -4904,7 +5043,7 @@ export class GameRenderer {
     weather: WeatherType,
     quality: GraphicsQuality
   ): void {
-    if (quality === 'potato') return;
+    if (quality === 'potato' || quality === 'low') return;
     this.ensureWeatherDrops(weather, w, h, quality);
 
     ctx.save();

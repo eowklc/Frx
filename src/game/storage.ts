@@ -1,3 +1,4 @@
+import { sanitizeBossDaily } from './bossDaily';
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
 import { MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from './shopData';
@@ -13,6 +14,7 @@ import {
 } from './types';
 
 const STORAGE_KEY = 'chaos_arena_save_v1';
+const SETTINGS_STORAGE_KEY = 'chaos_arena_settings_v1';
 
 export const DEFAULT_P1_KEYS: PlayerKeyBindings = {
   up: 'KeyW',
@@ -128,6 +130,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     totalSpins: 0,
     history: [],
   },
+  bossDaily: { date: '', count: 0 },
   ownedSkins: [],
   equippedSkins: {},
   skinTickets: 1,
@@ -140,12 +143,114 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   fastestRaidMs: null,
   charMatchStats: {},
   recentMatches: [],
+  favoriteCharacters: [],
 };
+
+export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefined): GameSettings {
+  const safeNum = (v: unknown, fallback: number, min = 0) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : fallback;
+  const rawTouch = rawSettings?.touchControls;
+  const positions: Record<TouchControlId, TouchButtonPos> = structuredClone(DEFAULT_TOUCH_POSITIONS);
+  if (rawTouch?.positions && typeof rawTouch.positions === 'object') {
+    for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
+      const pos = rawTouch.positions[key];
+      if (
+        pos &&
+        typeof pos.xPct === 'number' &&
+        typeof pos.yPct === 'number' &&
+        Number.isFinite(pos.xPct) &&
+        Number.isFinite(pos.yPct)
+      ) {
+        positions[key] = {
+          xPct: Math.max(5, Math.min(95, pos.xPct)),
+          yPct: Math.max(15, Math.min(95, pos.yPct)),
+        };
+      }
+    }
+  }
+  const individualScales: Partial<Record<TouchControlId, number>> = {};
+  if (rawTouch?.individualScales && typeof rawTouch.individualScales === 'object') {
+    for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
+      const val = rawTouch.individualScales[key];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        individualScales[key] = Math.max(0.65, Math.min(1.45, val));
+      }
+    }
+  }
+  const rawQuality = rawSettings?.graphicsQuality;
+  const graphicsQuality =
+    rawQuality === 'potato' ||
+    rawQuality === 'low' ||
+    rawQuality === 'medium' ||
+    rawQuality === 'high'
+      ? rawQuality
+      : DEFAULT_SETTINGS.graphicsQuality;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(rawSettings || {}),
+    graphicsQuality,
+    showFps: Boolean(rawSettings?.showFps),
+    musicVolume: Math.min(1, safeNum(rawSettings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
+    sfxVolume: Math.min(1, safeNum(rawSettings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
+    p1Keys: { ...DEFAULT_P1_KEYS, ...(rawSettings?.p1Keys || {}) },
+    p2Keys: { ...DEFAULT_P2_KEYS, ...(rawSettings?.p2Keys || {}) },
+    touchControls: {
+      moveMode: rawTouch?.moveMode === 'arrows' ? 'arrows' : 'joystick',
+      buttonScale: Math.max(
+        0.6,
+        Math.min(1.35, safeNum(rawTouch?.buttonScale, DEFAULT_TOUCH_CONTROLS.buttonScale, 0.6))
+      ),
+      joystickScale: Math.max(
+        0.6,
+        Math.min(1.35, safeNum(rawTouch?.joystickScale, DEFAULT_TOUCH_CONTROLS.joystickScale, 0.6))
+      ),
+      opacity: Math.max(
+        0.35,
+        Math.min(1.0, safeNum(rawTouch?.opacity, DEFAULT_TOUCH_CONTROLS.opacity, 0.35))
+      ),
+      positions,
+      individualScales,
+    },
+  };
+}
+
+export function loadDeviceSettings(): GameSettings {
+  if (typeof window === 'undefined') return structuredClone(DEFAULT_SETTINGS);
+  try {
+    const rawSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (rawSettings) {
+      return sanitizeGameSettings(JSON.parse(rawSettings) as Partial<GameSettings>);
+    }
+    const rawLegacy = localStorage.getItem(STORAGE_KEY);
+    if (rawLegacy) {
+      const parsed = JSON.parse(rawLegacy) as Partial<SaveData>;
+      return sanitizeGameSettings(parsed.settings);
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return structuredClone(DEFAULT_SETTINGS);
+}
+
+export function persistDeviceSettings(settings: GameSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore quota errors in restricted storage modes
+  }
+}
+
+export function createDefaultSaveWithSettings(settings?: GameSettings): SaveData {
+  const base = structuredClone(DEFAULT_SAVE_DATA);
+  base.settings = settings ? sanitizeGameSettings(settings) : loadDeviceSettings();
+  return base;
+}
 
 export function loadSaveData(): SaveData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_SAVE_DATA);
+    if (!raw) return createDefaultSaveWithSettings();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
 
     const unlockedChars = Array.from(
@@ -195,71 +300,7 @@ export function loadSaveData(): SaveData {
       equippedP2Accessories: Array.isArray(parsed.equippedP2Accessories)
         ? parsed.equippedP2Accessories.filter((id) => unlockedAccs.includes(id)).slice(0, 2)
         : [],
-      settings: (() => {
-        const rawTouch = parsed.settings?.touchControls;
-        const positions: Record<TouchControlId, TouchButtonPos> = structuredClone(DEFAULT_TOUCH_POSITIONS);
-        if (rawTouch?.positions && typeof rawTouch.positions === 'object') {
-          for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
-            const pos = rawTouch.positions[key];
-            if (
-              pos &&
-              typeof pos.xPct === 'number' &&
-              typeof pos.yPct === 'number' &&
-              Number.isFinite(pos.xPct) &&
-              Number.isFinite(pos.yPct)
-            ) {
-              positions[key] = {
-                xPct: Math.max(5, Math.min(95, pos.xPct)),
-                yPct: Math.max(15, Math.min(95, pos.yPct)),
-              };
-            }
-          }
-        }
-        const individualScales: Partial<Record<TouchControlId, number>> = {};
-        if (rawTouch?.individualScales && typeof rawTouch.individualScales === 'object') {
-          for (const key of Object.keys(DEFAULT_TOUCH_POSITIONS) as TouchControlId[]) {
-            const val = rawTouch.individualScales[key];
-            if (typeof val === 'number' && Number.isFinite(val)) {
-              individualScales[key] = Math.max(0.65, Math.min(1.45, val));
-            }
-          }
-        }
-        const rawQuality = parsed.settings?.graphicsQuality;
-        const graphicsQuality =
-          rawQuality === 'potato' ||
-          rawQuality === 'low' ||
-          rawQuality === 'medium' ||
-          rawQuality === 'high'
-            ? rawQuality
-            : DEFAULT_SETTINGS.graphicsQuality;
-        return {
-          ...DEFAULT_SETTINGS,
-          ...(parsed.settings || {}),
-          graphicsQuality,
-          showFps: Boolean(parsed.settings?.showFps),
-          musicVolume: Math.min(1, safeNum(parsed.settings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
-          sfxVolume: Math.min(1, safeNum(parsed.settings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
-          p1Keys: { ...DEFAULT_P1_KEYS, ...(parsed.settings?.p1Keys || {}) },
-          p2Keys: { ...DEFAULT_P2_KEYS, ...(parsed.settings?.p2Keys || {}) },
-          touchControls: {
-            moveMode: rawTouch?.moveMode === 'arrows' ? 'arrows' : 'joystick',
-            buttonScale: Math.max(
-              0.6,
-              Math.min(1.35, safeNum(rawTouch?.buttonScale, DEFAULT_TOUCH_CONTROLS.buttonScale, 0.6))
-            ),
-            joystickScale: Math.max(
-              0.6,
-              Math.min(1.35, safeNum(rawTouch?.joystickScale, DEFAULT_TOUCH_CONTROLS.joystickScale, 0.6))
-            ),
-            opacity: Math.max(
-              0.35,
-              Math.min(1.0, safeNum(rawTouch?.opacity, DEFAULT_TOUCH_CONTROLS.opacity, 0.35))
-            ),
-            positions,
-            individualScales,
-          },
-        };
-      })(),
+      settings: sanitizeGameSettings(parsed.settings),
       stats: {
         matchesPlayed: safeNum(parsed.stats?.matchesPlayed, 0),
         matchesWon: safeNum(parsed.stats?.matchesWon, 0),
@@ -334,6 +375,7 @@ export function loadSaveData(): SaveData {
           : [];
         return { lastSpinDate, totalSpins, history };
       })(),
+      bossDaily: sanitizeBossDaily(parsed.bossDaily),
       ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
       equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
@@ -380,6 +422,16 @@ export function loadSaveData(): SaveData {
                 typeof m.mode === 'string'
             )
             .slice(0, 15)
+        : [],
+      favoriteCharacters: Array.isArray(parsed.favoriteCharacters)
+        ? Array.from(
+            new Set(
+              parsed.favoriteCharacters.filter(
+                (id): id is string =>
+                  typeof id === 'string' && id !== 'mit_to_bit' && id !== 'titan'
+              )
+            )
+          )
         : [],
     };
   } catch {

@@ -446,6 +446,15 @@ class SoundEngine {
       | 'adapt'
       | 'notify'
       | 'telegraph'
+      | 'gacha_charge'
+      | 'gacha_spin_tick'
+      | 'gacha_reveal_common'
+      | 'gacha_reveal_rare'
+      | 'gacha_reveal_epic'
+      | 'gacha_reveal_legendary'
+      | 'gacha_snap_back'
+      | 'gacha_row_lock'
+      | 'gacha_refund'
   ): void {
     const ctx = this.ensureContext(true);
     if (!ctx || !this.sfxGain) return;
@@ -601,6 +610,54 @@ class SoundEngine {
           tone(392, 370, 0.18, 'sawtooth', 0.25, 0);
           tone(349.23, 311.13, 0.2, 'sawtooth', 0.25, 0.18);
           tone(293.66, 220, 0.4, 'sawtooth', 0.28, 0.38);
+          break;
+        case 'gacha_charge':
+          tone(330, 660, 0.2, 'sine', 0.22, 0);
+          tone(494, 988, 0.24, 'triangle', 0.2, 0.08);
+          noise(0.18, 0.14, 1800, 0.05);
+          break;
+        case 'gacha_spin_tick':
+          tone(920, 1240, 0.03, 'triangle', 0.14, 0);
+          break;
+        case 'gacha_reveal_common':
+          tone(523.25, 659.25, 0.12, 'triangle', 0.24, 0);
+          tone(783.99, 783.99, 0.18, 'sine', 0.22, 0.08);
+          break;
+        case 'gacha_reveal_rare':
+          tone(587.33, 587.33, 0.1, 'triangle', 0.25, 0);
+          tone(739.99, 739.99, 0.12, 'triangle', 0.26, 0.08);
+          tone(987.77, 1174.66, 0.24, 'sine', 0.28, 0.16);
+          break;
+        case 'gacha_reveal_epic':
+          tone(440, 440, 0.1, 'sawtooth', 0.18, 0);
+          tone(554.37, 554.37, 0.11, 'triangle', 0.26, 0.07);
+          tone(659.25, 659.25, 0.13, 'triangle', 0.28, 0.14);
+          tone(880, 1318.5, 0.32, 'sine', 0.3, 0.22);
+          noise(0.16, 0.16, 2200, 0.18);
+          break;
+        case 'gacha_reveal_legendary':
+          noise(0.28, 0.24, 1200, 0);
+          tone(130.81, 65.41, 0.28, 'triangle', 0.4, 0);
+          tone(523.25, 523.25, 0.12, 'triangle', 0.28, 0.04);
+          tone(659.25, 659.25, 0.12, 'triangle', 0.28, 0.13);
+          tone(783.99, 783.99, 0.14, 'triangle', 0.3, 0.22);
+          tone(1046.5, 1046.5, 0.45, 'sine', 0.34, 0.32);
+          tone(1318.5, 1567.98, 0.36, 'triangle', 0.26, 0.42);
+          break;
+        case 'gacha_snap_back':
+          // Crisp mechanical "tạch!" latch + golden spring shimmer
+          noise(0.06, 0.34, 2400, 0);
+          tone(210, 75, 0.08, 'square', 0.38, 0);
+          tone(880, 1760, 0.16, 'triangle', 0.32, 0.04);
+          tone(1318.5, 1567.98, 0.22, 'sine', 0.28, 0.08);
+          break;
+        case 'gacha_row_lock':
+          tone(660, 880, 0.065, 'triangle', 0.2, 0);
+          tone(987.77, 1174.66, 0.08, 'sine', 0.18, 0.03);
+          break;
+        case 'gacha_refund':
+          tone(1174.66, 1318.51, 0.07, 'sine', 0.22, 0);
+          tone(1567.98, 1760, 0.14, 'sine', 0.24, 0.07);
           break;
       }
     } catch {

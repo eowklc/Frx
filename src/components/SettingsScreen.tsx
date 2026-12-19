@@ -239,7 +239,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
               {settings.graphicsQuality === 'potato' && (
                 <p className="text-[11px] text-amber-300/90 leading-snug pt-0.5">
-                  Chế độ Potato: giảm độ phân giải render, tắt bóng đổ, vệt chém, chớp màn hình, thời tiết và hiệu ứng hạt để tối đa FPS trên máy yếu.
+                  Chế độ Potato: giảm độ phân giải render, tắt toàn bộ bóng đổ, vệt chém, chớp màn hình, thời tiết và hiệu ứng hạt để tối đa FPS trên máy yếu.
+                </p>
+              )}
+              {settings.graphicsQuality === 'low' && (
+                <p className="text-[11px] text-sky-300/90 leading-snug pt-0.5">
+                  Chế độ Low: giữ độ nét nhân vật và tắt gần hết hiệu ứng phụ (hạt va chạm, vết máu, vệt chém, chớp màn hình, bóng đổ, mưa/tuyết rơi).
+                </p>
+              )}
+              {settings.graphicsQuality === 'medium' && (
+                <p className="text-[11px] text-sky-300/90 leading-snug pt-0.5">
+                  Chế độ Medium: giảm khoảng 50% mật độ hạt, thời tiết, chớp màn hình và bỏ lớp hiệu ứng phụ giúp cân bằng đẹp và mượt.
+                </p>
+              )}
+              {settings.graphicsQuality === 'high' && (
+                <p className="text-[11px] text-emerald-300/90 leading-snug pt-0.5">
+                  Chế độ High: giữ nguyên toàn bộ hiệu ứng chiến đấu, hào quang, ánh sáng, vết máu và thời tiết ở mức tối đa.
                 </p>
               )}
             </div>

@@ -22,11 +22,38 @@ export const RANK_BALANCE = {
   ONLINE_WIN_POINTS: 28,
   ONLINE_LOSS_POINTS: -14,
   EXPERT_BOT_WIN_POINTS: 16,
-  EXPERT_BOSS_WIN_POINTS: 24,
-  COOP_RAID_CLEAR_POINTS: 40,
+  EXPERT_BOSS_WIN_POINTS: 100,
+  COOP_RAID_CLEAR_POINTS: 80,
   FLAWLESS_BONUS_POINTS: 8,
   MIN_POINTS: 0,
 } as const;
+
+// RP khi thắng Boss solo theo độ khó (Boss cho nhiều RP hơn hẳn đánh Bot)
+export const BOSS_WIN_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: 10,
+  normal: 30,
+  hard: 60,
+  expert: 100,
+};
+// Thưởng thêm khi hạ Boss mà không mất giọt máu nào
+export const BOSS_NO_HP_LOST_RP_BONUS: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: 2,
+  normal: 5,
+  hard: 12,
+  expert: 20,
+};
+
+export function getBossWinRankPoints(
+  difficulty: string | undefined,
+  noHpLost: boolean
+): number {
+  const key = (difficulty && difficulty in BOSS_WIN_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  return BOSS_WIN_RP_BY_DIFFICULTY[key] + (noHpLost ? BOSS_NO_HP_LOST_RP_BONUS[key] : 0);
+}
 
 export const RANK_TIERS: RankTierDef[] = [
   {

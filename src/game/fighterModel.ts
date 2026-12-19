@@ -141,6 +141,8 @@ export interface FighterEntity {
   timeStopTimer: number;
   antiHealTimer: number;
   antiHealFactor: number;
+  bossWeakenTimer: number;
+  bossSlayerTimer: number;
 
   // Character-Specific Mechanics
   tankerTimer: number; // BảoC V

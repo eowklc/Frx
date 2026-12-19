@@ -3,9 +3,13 @@ import { soundEngine } from './audio';
 import { onlineClient } from './onlineClient';
 import type {
   CharacterSkinDef,
+  BossDailyState,
+  DailyWheelState,
   LeaderboardCategory,
   LeaderboardEntry,
   LeaderboardPeriod,
+  MissionState,
+  PlayerStats,
   PublicPlayerProfile,
   RecentMatchSummary,
   ServerAlertPayload,
@@ -23,6 +27,7 @@ export interface FriendEntry {
   id: string;
   username: string;
   status: FriendPresenceStatus;
+  pingMs?: number | null;
 }
 
 export interface PendingUserEntry {
@@ -66,6 +71,37 @@ export interface AdminUserEntry {
   status: FriendPresenceStatus;
   friendsCount: number;
   createdAt: number;
+  coins: number;
+  rankPoints: number;
+  skinTickets: number;
+  wins: number;
+  losses: number;
+  highestCombo: number;
+  matchesPlayed: number;
+  totalKills: number;
+  totalDamageDealt: number;
+  totalCrits: number;
+  totalCoinsEarned: number;
+  expertWins: number;
+  bossExpertWins: number;
+  achievementsCount: number;
+  fastestRaidMs: number | null;
+  unlockedCharacters: string[];
+  characterLevels: Record<string, number>;
+  unlockedAccessoriesCount: number;
+  ownedSkinsCount: number;
+}
+
+export interface DbStorageInfo {
+  dataDir: string;
+  dbPath: string;
+  backupDir: string;
+  backupCount: number;
+  latestBackupAt: number | null;
+  userCount: number;
+  giftCodeCount: number;
+  dbSizeBytes: number;
+  usingCustomDataDir: boolean;
 }
 
 export interface AdminSnapshot {
@@ -73,6 +109,9 @@ export interface AdminSnapshot {
   giftCodes: GiftCodeEntry[];
   events: EventsState;
   whatsNew?: WhatsNewPayload;
+  adminWhatsNewDraft?: WhatsNewPayload;
+  customWhatsNewEnabled?: boolean;
+  storageInfo?: DbStorageInfo;
 }
 
 export interface DirectMessage {
@@ -106,6 +145,18 @@ export interface CloudProfileSyncData {
   highestCombo: number;
   wins: number;
   losses: number;
+  unlockedCharacters: string[];
+  characterLevels: Record<string, number>;
+  unlockedAccessories: string[];
+  accessoryLevels: Record<string, number>;
+  equippedP1Accessories: string[];
+  equippedP2Accessories: string[];
+  favoriteCharacters?: string[];
+  stats: PlayerStats;
+  missions: MissionState;
+  redeemedCodes: string[];
+  dailyWheel: DailyWheelState;
+  bossDaily?: BossDailyState;
   charStats: Record<string, { matches: number; wins: number }>;
   recentMatches: RecentMatchSummary[];
 }
@@ -125,6 +176,8 @@ export interface SocialSnapshot {
   whatsNew: WhatsNewPayload | null;
   activeAlert: ServerAlertPayload | null;
   cloudProfile: CloudProfileSyncData | null;
+  /** Tăng 1 mỗi lần server gửi cloudProfile mới (để UI biết đây là bản mới, không phải bản clone cũ). */
+  cloudProfileSeq: number;
   conversations: Record<string, DirectMessage[]>;
   unreadByFriend: Record<string, number>;
   lastMessages: Record<string, DirectMessagePreview>;
@@ -141,8 +194,11 @@ export interface SocialAck {
   cloudProfile?: CloudProfileSyncData;
   publicProfile?: PublicPlayerProfile;
   whatsNew?: WhatsNewPayload;
+  adminWhatsNewDraft?: WhatsNewPayload;
   entries?: LeaderboardEntry[];
   gachaResults?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
+  coinCost?: number;
+  totalRefundCoins?: number;
   skinTickets?: number;
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
@@ -172,6 +228,7 @@ class SocialClientService {
     whatsNew: null,
     activeAlert: null,
     cloudProfile: null,
+    cloudProfileSeq: 0,
     conversations: {},
     unreadByFriend: {},
     lastMessages: {},
@@ -303,6 +360,7 @@ class SocialClientService {
         this.state.user = payload?.user ?? null;
         this.state.authChecked = true;
         this.state.cloudProfile = payload?.cloudProfile ?? null;
+        if (this.state.cloudProfile) this.state.cloudProfileSeq += 1;
         if (!this.state.user) {
           this.state.friends = [];
           this.state.incoming = [];
@@ -315,6 +373,17 @@ class SocialClientService {
           this.state.cloudProfile = null;
         }
         this.emit();
+      }
+    );
+
+    socket.on(
+      'profile:cloud_update',
+      (payload: { cloudProfile?: CloudProfileSyncData }) => {
+        if (payload?.cloudProfile && this.state.user) {
+          this.state.cloudProfile = payload.cloudProfile;
+          this.state.cloudProfileSeq += 1;
+          this.emit();
+        }
       }
     );
 
@@ -373,6 +442,8 @@ class SocialClientService {
         giftCodes: Array.isArray(payload.giftCodes) ? payload.giftCodes : [],
         events: payload.events || { ...this.state.events },
         whatsNew: payload.whatsNew || this.state.whatsNew || undefined,
+        adminWhatsNewDraft: payload.adminWhatsNewDraft || this.adminState?.adminWhatsNewDraft,
+        storageInfo: payload.storageInfo || this.adminState?.storageInfo,
       };
       if (payload.events) {
         this.state.events = {
@@ -573,6 +644,7 @@ class SocialClientService {
         clearTimeout(timer);
         if (res?.cloudProfile) {
           this.state.cloudProfile = res.cloudProfile;
+          this.state.cloudProfileSeq += 1;
           this.emit();
         }
         resolve(res || ({ ok: false, error: 'Phản hồi không hợp lệ.' } as T));
@@ -588,6 +660,8 @@ class SocialClientService {
       this.state.authChecked = true;
       this.emit();
       void this.syncSocial();
+      // Luôn kéo hồ sơ riêng của tài khoản này từ server ngay sau khi xác thực.
+      await this.syncPullProfile();
     }
     return res;
   }
@@ -600,6 +674,8 @@ class SocialClientService {
       this.state.authChecked = true;
       this.emit();
       void this.syncSocial();
+      // Luôn kéo hồ sơ riêng của tài khoản này từ server ngay sau khi xác thực.
+      await this.syncPullProfile();
     }
     return res;
   }
@@ -617,6 +693,7 @@ class SocialClientService {
     this.state.lastMessages = {};
     this.state.totalUnreadDm = 0;
     this.state.cloudProfile = null;
+    this.state.cloudProfileSeq = 0;
     this.activeChatFriendId = null;
     this.emit();
     return res;
@@ -633,8 +710,21 @@ class SocialClientService {
   }
 
   public async syncPushProfile(payload: {
+    coins?: number;
+    unlockedCharacters?: string[];
+    characterLevels?: Record<string, number>;
+    unlockedAccessories?: string[];
+    accessoryLevels?: Record<string, number>;
+    equippedP1Accessories?: string[];
+    equippedP2Accessories?: string[];
+    favoriteCharacters?: string[];
     unlockedAchievements?: string[];
     equippedSkins?: Record<string, string>;
+    stats?: PlayerStats;
+    missions?: MissionState;
+    redeemedCodes?: string[];
+    dailyWheel?: DailyWheelState;
+    bossDaily?: BossDailyState;
   }): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('profile:sync_push', payload);
@@ -666,8 +756,12 @@ class SocialClientService {
     return this.emitWithAck('mission:grant_ticket', { tickets });
   }
 
-  public async rollSkinGacha(count: 1 | 5 | 10): Promise<SocialAck> {
-    return this.emitWithAck('gacha:roll_skin', { count });
+  public async rollSkinGacha(
+    count: 1 | 5 | 10,
+    currency: 'tickets' | 'coins' = 'tickets',
+    clientCoins?: number
+  ): Promise<SocialAck> {
+    return this.emitWithAck('gacha:roll_skin', { count, currency, clientCoins });
   }
 
   public async equipSkin(charId: string, skinId: string | null): Promise<SocialAck> {
@@ -826,6 +920,8 @@ class SocialClientService {
         giftCodes: res.giftCodes,
         events: res.events,
         whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -843,6 +939,8 @@ class SocialClientService {
         giftCodes: res.giftCodes,
         events: res.events,
         whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -905,12 +1003,38 @@ class SocialClientService {
     version: string;
     subtitle: string;
     sections: WhatsNewPayload['sections'];
+    giftTitle?: string;
+    giftSubtitle?: string;
+    giftCodes?: WhatsNewPayload['giftCodes'];
   }): Promise<SocialAck> {
     const res = await this.emitWithAck('admin:update_whats_new', payload);
     if (res.ok && res.whatsNew) {
       this.state.whatsNew = res.whatsNew;
       if (this.adminState) {
-        this.adminState = { ...this.adminState, whatsNew: res.whatsNew };
+        this.adminState = {
+          ...this.adminState,
+          whatsNew: res.whatsNew,
+          adminWhatsNewDraft: res.adminWhatsNewDraft || this.adminState.adminWhatsNewDraft,
+          customWhatsNewEnabled: Boolean(res.whatsNew.customEnabled),
+        };
+        this.emitAdmin();
+      }
+      this.emit();
+    }
+    return res;
+  }
+
+  public async toggleCustomWhatsNew(enabled: boolean): Promise<SocialAck> {
+    const res = await this.emitWithAck('admin:toggle_custom_whats_new', { enabled });
+    if (res.ok && res.whatsNew) {
+      this.state.whatsNew = res.whatsNew;
+      if (this.adminState) {
+        this.adminState = {
+          ...this.adminState,
+          whatsNew: res.whatsNew,
+          adminWhatsNewDraft: res.adminWhatsNewDraft || this.adminState.adminWhatsNewDraft,
+          customWhatsNewEnabled: Boolean(res.whatsNew.customEnabled),
+        };
         this.emitAdmin();
       }
       this.emit();
@@ -920,6 +1044,42 @@ class SocialClientService {
 
   public async sendAdminAlert(message: string): Promise<SocialAck> {
     return this.emitWithAck('admin:send_alert', { message });
+  }
+
+  public async exportAdminDatabase(): Promise<
+    SocialAck & { json?: string; filename?: string; storageInfo?: DbStorageInfo }
+  > {
+    const res = await this.emitWithAck<
+      SocialAck & { json?: string; filename?: string; storageInfo?: DbStorageInfo }
+    >('admin:export_db', {});
+    if (res.ok && res.storageInfo && this.adminState) {
+      this.adminState = { ...this.adminState, storageInfo: res.storageInfo };
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async importAdminDatabase(
+    json: string
+  ): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>('admin:import_db', {
+      json,
+    });
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
+      };
+      this.state.events = { ...res.events };
+      if (res.whatsNew) this.state.whatsNew = res.whatsNew;
+      this.emit();
+      this.emitAdmin();
+    }
+    return res;
   }
 }
 
