@@ -3,14 +3,23 @@ import fs from 'fs';
 import path from 'path';
 import { sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
+import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from '../src/game/cosmetics';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
 import { getTitleById, RANK_BALANCE } from '../src/game/ranks';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins } from '../src/game/skins';
-import { ACCESSORIES, ACHIEVEMENTS, MAX_ACCESSORY_LEVEL, MAX_CHARACTER_LEVEL } from '../src/game/shopData';
+import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
+import {
+  ACCESSORIES,
+  ACHIEVEMENTS,
+  DEFAULT_ACCESSORY_SLOTS,
+  MAX_ACCESSORY_LEVEL,
+  MAX_CHARACTER_LEVEL,
+  sanitizeAccessorySlots,
+} from '../src/game/shopData';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import type {
   CharacterMatchSummary,
   CharacterUpgradeProgress,
+  ComboHighlightClip,
   BossDailyState,
   DailyWheelHistoryEntry,
   DailyWheelState,
@@ -59,6 +68,7 @@ export interface DbUser {
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedAchievements: string[];
   fastestRaidMs: number | null;
   highestCombo: number;
@@ -68,9 +78,15 @@ export interface DbUser {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   favoriteCharacters: string[];
+  showcaseSkins?: string[];
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes: string[];
@@ -129,55 +145,45 @@ export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
 ];
 
 export const DEFAULT_WHATS_NEW: WhatsNewPayload = {
-  version: 'UPDATE 8.5 — EVENT ĐUA TOP 10K XU',
-  subtitle: 'Co-op Raid Boss 4 Phase • Event Đua Top 10.000 Xu (1/1/2026) • Tướng Yêu Thích • Skin Gacha',
+  version: 'UPDATE 9',
+  subtitle: 'Nhân vật Ryu • Cosmetic 0% PvP • Slot Phụ Kiện • Cân bằng Buff Skin ≤ 5%',
   updatedAt: 0,
   sections: [
     {
-      badge: 'EVENT · 10.000 XU',
-      badgeColor: 'amber',
-      title: 'Event Đua Top Bảng Xếp Hạng · Giải Thưởng 10.000 Xu (Kết thúc 1/1/2026)',
-      items: [
-        'Sự kiện Đua Top Bảng Xếp Hạng toàn máy chủ — người chơi giữ hạng Top cao nhất sẽ nhận giải thưởng lớn 10.000 Xu!',
-        'Thời gian kết thúc sự kiện: 1/1/2026 — hãy tích cực leo Rank, cày Số Thắng & săn kỷ lục Clear Raid ngay từ bây giờ.',
-      ],
-    },
-    {
-      badge: 'CẬP NHẬT MỚI',
-      badgeColor: 'emerald',
-      title: 'Tướng Yêu Thích, Camera Mobile Rộng & Nâng Cấp Online',
-      items: [
-        'Đánh dấu Ngôi sao (★) Tướng Yêu Thích để tự động chọn sẵn khi vào Play Battle & Phòng Online.',
-        'Đẩy tướng đủ điều kiện nâng cấp lên ô đầu tiên trong Shop, bổ sung hiệu ứng ăn mừng nhập Giftcode thành công & zoom camera rộng hơn trên điện thoại.',
-        'Áp dụng giới hạn 3 lượt Boss/ngày cho Online Co-op Raid Boss, chặn trùng tên khi vào phòng/vào trận & sửa lỗi thừa nhân vật khi mời bạn.',
-      ],
-    },
-    {
-      badge: 'MỚI NHẤT',
+      badge: 'NHÂN VẬT MỚI',
       badgeColor: 'rose',
-      title: 'Boss Hắc Đế Hư Không (4 Phase) & Co-op Raid Boss 2–4P',
+      title: 'Nhân vật mới: Ryu (Ishigori Ryu · Jujutsu Kaisen)',
       items: [
-        'Boss độc lập Hắc Đế Hư Không sở hữu 4 giai đoạn theo mốc HP (100% / 75% / 45% / 20%) cùng 12 kỹ năng có vùng cảnh báo né đòn.',
-        'Co-op Raid Boss 2–4 người online: cơ chế phá Trụ Hư Không, chia sát thương Dấu Ấn Phán Quyết, Cứu Đồng Đội khi gục ngã, tính Aggro & Enrage.',
-        'Thưởng Raid chia công bằng theo đóng góp sát thương, cơ chế, hỗ trợ & sống sót (trần tối đa 60%/người, máy chủ xác thực).',
+        'Nội tại Quá Nhiệt: Đồng hồ 0–100% bên phải nhân vật. Khi quá nhiệt khóa Chiêu 1 & 3; nhảy 2 lần rồi đánh thường trên không hiện "tạo dáng nice!" (-60% nhiệt, 1s); đạt 100% tự rút lược chải tóc về 0% (2.25s).',
+        'Chiêu 1 (Granite Blast): Tap 25 sát thương / Hold 50 sát thương (tích lực 1.1s), hồi 0.5s, gây choáng, phá block (+20% nhiệt).',
+        'Chiêu 2 (Unsatisfied): Tốc biến ra đằng sau đấm 2 phát, hất tung lên trời rồi nhảy lên đấm 1 cú sét (1s, tổng 200 sát thương, choáng full, phá block, hồi 10s).',
+        'Chiêu 3 (Appetizer): Bắn 3 tia Granite Blast ngang về phía trước (26 sát thương/tia, gây choáng, hồi 8s, có thể chặn, +30% nhiệt). Nộ: tia năng lượng cực rộng 3s rồi đẩy nhiệt lên 100%.',
       ],
     },
     {
-      badge: 'SKIN & GACHA',
-      badgeColor: 'amber',
-      title: 'Hệ Thống Skin Nhân Vật & Gacha Vé Nhiệm Vụ',
-      items: [
-        'Mỗi nhân vật có 4 bộ skin đổi bảng màu (Common 1–2%, Rare 3–4%, Epic 5–6%, Legendary 7–8% buff đơn lẻ, không cộng dồn).',
-        'Hoàn thành nhiệm vụ ngày/tuần để nhận Vé Gacha Skin và kiểm tra sở hữu trực tiếp trên server khi vào phòng Online.',
-      ],
-    },
-    {
-      badge: 'RANK & PROFILE',
+      badge: 'COSMETIC · 0% PVP',
       badgeColor: 'sky',
-      title: 'Bảng Xếp Hạng, Huy Hiệu Rank Canvas & Hồ Sơ Công Khai',
+      title: 'Cosmetic Thuần Túy & 12 Hiệu Ứng/Khung Hồ Sơ Discord',
       items: [
-        '6 bậc Rank (Đồng → Huyền Thoại) vẽ trực tiếp bằng Canvas cùng 5 bảng xếp hạng Tuần / Mùa / Mọi thời đại.',
-        'Thành tích Expert Hoàn Hảo & Máu Thấp kèm Danh hiệu độc quyền, đồng bộ hồ sơ đa thiết bị & chế độ ẩn profile.',
+        'Cửa hàng Trang Trí mua hoàn toàn bằng xu: khung & hiệu ứng hồ sơ, hiệu ứng chiến thắng và đổi model nhân vật — cam kết không ảnh hưởng chỉ số PvP.',
+        'Bổ sung 12 mẫu khung & hiệu ứng hồ sơ động lấy cảm hứng từ Discord (Sakura, Cosmic, Tai Mèo Neon, Angel Halo, Devil Horns, Cyberpunk Glitch, Lightning, Aurora, Fire Aura, Dragon, Butterfly, Nitro Prism).',
+      ],
+    },
+    {
+      badge: 'SLOT PHỤ KIỆN',
+      badgeColor: 'emerald',
+      title: 'Mở Rộng Slot Phụ Kiện (Tối Đa 4 Slot) & Cân Bằng Mới',
+      items: [
+        'Mặc định 2 slot ban đầu, nâng cấp lần 1 (2→3) tốn 1.000 xu và lần 2 (3→4) tốn 2.000 xu.',
+        'Mỗi phụ kiện đều có mặt mạnh và mặt yếu hiển thị rõ trong Shop và cấu hình trận đấu.',
+      ],
+    },
+    {
+      badge: 'CÂN BẰNG SKIN',
+      badgeColor: 'amber',
+      title: 'Cân Bằng Buff Skin (Giới Hạn Chênh Lệch 5%)',
+      items: [
+        'Giảm mức buff của toàn bộ skin và giới hạn độ chênh lệch tối đa giữa các skin còn 5% (Common 1%, Rare 2%, Epic 3%, Legendary 4%, Mythical 5%).',
       ],
     },
   ],
@@ -506,6 +512,10 @@ export function sanitizeUserStats(
     expertWinsByChar,
     expertWins: safeNum(rawStats?.expertWins, 0),
     bossExpertWins: safeNum(rawStats?.bossExpertWins, 0),
+    onlineMatchesPlayed: safeNum(rawStats?.onlineMatchesPlayed, 0),
+    onlineWins: safeNum(rawStats?.onlineWins, 0),
+    onlineWinStreak: safeNum(rawStats?.onlineWinStreak, 0),
+    onlineBestWinStreak: safeNum(rawStats?.onlineBestWinStreak, 0),
     characterUpgradeProgress,
   };
 }
@@ -633,6 +643,8 @@ function rebuildIndexes(): void {
         ? Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(lvl)))
         : 1;
     }
+    const accessorySlots = sanitizeAccessorySlots(rawUser.accessorySlots);
+    const ownedCosmetics = sanitizeOwnedCosmetics(rawUser.ownedCosmetics);
     const equippedP1Accessories = Array.isArray(rawUser.equippedP1Accessories)
       ? Array.from(
           new Set(
@@ -640,7 +652,7 @@ function rebuildIndexes(): void {
               (id): id is string => typeof id === 'string' && unlockedAccessories.includes(id)
             )
           )
-        ).slice(0, 2)
+        ).slice(0, accessorySlots)
       : [];
     const equippedP2Accessories = Array.isArray(rawUser.equippedP2Accessories)
       ? Array.from(
@@ -649,7 +661,7 @@ function rebuildIndexes(): void {
               (id): id is string => typeof id === 'string' && unlockedAccessories.includes(id)
             )
           )
-        ).slice(0, 2)
+        ).slice(0, accessorySlots)
       : [];
 
     const wins = Number.isFinite(rawUser.wins) ? Math.max(0, Math.floor(rawUser.wins)) : 0;
@@ -695,6 +707,7 @@ function rebuildIndexes(): void {
       skinTickets: Number.isFinite(rawUser.skinTickets) ? Math.max(0, Math.floor(rawUser.skinTickets)) : 1,
       skinGachaPity: Number.isFinite(rawUser.skinGachaPity) ? Math.max(0, Math.floor(rawUser.skinGachaPity)) : 0,
       skinGachaLegendaryPity: Number.isFinite(rawUser.skinGachaLegendaryPity) ? Math.max(0, Math.floor(rawUser.skinGachaLegendaryPity)) : 0,
+      skinGachaMythicalPity: Number.isFinite(rawUser.skinGachaMythicalPity) ? Math.max(0, Math.floor(Number(rawUser.skinGachaMythicalPity))) : 0,
       unlockedAchievements: sanitizedStats.unlockedAchievements,
       fastestRaidMs: Number.isFinite(rawUser.fastestRaidMs) && Number(rawUser.fastestRaidMs) > 0 ? Math.floor(Number(rawUser.fastestRaidMs)) : null,
       highestCombo: sanitizedStats.highestCombo,
@@ -704,8 +717,25 @@ function rebuildIndexes(): void {
       characterLevels,
       unlockedAccessories,
       accessoryLevels,
+      accessorySlots,
       equippedP1Accessories,
       equippedP2Accessories,
+      ownedCosmetics,
+      equippedProfileFrame: sanitizeEquippedCosmetic(
+        rawUser.equippedProfileFrame,
+        ownedCosmetics,
+        'profile_frame'
+      ),
+      equippedVictoryEffect: sanitizeEquippedCosmetic(
+        rawUser.equippedVictoryEffect,
+        ownedCosmetics,
+        'victory_effect'
+      ),
+      equippedModelSwap: sanitizeEquippedCosmetic(
+        rawUser.equippedModelSwap,
+        ownedCosmetics,
+        'model_swap'
+      ),
       favoriteCharacters: Array.isArray(rawUser.favoriteCharacters)
         ? Array.from(
             new Set(
@@ -713,8 +743,9 @@ function rebuildIndexes(): void {
                 (id): id is string => typeof id === 'string' && VALID_CHARACTER_IDS.has(id)
               )
             )
-          )
+          ).slice(-1)
         : [],
+      showcaseSkins: sanitizeShowcaseSkins(rawUser.showcaseSkins, ownedSkins),
       stats: sanitizedStats,
       missions: syncMissionPeriods(rawUser.missions),
       redeemedCodes: Array.isArray(rawUser.redeemedCodes)
@@ -1311,6 +1342,7 @@ export async function createUser(username: string, password: string): Promise<Db
     skinTickets: 1,
     skinGachaPity: 0,
     skinGachaLegendaryPity: 0,
+    skinGachaMythicalPity: 0,
     unlockedAchievements: [],
     fastestRaidMs: null,
     highestCombo: 0,
@@ -1320,9 +1352,15 @@ export async function createUser(username: string, password: string): Promise<Db
     characterLevels: {},
     unlockedAccessories: [],
     accessoryLevels: {},
+    accessorySlots: DEFAULT_ACCESSORY_SLOTS,
     equippedP1Accessories: [],
     equippedP2Accessories: [],
+    ownedCosmetics: [],
+    equippedProfileFrame: null,
+    equippedVictoryEffect: null,
+    equippedModelSwap: null,
     favoriteCharacters: [],
+    showcaseSkins: [],
     stats: {
       matchesPlayed: 0,
       matchesWon: 0,
@@ -1753,9 +1791,26 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
       favoriteChar: null,
       unlockedAchievements: [],
       unlockedTitles: [],
+      showcaseSkins: [],
+      equippedProfileFrame: user.equippedProfileFrame ?? null,
+      equippedVictoryEffect: user.equippedVictoryEffect ?? null,
       recentMatches: [],
     };
   }
+  const chosenFavId = user.favoriteCharacters?.[0];
+  const favFromStats = getFavoriteCharFromStats(user.charStats);
+  const favoriteChar =
+    chosenFavId && VALID_CHARACTER_IDS.has(chosenFavId)
+      ? (() => {
+          const st = user.charStats[chosenFavId] || { matches: 0, wins: 0 };
+          return {
+            charId: chosenFavId,
+            matches: st.matches,
+            wins: st.wins,
+            winrate: st.matches > 0 ? Math.round((st.wins / st.matches) * 100) : 0,
+          };
+        })()
+      : favFromStats;
   return {
     userId: user.id,
     username: user.username,
@@ -1767,9 +1822,12 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
     winrate,
     highestCombo: user.highestCombo,
     fastestRaidMs: user.fastestRaidMs,
-    favoriteChar: getFavoriteCharFromStats(user.charStats),
+    favoriteChar,
     unlockedAchievements: [...user.unlockedAchievements],
     unlockedTitles: [...user.unlockedTitles],
+    showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
+    equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     recentMatches: [...user.recentMatches],
   };
 }
@@ -1839,5 +1897,197 @@ export function getLeaderboardEntries(
     rank: idx + 1,
   }));
 }
+
+const CLIPS_DIR_NAME = 'clips';
+const MAX_STORED_CLIPS = 150;
+const MAX_CLIP_FRAMES = 96;
+const MAX_CLIP_JSON_BYTES = 350_000;
+const clipCache = new Map<string, ComboHighlightClip>();
+
+function getClipsDir(): string {
+  return path.join(getDataDir(), CLIPS_DIR_NAME);
+}
+
+function sanitizeClipId(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+}
+
+function compactComboClip(raw: unknown, matchId: string): ComboHighlightClip | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Partial<ComboHighlightClip>;
+  if (!Array.isArray(c.frames) || c.frames.length < 4) return null;
+  if (typeof c.attackerCharId !== 'string' || typeof c.mapId !== 'string') return null;
+
+  const rawFrames = c.frames;
+  let sampled = rawFrames;
+  if (rawFrames.length > MAX_CLIP_FRAMES) {
+    sampled = [];
+    const step = (rawFrames.length - 1) / (MAX_CLIP_FRAMES - 1);
+    for (let i = 0; i < MAX_CLIP_FRAMES; i++) {
+      sampled.push(rawFrames[Math.min(rawFrames.length - 1, Math.round(i * step))]);
+    }
+  }
+  // Ensure every frame has an array of fighters
+  const validFrames = sampled.filter(
+    (f) => f && typeof f === 'object' && typeof f.t === 'number' && Array.isArray(f.fighters)
+  );
+  if (validFrames.length < 4) return null;
+
+  const peakHits = Math.max(1, Math.min(999, Math.floor(Number(c.peakHits) || 1)));
+  const totalDamage = Math.max(0, Math.min(999999, Math.round(Number(c.totalDamage) || 0)));
+  const duration = Math.max(0.5, Math.min(12, Number(c.duration) || 3));
+  const peakRelativeTime = Math.max(0.1, Math.min(duration, Number(c.peakRelativeTime) || duration * 0.6));
+  const attackerName = typeof c.attackerName === 'string' ? c.attackerName.slice(0, 40) : 'Fighter';
+  const victimName = typeof c.victimName === 'string' ? c.victimName.slice(0, 40) : 'Opponent';
+
+  const clean: ComboHighlightClip = {
+    id: `clip_${matchId}`,
+    title:
+      typeof c.title === 'string' && c.title.trim().length > 0
+        ? c.title.trim().slice(0, 80)
+        : `Best Combo · ${attackerName} (${peakHits} Hits)`,
+    attackerIndex: Number.isFinite(Number(c.attackerIndex)) ? Math.max(0, Math.floor(Number(c.attackerIndex))) : 0,
+    attackerCharId: c.attackerCharId.slice(0, 40),
+    attackerName,
+    victimName,
+    team: c.team === 1 ? 1 : 0,
+    peakHits,
+    totalDamage,
+    koScored: Boolean(c.koScored),
+    hadRage: Boolean(c.hadRage),
+    score: Math.max(0, Math.floor(Number(c.score) || 0)),
+    mapId: c.mapId.slice(0, 40),
+    duration,
+    peakRelativeTime,
+    frames: validFrames,
+    clipKind: c.clipKind === 'near_ko' ? 'near_ko' : 'best_combo',
+  };
+  return clean;
+}
+
+function pruneOldClips(dir: string): void {
+  try {
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => {
+        const full = path.join(dir, f);
+        try {
+          return { f, full, mtimeMs: fs.statSync(full).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((x): x is { f: string; full: string; mtimeMs: number } => Boolean(x));
+    if (files.length <= MAX_STORED_CLIPS) return;
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const removeCount = files.length - MAX_STORED_CLIPS;
+    for (let i = 0; i < removeCount; i++) {
+      try {
+        fs.unlinkSync(files[i].full);
+        const stem = files[i].f.replace(/\.json$/, '');
+        clipCache.delete(stem);
+      } catch {
+        // Ignore unlink errors
+      }
+    }
+  } catch {
+    // Ignore dir scan errors
+  }
+}
+
+export function saveMatchComboClip(
+  matchId: string,
+  rawClip: unknown
+): { ok: boolean; peakHits: number; totalDamage: number } {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return { ok: false, peakHits: 0, totalDamage: 0 };
+  const existing = getMatchComboClip(safeId);
+  const clip = compactComboClip(rawClip, safeId);
+  if (!clip) return { ok: false, peakHits: 0, totalDamage: 0 };
+  // Prefer near-K.O. clips over legacy best-combo clips, otherwise keep higher score
+  if (existing) {
+    const existingIsKo = existing.clipKind === 'near_ko';
+    const nextIsKo = clip.clipKind === 'near_ko';
+    if (existingIsKo && !nextIsKo) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
+    if (existingIsKo === nextIsKo && existing.score >= clip.score) {
+      return { ok: true, peakHits: existing.peakHits, totalDamage: existing.totalDamage };
+    }
+  }
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(clip);
+  } catch {
+    return { ok: false, peakHits: 0, totalDamage: 0 };
+  }
+  if (serialized.length > MAX_CLIP_JSON_BYTES) {
+    // Fallback stronger downsampling
+    const half = clip.frames.filter((_, i) => i % 2 === 0 || i === clip.frames.length - 1);
+    if (half.length < 4) return { ok: false, peakHits: 0, totalDamage: 0 };
+    clip.frames = half;
+    serialized = JSON.stringify(clip);
+    if (serialized.length > MAX_CLIP_JSON_BYTES) {
+      return { ok: false, peakHits: 0, totalDamage: 0 };
+    }
+  }
+  try {
+    const dir = getClipsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${safeId}.json`), serialized, 'utf8');
+    clipCache.set(safeId, clip);
+    if (clipCache.size > 40) {
+      const oldestKey = clipCache.keys().next().value;
+      if (oldestKey) clipCache.delete(oldestKey);
+    }
+    pruneOldClips(dir);
+  } catch {
+    return { ok: false, peakHits: 0, totalDamage: 0 };
+  }
+  // Mark matching recentMatches across all participants in memory
+  for (const u of usersById.values()) {
+    let changed = false;
+    for (const m of u.recentMatches) {
+      if (m.id === safeId) {
+        m.hasBestCombo = true;
+        m.bestComboHits = clip.peakHits;
+        m.bestComboDamage = clip.totalDamage;
+        changed = true;
+      }
+    }
+    if (changed) scheduleSave();
+  }
+  return { ok: true, peakHits: clip.peakHits, totalDamage: clip.totalDamage };
+}
+
+export function getMatchComboClip(matchId: string): ComboHighlightClip | null {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return null;
+  const cached = clipCache.get(safeId);
+  if (cached) return cached;
+  try {
+    const filePath = path.join(getClipsDir(), `${safeId}.json`);
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as ComboHighlightClip;
+    if (!parsed || !Array.isArray(parsed.frames) || parsed.frames.length < 4) return null;
+    clipCache.set(safeId, parsed);
+    if (clipCache.size > 40) {
+      const oldestKey = clipCache.keys().next().value;
+      if (oldestKey) clipCache.delete(oldestKey);
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function userHasRecentMatch(user: DbUser, matchId: string): boolean {
+  const safeId = sanitizeClipId(matchId);
+  if (!safeId) return false;
+  return user.recentMatches.some((m) => m.id === safeId);
+}
+
 
 

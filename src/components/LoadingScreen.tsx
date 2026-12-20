@@ -57,7 +57,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
     finishingRef.current = false;
     const startedAt = performance.now();
     const MIN_VISIBLE_MS = 750;
-    const SAFETY_TIMEOUT_MS = 8000;
+    const SAFETY_TIMEOUT_MS = 6000;
 
     const scheduleFinish = () => {
       if (completedRef.current) return;
@@ -70,7 +70,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       }, remain);
     };
 
-    // Lưới an toàn: dù preload lỗi/treo thì sau 8 giây vẫn tự vào game.
+    // Lưới an toàn: dù preload lỗi/treo thì sau 6 giây vẫn tự vào game.
     timersRef.current.safety = setTimeout(() => {
       if (finishingRef.current) return;
       signal.cancelled = true;
@@ -83,7 +83,13 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
 
     runGameAssetPreload((next) => {
       if (signal.cancelled) return;
-      setProgress(next);
+      const safePct = Number.isFinite(next.percent)
+        ? Math.max(0, Math.min(100, Math.round(next.percent)))
+        : 100;
+      setProgress({
+        ...next,
+        percent: safePct,
+      });
       if (next.done) scheduleFinish();
     }, signal).catch(() => {
       if (signal.cancelled) return;

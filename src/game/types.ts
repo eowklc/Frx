@@ -100,6 +100,12 @@ export interface GameSettings {
   sfxVolume: number; // 0..1
   graphicsQuality: GraphicsQuality;
   showFps?: boolean;
+  /** Kiểu HUD trong trận: 'compact' = thanh ngang gọn + nút ra góc, 'classic' = bảng lớn ở giữa. */
+  hudStyle?: 'compact' | 'classic';
+  /** Hiện biểu tượng thời tiết trên HUD (mặc định bật). */
+  showWeatherChip?: boolean;
+  /** HUD giữa tự mờ khi nhân vật đi vào vùng bị che (mặc định bật). */
+  hudAutoFade?: boolean;
   touchControls: TouchControlsSettings;
 }
 
@@ -109,6 +115,10 @@ export interface AccessoryDef {
   category: 'weapon' | 'boots' | 'armor' | 'ring' | 'charm' | 'relic';
   price: number;
   description: string;
+  /** Mặt mạnh của phụ kiện (cân bằng rõ ràng) */
+  strength?: string;
+  /** Mặt yếu / đánh đổi của phụ kiện (cân bằng rõ ràng) */
+  weakness?: string;
   color: string;
   bonuses: {
     damagePct?: number;
@@ -236,6 +246,8 @@ export interface TeamFighterConfig {
   characterId: string;
   characterLevel?: number;
   skinId?: string | null;
+  modelSwapId?: string | null;
+  victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
 }
@@ -250,6 +262,10 @@ export interface MatchConfig {
   p2CharacterLevel?: number;
   p1SkinId?: string | null;
   p2SkinId?: string | null;
+  p1ModelSwap?: string | null;
+  p2ModelSwap?: string | null;
+  p1VictoryEffect?: string | null;
+  p2VictoryEffect?: string | null;
   p1Accessories: string[];
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
@@ -302,6 +318,10 @@ export interface FighterHudSnapshot {
   binhAnalyzeHits?: number;
   binhAnalyzeReady?: boolean;
   binhReflectedSkillName?: string | null;
+  ryuHeat?: number;
+  ryuOverheated?: boolean;
+  ryuCombTimer?: number;
+  ryuNicePoseTimer?: number;
   roundsWon: number;
   team?: 0 | 1;
   fighterIndex?: number;
@@ -374,6 +394,8 @@ export interface MatchResult {
   mode: GameMode;
   onlineVariant?: 'standard' | 'raid_boss';
   botDifficulty: BotDifficulty;
+  /** Tổng số hiệp của trận (1 = Bo1, 3 = Bo3, 5 = Bo5...) — dùng để tính RP khi đấu Bot */
+  totalRounds?: number;
   durationSeconds: number;
   p1Stats: {
     damageDealt: number;
@@ -398,6 +420,7 @@ export interface MatchResult {
     platformsBroken?: number;
   };
   coinsEarned: number;
+  ticketsEarned?: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
   p1MinHpPct?: number;
@@ -416,7 +439,9 @@ export interface MatchResult {
   teamRedNames?: string[];
   teamBlueNames?: string[];
   highlights?: ComboHighlightClip[];
+  koHighlight?: ComboHighlightClip;
   matchToken?: string;
+  matchId?: string;
 }
 
 export interface ReplayFrame {
@@ -455,6 +480,7 @@ export interface ComboHighlightClip {
   duration: number;
   peakRelativeTime: number;
   frames: ReplayFrame[];
+  clipKind?: 'best_combo' | 'near_ko';
 }
 
 export interface AchievementDef {
@@ -464,11 +490,13 @@ export interface AchievementDef {
   reward: number;
   /** Vé Gacha Skin thưởng thêm khi mở khóa thành tích */
   ticketReward?: number;
-  category?: 'general' | 'expert_perfect' | 'expert_lowhp';
+  category?: 'general' | 'expert_perfect' | 'expert_lowhp' | 'collection' | 'online';
   titleRewardId?: string;
+  cosmeticRewardId?: string;
+  exclusiveReward?: boolean;
 }
 
-export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythical';
 export type SkinBuffStat =
   | 'hp'
   | 'damage'
@@ -477,11 +505,12 @@ export type SkinBuffStat =
   | 'critRate'
   | 'cdr'
   | 'hpRegen'
-  | 'lifesteal';
+  | 'lifesteal'
+  | 'jump';
 
 export interface SkinBuffEntry {
   stat: SkinBuffStat;
-  value: number; // strictly clamped 0.01..0.08 (hpRegen: 0.01..0.08 => +1..+8 HP/s)
+  value: number; // clamped 0.01..0.05 (max 5% spread between skins)
 }
 
 export interface CharacterSkinDef {
@@ -490,12 +519,13 @@ export interface CharacterSkinDef {
   name: string;
   rarity: SkinRarity;
   buffStat: SkinBuffStat;
-  buffValue: number; // primary buff clamped 0.01..0.08
-  buffs: SkinBuffEntry[]; // full multi-stat buffs (1 for common, 2 for rare, 3 for epic, 5 for legendary)
+  buffValue: number; // primary buff clamped 0.01..0.05
+  buffs: SkinBuffEntry[]; // total combined buff capped at 5% (0.05)
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
   auraColor: string;
+  useDefaultModel?: boolean;
 }
 
 export interface RaidContributionEntry {
@@ -506,8 +536,9 @@ export interface RaidContributionEntry {
   mechanicScore: number;
   supportScore: number;
   survived: boolean;
-  shareRatio: number; // strictly clamped <= 0.60
+  shareRatio: number;
   coinsAwarded: number;
+  ticketsAwarded?: number;
 }
 
 export interface CharacterMatchSummary {
@@ -525,6 +556,9 @@ export interface RecentMatchSummary {
   maxCombo: number;
   timestamp: number;
   isRaid?: boolean;
+  hasBestCombo?: boolean;
+  bestComboHits?: number;
+  bestComboDamage?: number;
 }
 
 export type LeaderboardCategory = 'rank' | 'wins' | 'raid_speed' | 'combo' | 'achievements';
@@ -563,6 +597,9 @@ export interface PublicPlayerProfile {
   } | null;
   unlockedAchievements: string[];
   unlockedTitles: string[];
+  showcaseSkins?: string[];
+  equippedProfileFrame?: string | null;
+  equippedVictoryEffect?: string | null;
   recentMatches: RecentMatchSummary[];
 }
 
@@ -624,6 +661,10 @@ export interface PlayerStats {
   expertWinsByChar?: Record<string, number>;
   expertWins?: number;
   bossExpertWins?: number;
+  onlineMatchesPlayed?: number;
+  onlineWins?: number;
+  onlineWinStreak?: number;
+  onlineBestWinStreak?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
@@ -674,13 +715,19 @@ export interface SaveData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number; // default 2, max 4 (upgrade 1: 1000, upgrade 2: 2000)
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   ownedSkins: string[];
   equippedSkins: Record<string, string>; // strictly max 1 skin per characterId
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedTitles: string[];
   equippedTitle: string;
   profileHidden: boolean;
@@ -695,6 +742,7 @@ export interface SaveData {
   dailyWheel?: DailyWheelState;
   bossDaily?: BossDailyState;
   favoriteCharacters?: string[];
+  showcaseSkins?: string[];
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -825,6 +873,14 @@ export interface NetFighterState {
   bananaPeelArmorTimer?: number;
   binhAnalyzeHits?: number;
   binhReflectedSkillName?: string | null;
+  modelSwapId?: string | null;
+  ryuHeat?: number;
+  ryuOverheated?: boolean;
+  ryuCombTimer?: number;
+  ryuNicePoseTimer?: number;
+  ryuGraniteChargeTimer?: number;
+  ryuUnsatisfiedTimer?: number;
+  ryuRageBeamTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -997,6 +1053,8 @@ export interface OnlineRoomPlayer {
   characterId: string;
   characterLevel: number;
   skinId?: string | null;
+  modelSwapId?: string | null;
+  victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels: Record<string, number>;
   ready: boolean;

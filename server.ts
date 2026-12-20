@@ -25,6 +25,8 @@ import { GameEngine } from './src/game/engine';
 import { SKIN_BY_ID } from './src/game/skins';
 import { createDefaultSaveWithSettings, DEFAULT_SETTINGS } from './src/game/storage';
 import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/raidBoss';
+import { RANK_BALANCE } from './src/game/ranks';
+import { MAX_ACCESSORY_SLOTS } from './src/game/shopData';
 import type { MatchConfig, MatchResult, NetBattleSnapshot, TeamFighterConfig } from './src/game/types';
 
 type WeatherType =
@@ -126,7 +128,7 @@ interface RoomInternal {
 const isDevRuntime = process.argv.includes('--dev');
 const PORT = isDevRuntime
   ? Number(process.env.PORT || 3000) || 3000
-  : Number(process.env.PORT || process.env.SERVER_PORT || 3000) || 3000;
+  : Number(process.env.PORT || process.env.SERVER_PORT || 25571) || 25571;
 const ROOM_IDLE_TTL_MS = 15 * 60 * 1000;
 const RECONNECT_GRACE_MS = 20 * 1000;
 
@@ -155,6 +157,7 @@ const ALLOWED_CHARS = new Set([
   'binh_tubi',
   'chou',
   'goku',
+  'ryu',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -324,7 +327,7 @@ function sanitizeAccessories(raw: unknown): string[] {
   for (const item of raw) {
     if (typeof item === 'string' && ALLOWED_ACCESSORIES.has(item) && !out.includes(item)) {
       out.push(item);
-      if (out.length >= 2) break;
+      if (out.length >= MAX_ACCESSORY_SLOTS) break;
     }
   }
   return out;
@@ -653,7 +656,13 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
   const serverDurationMs = Math.max(2000, Date.now() - (room.matchStartedAt || Date.now()));
   const durationSec = Math.max(2, Math.min(3600, Math.round(serverDurationMs / 1000)));
   const isRaid = room.rules.variant === 'raid_boss';
-  let broadcastPayload: MatchResult = { ...result, highlights: undefined };
+  const sharedMatchId = crypto.randomUUID().slice(0, 10);
+  let broadcastPayload: MatchResult = {
+    ...result,
+    onlineVariant: room.rules.variant,
+    matchId: sharedMatchId,
+    highlights: undefined,
+  };
 
   if (tokenValid && durationSec >= 3) {
     const fallbackCombo = Number.isFinite(Number(result.p1Stats?.maxCombo))
@@ -670,7 +679,10 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           RAID_BALANCE.REWARDS.COOP_POOL_BASE +
           (playerCount - 2) * RAID_BALANCE.REWARDS.COOP_POOL_PER_EXTRA_PLAYER;
         const speedBonus = durationSec <= 120 ? 320 : durationSec <= 200 ? 160 : 0;
-        const totalPool = Math.min(6200, basePool + speedBonus + (raidNoDeaths ? 360 : 0));
+        const totalPool = Math.min(
+          RAID_BALANCE.REWARDS.COOP_POOL_MAX,
+          basePool + speedBonus + (raidNoDeaths ? 360 : 0)
+        );
         serverShares = computeRaidRewardShares(
           teamRed.map((pl, idx) => {
             const sub = submittedRaw.find((entry) => Number(entry.fighterIndex) === idx);
@@ -684,10 +696,12 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
               survived: sub?.survived !== undefined ? Boolean(sub.survived) : true,
             };
           }),
-          totalPool
+          totalPool,
+          RAID_BALANCE.REWARDS.COOP_TICKET_POOL
         );
         broadcastPayload = {
           ...broadcastPayload,
+          onlineVariant: 'raid_boss',
           raidContributions: serverShares,
           raidClearTimeMs: serverDurationMs,
         };
@@ -698,6 +712,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
         if (!authedUser) return;
         const shareRow = serverShares?.find((s) => s.fighterIndex === idx);
         recordServerValidatedMatchResult(authedUser, {
+          matchId: sharedMatchId,
           mode: pl.id === room.host.id ? 'online_host' : 'online_guest',
           charId: pl.characterId,
           oppCharId: RAID_BOSS_ID,
@@ -708,6 +723,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           raidClearTimeMs: winTeam === 0 ? serverDurationMs : undefined,
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
+          ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
         });
         emitCloudProfileToUser(authedUser.id);
       });
@@ -716,13 +732,17 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
         const authedUser = (pl.userId ? getUserById(pl.userId) : null) || getAuthenticatedUserBySocketId(pl.socketId);
         if (!authedUser) continue;
         const oppCharId = (pl.team === 0 ? teamBlue[0]?.characterId : teamRed[0]?.characterId) || 'doraemon';
+        const won = (winTeam === 0 && pl.team === 0) || (winTeam === 1 && pl.team === 1);
+        const ticketsAwarded = won ? RANK_BALANCE.ONLINE_WIN_TICKETS : RANK_BALANCE.ONLINE_LOSS_TICKETS;
         recordServerValidatedMatchResult(authedUser, {
+          matchId: sharedMatchId,
           mode: pl.id === room.host.id ? 'online_host' : 'online_guest',
           charId: pl.characterId,
           oppCharId,
-          won: (winTeam === 0 && pl.team === 0) || (winTeam === 1 && pl.team === 1),
+          won,
           durationSec,
           maxCombo: fallbackCombo,
+          ticketsAwarded,
         });
         emitCloudProfileToUser(authedUser.id);
       }

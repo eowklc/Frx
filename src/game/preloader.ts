@@ -26,7 +26,18 @@ function createPortraitCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = PORTRAIT_SIZE;
   canvas.height = PORTRAIT_SIZE;
-  renderCharacterPortraitToCanvas(canvas, charId, 0, 'idle', false, skinDef);
+  try {
+    renderCharacterPortraitToCanvas(
+      canvas,
+      charId,
+      0,
+      'idle',
+      false,
+      skinDef?.useDefaultModel ? null : skinDef
+    );
+  } catch {
+    // Keep empty fallback canvas so loading screen or Gacha never crashes
+  }
   return canvas;
 }
 
@@ -40,6 +51,9 @@ export function getCachedCharPortrait(charId: string): HTMLCanvasElement {
 }
 
 export function getCachedSkinPortrait(skin: CharacterSkinDef): HTMLCanvasElement {
+  if (skin.useDefaultModel) {
+    return getCachedCharPortrait(skin.charId);
+  }
   let cached = skinPortraitCache.get(skin.id);
   if (!cached) {
     cached = createPortraitCanvas(skin.charId, skin);
@@ -90,8 +104,8 @@ export async function runGameAssetPreload(
   }
 
   const allChars = [...CHARACTERS, RAID_BOSS_DEF];
-  const allSkins = CHARACTER_SKINS;
-  const totalSteps = 2 + allChars.length + allSkins.length + MAPS.length;
+  const allSkins = CHARACTER_SKINS.filter((s) => !s.useDefaultModel);
+  const totalSteps = Math.max(1, 2 + allChars.length + allSkins.length + MAPS.length);
   let completed = 0;
 
   const report = (stageLabel: string, done = false) => {
@@ -100,71 +114,80 @@ export async function runGameAssetPreload(
       ? 100
       : Math.min(99, Math.max(2, Math.round((completed / totalSteps) * 100)));
     onProgress({
-      percent: pct,
-      loaded: completed,
+      percent: Number.isFinite(pct) ? pct : 100,
+      loaded: Math.min(completed, totalSteps),
       total: totalSteps,
       stageLabel,
       done,
     });
   };
 
-  report('Đang tải phông chữ & giao diện...');
-  await waitForFontsWithTimeout(1400);
-  completed += 2;
-  if (signal?.cancelled) return;
-  report(`Đang nạp ${allChars.length} mô hình chiến binh...`);
-  await nextAnimationFrame();
-
-  // Pre-render all fighter base portraits in frame-budgeted batches (~6ms/frame)
-  let charIdx = 0;
-  while (charIdx < allChars.length) {
+  try {
+    report('Đang tải phông chữ & giao diện...');
+    await waitForFontsWithTimeout(1400);
+    completed += 2;
     if (signal?.cancelled) return;
-    const batchStart = performance.now();
-    while (charIdx < allChars.length && performance.now() - batchStart < 6) {
-      const ch = allChars[charIdx];
-      if (!charPortraitCache.has(ch.id)) {
-        charPortraitCache.set(ch.id, createPortraitCanvas(ch.id, null));
-      }
-      charIdx++;
-      completed++;
-    }
-    report(`Đang nạp chiến binh (${charIdx}/${allChars.length})...`);
+    report(`Đang nạp ${allChars.length} mô hình chiến binh...`);
     await nextAnimationFrame();
-  }
 
-  // Pre-render all 96 skins into offscreen canvas bitmaps for zero-lag Gacha & Shop
-  let skinIdx = 0;
-  while (skinIdx < allSkins.length) {
-    if (signal?.cancelled) return;
-    const batchStart = performance.now();
-    while (skinIdx < allSkins.length && performance.now() - batchStart < 6.5) {
-      const skin = allSkins[skinIdx];
-      if (!skinPortraitCache.has(skin.id)) {
-        skinPortraitCache.set(skin.id, createPortraitCanvas(skin.charId, skin));
+    // Pre-render all fighter base portraits in frame-budgeted batches (~6ms/frame)
+    let charIdx = 0;
+    while (charIdx < allChars.length) {
+      if (signal?.cancelled) return;
+      const batchStart = performance.now();
+      while (charIdx < allChars.length && performance.now() - batchStart < 6) {
+        const ch = allChars[charIdx];
+        if (!charPortraitCache.has(ch.id)) {
+          charPortraitCache.set(ch.id, createPortraitCanvas(ch.id, null));
+        }
+        charIdx++;
+        completed++;
       }
-      skinIdx++;
-      completed++;
+      report(`Đang nạp chiến binh (${charIdx}/${allChars.length})...`);
+      await nextAnimationFrame();
     }
-    report(`Đang tải trang phục & Gacha (${skinIdx}/${allSkins.length})...`);
-    await nextAnimationFrame();
-  }
 
-  // Warm up map gradient/backdrop pipeline on a tiny offscreen canvas
-  const warmCanvas = document.createElement('canvas');
-  warmCanvas.width = 160;
-  warmCanvas.height = 90;
-  const wCtx = warmCanvas.getContext('2d');
-  for (let i = 0; i < MAPS.length; i++) {
-    if (signal?.cancelled) return;
-    const m = MAPS[i];
-    if (wCtx) {
-      const grad = wCtx.createLinearGradient(0, 0, 0, 90);
-      grad.addColorStop(0, m.skyTop);
-      grad.addColorStop(1, m.skyBottom);
-      wCtx.fillStyle = grad;
-      wCtx.fillRect(0, 0, 160, 90);
+    // Pre-render custom-palette skins into offscreen canvas bitmaps for zero-lag Gacha & Shop
+    // (Mythical Prime skins automatically reuse the already-cached default character portrait!)
+    let skinIdx = 0;
+    while (skinIdx < allSkins.length) {
+      if (signal?.cancelled) return;
+      const batchStart = performance.now();
+      while (skinIdx < allSkins.length && performance.now() - batchStart < 6.5) {
+        const skin = allSkins[skinIdx];
+        if (!skinPortraitCache.has(skin.id)) {
+          skinPortraitCache.set(skin.id, createPortraitCanvas(skin.charId, skin));
+        }
+        skinIdx++;
+        completed++;
+      }
+      report(`Đang tải trang phục & Gacha (${skinIdx}/${allSkins.length})...`);
+      await nextAnimationFrame();
     }
-    completed++;
+
+    // Warm up map gradient/backdrop pipeline on a tiny offscreen canvas
+    try {
+      const warmCanvas = document.createElement('canvas');
+      warmCanvas.width = 160;
+      warmCanvas.height = 90;
+      const wCtx = warmCanvas.getContext('2d');
+      for (let i = 0; i < MAPS.length; i++) {
+        if (signal?.cancelled) return;
+        const m = MAPS[i];
+        if (wCtx) {
+          const grad = wCtx.createLinearGradient(0, 0, 0, 90);
+          grad.addColorStop(0, m.skyTop);
+          grad.addColorStop(1, m.skyBottom);
+          wCtx.fillStyle = grad;
+          wCtx.fillRect(0, 0, 160, 90);
+        }
+        completed++;
+      }
+    } catch {
+      completed += MAPS.length;
+    }
+  } catch {
+    // Never leave the app stuck on loading screen if a browser/canvas error occurs
   }
 
   if (signal?.cancelled) return;

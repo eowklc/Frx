@@ -3,6 +3,7 @@ import { soundEngine } from './audio';
 import { onlineClient } from './onlineClient';
 import type {
   CharacterSkinDef,
+  ComboHighlightClip,
   BossDailyState,
   DailyWheelState,
   LeaderboardCategory,
@@ -140,6 +141,7 @@ export interface CloudProfileSyncData {
   skinTickets: number;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   unlockedAchievements: string[];
   fastestRaidMs: number | null;
   highestCombo: number;
@@ -149,9 +151,15 @@ export interface CloudProfileSyncData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   favoriteCharacters?: string[];
+  showcaseSkins?: string[];
   stats: PlayerStats;
   missions: MissionState;
   redeemedCodes: string[];
@@ -203,6 +211,8 @@ export interface SocialAck {
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
   rankDelta?: number;
+  matchId?: string;
+  comboClip?: ComboHighlightClip | null;
 }
 
 class SocialClientService {
@@ -569,7 +579,7 @@ class SocialClientService {
         soundEngine.playSfx('notify');
         this.pushNotice(
           'info',
-          `💬 ${senderName}: ${msg.text.slice(0, 65)}${msg.text.length > 65 ? '…' : ''}`
+          `${senderName}: ${msg.text.slice(0, 65)}${msg.text.length > 65 ? '…' : ''}`
         );
       }
       this.emit();
@@ -715,9 +725,15 @@ class SocialClientService {
     characterLevels?: Record<string, number>;
     unlockedAccessories?: string[];
     accessoryLevels?: Record<string, number>;
+    accessorySlots?: number;
     equippedP1Accessories?: string[];
     equippedP2Accessories?: string[];
+    ownedCosmetics?: string[];
+    equippedProfileFrame?: string | null;
+    equippedVictoryEffect?: string | null;
+    equippedModelSwap?: string | null;
     favoriteCharacters?: string[];
+    showcaseSkins?: string[];
     unlockedAchievements?: string[];
     equippedSkins?: Record<string, string>;
     stats?: PlayerStats;
@@ -740,8 +756,24 @@ class SocialClientService {
   public async updateProfileSettings(payload: {
     profileHidden?: boolean;
     equippedTitle?: string;
+    showcaseSkins?: string[];
   }): Promise<SocialAck> {
     return this.emitWithAck('profile:update_settings', payload);
+  }
+
+  public async uploadMatchComboClip(
+    matchId: string,
+    clip: ComboHighlightClip
+  ): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('match:upload_combo_clip', { matchId, clip });
+  }
+
+  public async getMatchComboClip(
+    matchId: string,
+    userId?: string
+  ): Promise<SocialAck> {
+    return this.emitWithAck('match:get_combo_clip', { matchId, userId });
   }
 
   public async getLeaderboard(
@@ -777,6 +809,7 @@ class SocialClientService {
     matchToken: string;
     mode: string;
     botDifficulty?: string;
+    totalRounds?: number;
     p1CharId: string;
     p2CharId: string;
     won: boolean;

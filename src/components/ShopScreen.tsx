@@ -23,8 +23,17 @@ import {
 } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../game/characters';
 import {
+  COSMETICS_CATALOG,
+  CosmeticCategory,
+  getOwnedShopCosmeticsCount,
+  SHOP_COSMETICS,
+} from '../game/cosmetics';
+import { ProfileFrameOverlay } from './ProfileFrameOverlay';
+import {
   ACCESSORIES,
+  DEFAULT_ACCESSORY_SLOTS,
   formatAccessoryBonuses,
+  getAccessorySlotUpgradeCost,
   getAccessoryUpgradeCost,
   getCharacterLevelScale,
   getCharacterUpgradeCost,
@@ -33,6 +42,7 @@ import {
   hasAffordableAccessory,
   hasAffordableCharacter,
   MAX_ACCESSORY_LEVEL,
+  MAX_ACCESSORY_SLOTS,
   MAX_CHARACTER_LEVEL,
   REQUIRED_EXPERT_WINS_TO_UNLOCK,
 } from '../game/shopData';
@@ -47,7 +57,7 @@ import {
   rollSkinGachaServer,
   SKIN_BALANCE,
 } from '../game/skins';
-import { CharacterSkinDef, CharacterUpgradeProgress, SkinRarity } from '../game/types';
+import { CharacterSkinDef, CharacterUpgradeProgress, FighterAnimState, SkinRarity } from '../game/types';
 import { soundEngine } from '../game/audio';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import { GachaSpinModal, GachaSpinResultItem } from './GachaSpinModal';
@@ -60,13 +70,19 @@ interface ShopScreenProps {
   characterUpgradeProgress: Record<string, CharacterUpgradeProgress>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessorySlots?: number;
   equippedP1: string[];
   equippedP2: string[];
+  ownedCosmetics?: string[];
+  equippedProfileFrame?: string | null;
+  equippedVictoryEffect?: string | null;
+  equippedModelSwap?: string | null;
   skinTickets: number;
   ownedSkins: string[];
   equippedSkins: Record<string, string>;
   skinGachaPity: number;
   skinGachaLegendaryPity: number;
+  skinGachaMythicalPity?: number;
   isLoggedIn: boolean;
   favoriteCharacters?: string[];
   onToggleFavorite?: (charId: string) => void;
@@ -74,7 +90,10 @@ interface ShopScreenProps {
   onUpgradeCharacter: (charId: string) => void;
   onBuyAccessory: (accId: string, price: number) => void;
   onUpgradeAccessory: (accId: string) => void;
+  onUpgradeAccessorySlots?: () => void;
   onToggleEquipAccessory: (player: 0 | 1, accId: string) => void;
+  onBuyCosmetic?: (cosmeticId: string) => void;
+  onEquipCosmetic?: (cosmeticId: string | null, category: CosmeticCategory) => void;
   onRollSkinGacha: (
     count: 1 | 5 | 10,
     currency?: 'tickets' | 'coins'
@@ -90,10 +109,14 @@ interface ShopScreenProps {
 }
 
 const RARITY_BADGES: Record<CharacterSkinDef['rarity'], { label: string; cls: string }> = {
-  common: { label: 'Thường (1 Buff)', cls: 'bg-slate-700/70 text-slate-200 border-slate-500/40' },
-  rare: { label: 'Uncommon (2 Buff)', cls: 'bg-sky-600/25 text-sky-300 border-sky-400/50' },
-  epic: { label: 'Rare (3 Buff)', cls: 'bg-purple-600/25 text-purple-300 border-purple-400/50' },
-  legendary: { label: 'Legend (5 Buff)', cls: 'bg-amber-500/25 text-amber-300 border-amber-400/60' },
+  common: { label: 'Thường (1% Buff)', cls: 'bg-slate-700/70 text-slate-200 border-slate-500/40' },
+  rare: { label: 'Uncommon (2% Buff)', cls: 'bg-sky-600/25 text-sky-300 border-sky-400/50' },
+  epic: { label: 'Rare (3% Buff)', cls: 'bg-purple-600/25 text-purple-300 border-purple-400/50' },
+  legendary: { label: 'Legend (4% Buff)', cls: 'bg-amber-500/25 text-amber-300 border-amber-400/60' },
+  mythical: {
+    label: 'Mythical (5% Buff)',
+    cls: 'bg-gradient-to-r from-rose-600/35 to-amber-500/25 text-rose-200 border-rose-400/75',
+  },
 };
 
 const RARITY_RANK: Record<CharacterSkinDef['rarity'], number> = {
@@ -101,25 +124,26 @@ const RARITY_RANK: Record<CharacterSkinDef['rarity'], number> = {
   rare: 1,
   epic: 2,
   legendary: 3,
+  mythical: 4,
 };
 
-const FEATURED_LEGEND_IDS = [
-  'skin_gojo_sixeyes',
-  'skin_goku_ui',
-  'skin_sukuna_king',
-  'skin_doraemon_golden',
-  'skin_chou_kokushibo',
-  'skin_steve_enchant',
-  'skin_kensei_sun',
-  'skin_mahoraga_wheel',
+const FEATURED_MYTHICAL_IDS = [
+  'skin_gojo_prime',
+  'skin_goku_prime',
+  'skin_sukuna_prime',
+  'skin_doraemon_prime',
+  'skin_chou_prime',
+  'skin_steve_prime',
+  'skin_kensei_prime',
+  'skin_mahoraga_prime',
 ];
 
-const FEATURED_LEGEND_SKINS: CharacterSkinDef[] = [
-  ...FEATURED_LEGEND_IDS.map((id) => CHARACTER_SKINS.find((s) => s.id === id)).filter(
+const FEATURED_MYTHICAL_SKINS: CharacterSkinDef[] = [
+  ...FEATURED_MYTHICAL_IDS.map((id) => CHARACTER_SKINS.find((s) => s.id === id)).filter(
     (s): s is CharacterSkinDef => Boolean(s)
   ),
   ...CHARACTER_SKINS.filter(
-    (s) => s.rarity === 'legendary' && !FEATURED_LEGEND_IDS.includes(s.id)
+    (s) => s.rarity === 'mythical' && !FEATURED_MYTHICAL_IDS.includes(s.id)
   ),
 ];
 
@@ -127,6 +151,7 @@ type GachaResultItem = GachaSpinResultItem;
 
 function getRarityRevealSfx(rarity: SkinRarity) {
   switch (rarity) {
+    case 'mythical':
     case 'legendary':
       return 'gacha_reveal_legendary';
     case 'epic':
@@ -146,13 +171,19 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   characterUpgradeProgress,
   unlockedAccessories,
   accessoryLevels,
+  accessorySlots = DEFAULT_ACCESSORY_SLOTS,
   equippedP1,
   equippedP2,
+  ownedCosmetics = [],
+  equippedProfileFrame = null,
+  equippedVictoryEffect = null,
+  equippedModelSwap = null,
   skinTickets,
   ownedSkins,
   equippedSkins,
   skinGachaPity,
   skinGachaLegendaryPity,
+  skinGachaMythicalPity = 0,
   isLoggedIn,
   favoriteCharacters = [],
   onToggleFavorite,
@@ -160,12 +191,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   onUpgradeCharacter,
   onBuyAccessory,
   onUpgradeAccessory,
+  onUpgradeAccessorySlots,
   onToggleEquipAccessory,
+  onBuyCosmetic,
+  onEquipCosmetic,
   onRollSkinGacha,
   onEquipSkin,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins'>('characters');
+  const [tab, setTab] = useState<'characters' | 'accessories' | 'skins' | 'cosmetics'>('characters');
+  const [cosmeticFilter, setCosmeticFilter] = useState<CosmeticCategory | 'all'>('all');
   const [equipTarget, setEquipTarget] = useState<0 | 1>(0);
   const [skinOwnedOnly, setSkinOwnedOnly] = useState(false);
   const [selectedSkinCharId, setSelectedSkinCharId] = useState<string | null>(null);
@@ -183,6 +218,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     results: GachaResultItem[];
     isDemo: boolean;
   } | null>(null);
+  const [previewResultSkin, setPreviewResultSkin] = useState<CharacterSkinDef | null>(null);
+  const [previewResultAnim, setPreviewResultAnim] = useState<FighterAnimState>('idle');
 
   const isCharUpgradable = (char: (typeof CHARACTERS)[number]) => {
     if (!unlockedCharacters.includes(char.id)) return false;
@@ -216,7 +253,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   useEffect(() => {
     if (tab !== 'skins' || spotlightHovered || spinQueue || gachaResults) return;
     const id = window.setInterval(() => {
-      setFeaturedIdx((prev) => (prev + 1) % FEATURED_LEGEND_SKINS.length);
+      setFeaturedIdx((prev) => (prev + 1) % FEATURED_MYTHICAL_SKINS.length);
     }, 4500);
     return () => window.clearInterval(id);
   }, [tab, spotlightHovered, spinQueue, gachaResults]);
@@ -301,17 +338,25 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     const demoOwned = new Set<string>(ownedSkins);
     let epicP = skinGachaPity;
     let legP = skinGachaLegendaryPity;
+    let mythP = skinGachaMythicalPity;
     let hasUncommonPlus = false;
     const demoResults: GachaResultItem[] = [];
 
     for (let i = 0; i < 10; i++) {
       const forceUncommonPlus = i === 9 && !hasUncommonPlus;
-      const roll = rollSkinGachaServer(Array.from(demoOwned), epicP, legP, forceUncommonPlus);
+      const roll = rollSkinGachaServer(
+        Array.from(demoOwned),
+        epicP,
+        legP,
+        forceUncommonPlus,
+        mythP
+      );
       if (roll.skin.rarity !== 'common') {
         hasUncommonPlus = true;
       }
       epicP = roll.nextEpicPity;
       legP = roll.nextLegendaryPity;
+      mythP = roll.nextMythicalPity;
       const isNew = !demoOwned.has(roll.skin.id);
       if (isNew) demoOwned.add(roll.skin.id);
       demoResults.push({
@@ -350,7 +395,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               Cửa Hàng Đấu Trường
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} · Gacha Skin (1–15% Buff)
+              Nhân vật Lv.{MAX_CHARACTER_LEVEL} · Phụ kiện Lv.{MAX_ACCESSORY_LEVEL} (tối đa {MAX_ACCESSORY_SLOTS} slot) · Skin (tối đa 5% chênh lệch)
             </p>
           </div>
         </div>
@@ -370,7 +415,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           </div>
         </div>
 
-        <div className="w-full lg:w-auto grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg">
+        <div className="w-full lg:w-auto grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#141824] border border-slate-800 rounded-lg">
           <button
             onClick={() => {
               soundEngine.playSfx('click');
@@ -427,6 +472,22 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 {skinTickets}
               </span>
             )}
+          </button>
+          <button
+            onClick={() => {
+              soundEngine.playSfx('click');
+              setTab('cosmetics');
+            }}
+            className={`relative px-2.5 sm:px-4 min-h-[40px] text-xs sm:text-sm font-semibold rounded-md transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+              tab === 'cosmetics'
+                ? 'bg-pink-500 text-white'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              Trang Trí ({getOwnedShopCosmeticsCount(ownedCosmetics)}/{SHOP_COSMETICS.length})
+            </span>
           </button>
         </div>
       </header>
@@ -669,9 +730,40 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
       {tab === 'accessories' && (
         <div className="pt-4 sm:pt-6 space-y-4 sm:space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141824] border border-slate-800 rounded-xl p-3.5 sm:p-4">
-            <div className="text-xs sm:text-sm text-slate-300">
-              Mỗi đấu sĩ mang tối đa <span className="font-bold text-white">2 phụ kiện</span>. Nâng cấp tối đa{' '}
-              <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span>.
+            <div className="text-xs sm:text-sm text-slate-300 space-y-1">
+              <div>
+                Mỗi đấu sĩ hiện mang tối đa{' '}
+                <span className="font-bold text-white">{accessorySlots}/{MAX_ACCESSORY_SLOTS} phụ kiện</span>. Nâng cấp tối đa{' '}
+                <span className="font-bold text-amber-400">Lv.{MAX_ACCESSORY_LEVEL}</span>.
+              </div>
+              {(() => {
+                const slotCost = getAccessorySlotUpgradeCost(accessorySlots);
+                if (slotCost === null) {
+                  return (
+                    <div className="text-[11px] font-semibold text-emerald-400">
+                      Đã mở khóa tối đa {MAX_ACCESSORY_SLOTS} slot phụ kiện!
+                    </div>
+                  );
+                }
+                const canBuySlot = coins >= slotCost;
+                return (
+                  <button
+                    disabled={!canBuySlot || !onUpgradeAccessorySlots}
+                    onClick={() => {
+                      soundEngine.playSfx('buy');
+                      onUpgradeAccessorySlots?.();
+                    }}
+                    className={`mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all active:scale-95 ${
+                      canBuySlot
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
+                    Mở slot {accessorySlots + 1}/{MAX_ACCESSORY_SLOTS} · {slotCost.toLocaleString()} xu
+                  </button>
+                );
+              })()}
             </div>
             <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
               <span className="hidden sm:inline text-xs text-slate-400">Trang bị cho:</span>
@@ -683,7 +775,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                Player 1 ({equippedP1.length}/2)
+                Player 1 ({equippedP1.length}/{accessorySlots})
               </button>
               <button
                 onClick={() => setEquipTarget(1)}
@@ -693,7 +785,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                P2 / Bot ({equippedP2.length}/2)
+                P2 / Bot ({equippedP2.length}/{accessorySlots})
               </button>
             </div>
           </div>
@@ -741,6 +833,20 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     <div className="text-[11px] font-mono-num font-semibold text-sky-300 bg-[#0B0D14] border border-slate-800 rounded-md px-2.5 py-1.5">
                       Hiệu lực Lv.{owned ? level : 1}: {formatAccessoryBonuses(acc, owned ? level : 1)}
                     </div>
+                    {(acc.strength || acc.weakness) && (
+                      <div className="space-y-1 text-[11px]">
+                        {acc.strength && (
+                          <div className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                            <span className="font-bold">Mặt mạnh:</span> {acc.strength}
+                          </div>
+                        )}
+                        {acc.weakness && (
+                          <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
+                            <span className="font-bold">Mặt yếu:</span> {acc.weakness}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {owned ? (
@@ -807,12 +913,143 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         </div>
       )}
 
+      {tab === 'cosmetics' && (
+        <div className="pt-4 sm:pt-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141824] border border-pink-500/30 rounded-xl p-4">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-xl font-bold uppercase text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-pink-400" />
+                Cửa Hàng Trang Trí Thuần Túy
+              </h2>
+              <p className="text-xs text-slate-300">
+                Mua bằng xu (<span className="font-bold text-pink-300">{getOwnedShopCosmeticsCount(ownedCosmetics)}/{SHOP_COSMETICS.length}</span> trang trí Shop) ·{' '}
+                <span className="font-bold text-emerald-400">Không ảnh hưởng chỉ số PvP</span>. Mở khóa full 30 để nhận <span className="font-bold text-sky-300">Hiệu Ứng Vịt Lặn Hồ Sen</span> độc quyền!
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'profile_frame', label: 'Khung hồ sơ' },
+                  { id: 'victory_effect', label: 'Hiệu ứng thắng' },
+                  { id: 'model_swap', label: 'Đổi model' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setCosmeticFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    cosmeticFilter === f.id
+                      ? 'bg-pink-500 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {COSMETICS_CATALOG.filter((c) => cosmeticFilter === 'all' || c.category === cosmeticFilter).map((item) => {
+              const owned = ownedCosmetics.includes(item.id);
+              const equipped =
+                (item.category === 'profile_frame' && equippedProfileFrame === item.id) ||
+                (item.category === 'victory_effect' && equippedVictoryEffect === item.id) ||
+                (item.category === 'model_swap' && equippedModelSwap === item.id);
+              const canAfford = !owned && coins >= item.price;
+              const categoryLabel =
+                item.category === 'profile_frame'
+                  ? 'Khung hồ sơ'
+                  : item.category === 'victory_effect'
+                    ? 'Hiệu ứng thắng'
+                    : 'Đổi model';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`bg-[#141824] border rounded-xl p-4 flex flex-col justify-between gap-4 ${
+                    equipped ? 'border-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.2)]' : 'border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-white/15"
+                        style={{ backgroundColor: `${item.primaryColor}22`, color: item.primaryColor }}
+                      >
+                        {item.exclusive ? 'Độc Quyền' : categoryLabel}
+                      </span>
+                      <span className={`text-[10px] font-semibold ${item.exclusive ? 'text-amber-300' : 'text-emerald-400'}`}>
+                        {item.exclusive ? 'Thành Tựu' : '0% PvP'}
+                      </span>
+                    </div>
+                    <div
+                      className={`relative overflow-hidden h-16 rounded-lg border flex items-center justify-center ${item.frameClass || 'border-slate-700'}`}
+                      style={{
+                        background: `linear-gradient(135deg, ${item.primaryColor}26, ${item.secondaryColor}40)`,
+                      }}
+                    >
+                      <ProfileFrameOverlay effect={item.discordEffect} compact />
+                      <span className="relative z-[2] font-display text-lg font-extrabold uppercase tracking-wider text-white drop-shadow">
+                        {item.frameBadge || item.name}
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="font-display text-xl font-bold text-white">{item.name}</h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">{item.description}</p>
+                    </div>
+                  </div>
+
+                  {owned ? (
+                    <button
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        onEquipCosmetic?.(equipped ? null : item.id, item.category);
+                      }}
+                      className={`w-full min-h-[42px] rounded-lg text-sm font-semibold transition-all active:scale-95 ${
+                        equipped
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : 'bg-slate-800 text-white hover:bg-slate-700'
+                      }`}
+                    >
+                      {equipped ? 'Đang dùng (Nhấn để gỡ)' : 'Trang bị ngay'}
+                    </button>
+                  ) : item.exclusive ? (
+                    <div className="w-full min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-amber-500/10 border border-amber-400/35 text-amber-200 text-center">
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>{item.unlockHint || 'Nhận từ thành tựu độc quyền'}</span>
+                    </div>
+                  ) : (
+                    <button
+                      disabled={!canAfford || !onBuyCosmetic}
+                      onClick={() => {
+                        soundEngine.playSfx('buy');
+                        onBuyCosmetic?.(item.id);
+                      }}
+                      className={`w-full min-h-[42px] rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                        canAfford
+                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <Coins className="w-4 h-4" />
+                      {item.price.toLocaleString()} xu
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {tab === 'skins' && (
         <div className="pt-4 sm:pt-6 space-y-5">
           {/* Gacha Summon Stage + Featured Legend Showcase */}
           {(() => {
             const featuredSkin =
-              FEATURED_LEGEND_SKINS[featuredIdx % FEATURED_LEGEND_SKINS.length] ||
+              FEATURED_MYTHICAL_SKINS[featuredIdx % FEATURED_MYTHICAL_SKINS.length] ||
               CHARACTER_SKINS[0];
             const featuredChar = getCharacterById(featuredSkin.charId);
             const featuredBuffs = getResolvedSkinBuffs(featuredSkin);
@@ -824,8 +1061,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               100,
               Math.round((skinGachaLegendaryPity / SKIN_BALANCE.GACHA_LEGENDARY_PITY) * 100)
             );
+            const mythPct = Math.min(
+              100,
+              Math.round((skinGachaMythicalPity / SKIN_BALANCE.GACHA_MYTHICAL_PITY) * 100)
+            );
             const epicLeft = Math.max(1, SKIN_BALANCE.GACHA_EPIC_PITY - skinGachaPity);
             const legLeft = Math.max(1, SKIN_BALANCE.GACHA_LEGENDARY_PITY - skinGachaLegendaryPity);
+            const mythLeft = Math.max(1, SKIN_BALANCE.GACHA_MYTHICAL_PITY - skinGachaMythicalPity);
 
             return (
               <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-[#19142B] via-[#131726] to-[#0D101B] p-4 sm:p-6 shadow-2xl space-y-5">
@@ -847,20 +1089,18 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       </div>
 
                       <h2 className="font-display text-2xl sm:text-4xl font-extrabold uppercase tracking-wide text-white leading-tight">
-                        Săn Skin Legend &amp; Rare Đa Chỉ Số
+                        Săn Skin Mythical Prime Đa Chỉ Số
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
-                        Skin <strong className="text-purple-300">Rare</strong> tăng{' '}
-                        <strong className="text-white">3 chỉ số</strong>, Skin{' '}
-                        <strong className="text-amber-300">Legend</strong> hội tụ{' '}
-                        <strong className="text-white">5 chỉ số toàn diện</strong> (Sát Thương ·
-                        Phòng Thủ · Chí Mạng · Tốc Độ · Hồi Máu). Trùng Skin được{' '}
-                        <strong className="text-amber-300">hoàn tiền lên đến 1,100 Xu</strong>!
+                        Skin <strong className="text-rose-300">Mythical Prime</strong> (0.5%, bảo hiểm{' '}
+                        <strong className="text-white">{SKIN_BALANCE.GACHA_MYTHICAL_PITY} lượt</strong>) giữ ngoại hình mặc định và
+                        hội tụ <strong className="text-white">full 7 chỉ số 12%–18%</strong>. Trùng Skin
+                        được <strong className="text-amber-300">hoàn tiền lên đến {getDuplicateRefundCoins('mythical').toLocaleString()} Xu</strong>!
                       </p>
                     </div>
 
                     {/* Pity Progress Meters */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="rounded-xl bg-[#0B0D14]/85 border border-purple-500/35 p-3 space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-purple-200">
@@ -895,14 +1135,40 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                           />
                         </div>
                       </div>
+
+                      <div className="rounded-xl bg-[#0B0D14]/85 border border-rose-500/45 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-rose-200">
+                            Pity Mythical
+                          </span>
+                          <span className="font-mono-num font-bold text-rose-300">
+                            {skinGachaMythicalPity}/{SKIN_BALANCE.GACHA_MYTHICAL_PITY} · còn{' '}
+                            {mythLeft}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-rose-600 to-amber-300 transition-all duration-300"
+                            style={{ width: `${mythPct}%` }}
+                          />
+                        </div>
+                      </div>
                     </div>
 
                     {/* Drop Rate & Duplicate Refund Matrix */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      {(['legendary', 'epic', 'rare', 'common'] as SkinRarity[]).map((r) => {
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                      {(['mythical', 'legendary', 'epic', 'rare', 'common'] as SkinRarity[]).map((r) => {
                         const meta = SKIN_BALANCE.RARITY_META[r];
                         const buffCount =
-                          r === 'legendary' ? 5 : r === 'epic' ? 3 : r === 'rare' ? 2 : 1;
+                          r === 'mythical'
+                            ? 7
+                            : r === 'legendary'
+                              ? 5
+                              : r === 'epic'
+                                ? 3
+                                : r === 'rare'
+                                  ? 2
+                                  : 1;
                         const refund = getDuplicateRefundCoins(r);
                         return (
                           <div
@@ -1027,11 +1293,11 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     </div>
                   </div>
 
-                  {/* Right: Coveted Legend Spotlight Pedestal */}
+                  {/* Right: Coveted Mythical Prime Spotlight Pedestal */}
                   <div
                     onMouseEnter={() => setSpotlightHovered(true)}
                     onMouseLeave={() => setSpotlightHovered(false)}
-                    className="lg:col-span-5 rounded-xl border border-amber-400/45 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-3 relative overflow-hidden"
+                    className="lg:col-span-5 rounded-xl border border-rose-500/50 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-3 relative overflow-hidden shadow-[0_0_24px_rgba(244,63,94,0.12)]"
                   >
                     <div
                       className="pointer-events-none absolute inset-0 opacity-20"
@@ -1041,9 +1307,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     />
 
                     <div className="relative z-10 flex items-center justify-between gap-2">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                        <Crown className="w-3.5 h-3.5" />
-                        Tiêu Điểm Legend ({featuredIdx + 1}/{FEATURED_LEGEND_SKINS.length})
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                        <Crown className="w-3.5 h-3.5 text-rose-400" />
+                        Tiêu Điểm Mythical ({featuredIdx + 1}/{FEATURED_MYTHICAL_SKINS.length})
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -1051,22 +1317,22 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                           onClick={() =>
                             setFeaturedIdx(
                               (prev) =>
-                                (prev - 1 + FEATURED_LEGEND_SKINS.length) %
-                                FEATURED_LEGEND_SKINS.length
+                                (prev - 1 + FEATURED_MYTHICAL_SKINS.length) %
+                                FEATURED_MYTHICAL_SKINS.length
                             )
                           }
                           className="w-8 h-8 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-200"
-                          aria-label="Skin Legend trước"
+                          aria-label="Skin Mythical trước"
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            setFeaturedIdx((prev) => (prev + 1) % FEATURED_LEGEND_SKINS.length)
+                            setFeaturedIdx((prev) => (prev + 1) % FEATURED_MYTHICAL_SKINS.length)
                           }
                           className="w-8 h-8 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-200"
-                          aria-label="Skin Legend tiếp theo"
+                          aria-label="Skin Mythical tiếp theo"
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
@@ -1076,7 +1342,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     <div className="relative z-10 flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
                       <div
                         className="rounded-xl border p-2.5 shrink-0 bg-[#090B12]"
-                        style={{ borderColor: `${featuredSkin.auraColor}88` }}
+                        style={{ borderColor: `${featuredSkin.auraColor}99` }}
                       >
                         <CanvasCharacterPreview
                           charId={featuredSkin.charId}
@@ -1091,23 +1357,26 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                           <div className="text-[11px] font-semibold text-slate-400">
                             {featuredChar.name} · {featuredChar.archetype}
                           </div>
-                          <div className="font-display text-xl font-extrabold uppercase text-amber-300 leading-tight">
+                          <div className="font-display text-xl font-extrabold uppercase text-rose-300 leading-tight">
                             {featuredSkin.name}
+                          </div>
+                          <div className="text-[10px] font-semibold text-amber-300/90">
+                            Model mặc định · 0.5% · Full 7 chỉ số
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-1 text-[11px] font-mono-num">
+                        <div className="grid grid-cols-2 gap-1 text-[10.5px] font-mono-num">
                           {featuredBuffs.map((b, i) => (
                             <div
                               key={`${b.stat}_${i}`}
-                              className={`flex items-center justify-between gap-2 px-2 py-0.5 rounded ${
+                              className={`flex items-center justify-between gap-1 px-2 py-0.5 rounded ${
                                 i === 0
-                                  ? 'bg-amber-500/20 text-amber-200 font-bold'
+                                  ? 'col-span-2 bg-rose-500/20 text-rose-200 font-bold border border-rose-500/30'
                                   : 'bg-slate-900/90 text-emerald-300 font-semibold'
                               }`}
                             >
-                              <span>{formatSkinBuffLabel(b.stat, b.value)}</span>
-                              {i === 0 && <span className="text-[10px] text-amber-300">CHÍNH</span>}
+                              <span className="truncate">{formatSkinBuffLabel(b.stat, b.value)}</span>
+                              {i === 0 && <span className="text-[9.5px] text-rose-300 shrink-0">CHÍNH</span>}
                             </div>
                           ))}
                         </div>
@@ -1128,7 +1397,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         }}
                         className="px-3 min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white whitespace-nowrap shrink-0"
                       >
-                        Xem Bộ 4 Skin
+                        Xem Bộ 5 Skin
                       </button>
                     </div>
                   </div>
@@ -1272,11 +1541,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               className={`relative bg-[#111522] border rounded-2xl w-full ${
                 isSingle ? 'max-w-md' : 'max-w-5xl'
               } max-h-[92dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl ${
-                bestRarity === 'legendary'
-                  ? 'border-amber-400/80 shadow-amber-500/25'
-                  : bestRarity === 'epic'
-                    ? 'border-purple-400/75 shadow-purple-500/20'
-                    : 'border-sky-400/50'
+                bestRarity === 'mythical'
+                  ? 'border-rose-400/90 shadow-rose-500/35'
+                  : bestRarity === 'legendary'
+                    ? 'border-amber-400/80 shadow-amber-500/25'
+                    : bestRarity === 'epic'
+                      ? 'border-purple-400/75 shadow-purple-500/20'
+                      : 'border-sky-400/50'
               }`}
               onClick={(e) => e.stopPropagation()}
             >
@@ -1297,11 +1568,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                       : `Triệu Hồi Thành Công (${gachaResults.length} Trang Phục)`}
                   </div>
                   <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
-                    {bestRarity === 'legendary'
-                      ? 'Vinh Quang Legend!'
-                      : bestRarity === 'epic'
-                        ? 'Tuyệt Phẩm Rare!'
-                        : 'Kho Báu Mở Ra'}
+                    {bestRarity === 'mythical'
+                      ? 'Tuyệt Thế Mythical!'
+                      : bestRarity === 'legendary'
+                        ? 'Vinh Quang Legend!'
+                        : bestRarity === 'epic'
+                          ? 'Tuyệt Phẩm Rare!'
+                          : 'Kho Báu Mở Ra'}
                   </h2>
                 </div>
 
@@ -1358,24 +1631,52 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     isLoggedIn &&
                     (item.isNew || ownedSkins.includes(item.skin.id));
 
+                  const hasGlint =
+                    item.skin.rarity === 'mythical' || item.skin.rarity === 'legendary';
+                  const glintClass =
+                    item.skin.rarity === 'mythical'
+                      ? 'skin-glint-mythical'
+                      : item.skin.rarity === 'legendary'
+                        ? 'skin-glint-legendary'
+                        : '';
+
                   return (
                     <div
                       key={`${item.skin.id}_${idx}`}
+                      role="button"
+                      tabIndex={isShown ? 0 : -1}
+                      onClick={() => {
+                        if (!isShown) return;
+                        soundEngine.playSfx('click');
+                        setPreviewResultAnim('idle');
+                        setPreviewResultSkin(item.skin);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!isShown) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          soundEngine.playSfx('click');
+                          setPreviewResultAnim('idle');
+                          setPreviewResultSkin(item.skin);
+                        }
+                      }}
                       style={{
                         transform: isShown ? 'scale(1)' : 'scale(0.92)',
                         opacity: isShown ? 1 : 0.25,
                       }}
-                      className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all duration-200 ${
-                        item.skin.rarity === 'legendary'
-                          ? 'bg-gradient-to-b from-[#2A200E] to-[#141824] border-amber-400 shadow-lg shadow-amber-500/20'
-                          : item.skin.rarity === 'epic'
-                            ? 'bg-gradient-to-b from-[#211533] to-[#141824] border-purple-400/80 shadow-lg shadow-purple-500/15'
-                            : item.skin.rarity === 'rare'
-                              ? 'bg-gradient-to-b from-[#102235] to-[#141824] border-sky-400/65'
-                              : 'bg-[#141824] border-slate-700'
+                      className={`group relative overflow-hidden cursor-pointer rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all duration-200 hover:brightness-110 hover:scale-[1.02] ${glintClass} ${
+                        item.skin.rarity === 'mythical'
+                          ? 'bg-gradient-to-b from-[#331020] to-[#141824] border-rose-400 shadow-lg shadow-rose-500/30'
+                          : item.skin.rarity === 'legendary'
+                            ? 'bg-gradient-to-b from-[#2A200E] to-[#141824] border-amber-400 shadow-lg shadow-amber-500/20'
+                            : item.skin.rarity === 'epic'
+                              ? 'bg-gradient-to-b from-[#211533] to-[#141824] border-purple-400/80 shadow-lg shadow-purple-500/15'
+                              : item.skin.rarity === 'rare'
+                                ? 'bg-gradient-to-b from-[#102235] to-[#141824] border-sky-400/65'
+                                : 'bg-[#141824] border-slate-700'
                       }`}
                     >
-                      <div className="flex flex-col items-center text-center gap-1.5">
+                      <div className="relative z-10 flex flex-col items-center text-center gap-1.5">
                         <div className="w-full flex items-center justify-between text-[11px] font-mono-num">
                           <span className="font-bold" style={{ color: meta.color }}>
                             {meta.label}
@@ -1390,9 +1691,24 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         </div>
 
                         <div
-                          className="rounded-xl border bg-[#090B11] p-2"
+                          className={`relative overflow-hidden rounded-xl border bg-[#090B11] p-2 ${glintClass}`}
                           style={{ borderColor: `${item.skin.auraColor}66` }}
                         >
+                          {hasGlint && (
+                            <>
+                              <Sparkles
+                                className={`skin-glint-star pointer-events-none absolute top-1 right-1 w-3.5 h-3.5 z-10 ${
+                                  item.skin.rarity === 'mythical' ? 'text-rose-200' : 'text-amber-200'
+                                }`}
+                              />
+                              <Sparkles
+                                className={`skin-glint-star pointer-events-none absolute bottom-1 left-1 w-3 h-3 z-10 ${
+                                  item.skin.rarity === 'mythical' ? 'text-amber-200' : 'text-yellow-100'
+                                }`}
+                                style={{ animationDelay: '0.7s' }}
+                              />
+                            </>
+                          )}
                           <CanvasCharacterPreview
                             charId={item.skin.charId}
                             skinId={item.skin.id}
@@ -1405,7 +1721,10 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                           <div className="text-xs sm:text-sm font-extrabold text-white truncate">
                             {item.skin.name}
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate">{ch.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate flex items-center justify-center gap-1">
+                            <span>{ch.name}</span>
+                            <Eye className="w-3 h-3 text-slate-500 group-hover:text-amber-300 transition-colors" />
+                          </div>
                         </div>
 
                         {/* Multi-stat buffs list */}
@@ -1421,28 +1740,34 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         </div>
                       </div>
 
-                      {canQuickEquip && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playSfx('click');
-                            onEquipSkin(item.skin.charId, isEquippedNow ? null : item.skin.id);
-                          }}
-                          className={`w-full min-h-[34px] rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all active:scale-95 whitespace-nowrap ${
-                            isEquippedNow
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'bg-slate-800 hover:bg-slate-700 text-white'
-                          }`}
-                        >
-                          {isEquippedNow ? (
-                            <>
-                              <Check className="w-3.5 h-3.5" /> Đang Đeo
-                            </>
-                          ) : (
-                            'Trang Bị Ngay'
-                          )}
-                        </button>
-                      )}
+                      <div className="relative z-10 space-y-1.5">
+                        <div className="text-[10px] text-slate-400 group-hover:text-amber-300 font-semibold text-center transition-colors">
+                          Bấm để xem model
+                        </div>
+                        {canQuickEquip && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              soundEngine.playSfx('click');
+                              onEquipSkin(item.skin.charId, isEquippedNow ? null : item.skin.id);
+                            }}
+                            className={`w-full min-h-[34px] rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all active:scale-95 whitespace-nowrap ${
+                              isEquippedNow
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-slate-800 hover:bg-slate-700 text-white'
+                            }`}
+                          >
+                            {isEquippedNow ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Đang Đeo
+                              </>
+                            ) : (
+                              'Trang Bị Ngay'
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1508,6 +1833,185 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                     Đóng
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Single Skin Model Preview Modal (opened from Treasure Reveal Popup) */}
+      {previewResultSkin && (() => {
+        const ch = getCharacterById(previewResultSkin.charId);
+        const meta = SKIN_BALANCE.RARITY_META[previewResultSkin.rarity];
+        const rarityBadge = RARITY_BADGES[previewResultSkin.rarity];
+        const buffs = getResolvedSkinBuffs(previewResultSkin);
+        const isMyth = previewResultSkin.rarity === 'mythical';
+        const isLeg = previewResultSkin.rarity === 'legendary';
+        const hasGlint = isMyth || isLeg;
+        const glintClass = isMyth
+          ? 'skin-glint-mythical'
+          : isLeg
+            ? 'skin-glint-legendary'
+            : '';
+        const isEquippedNow = equippedSkins[previewResultSkin.charId] === previewResultSkin.id;
+        const canEquip =
+          !gachaResultIsDemo && isLoggedIn && ownedSkins.includes(previewResultSkin.id);
+        const animOptions: { id: FighterAnimState; label: string }[] = [
+          { id: 'idle', label: 'Đứng' },
+          { id: 'attack', label: 'Đánh' },
+          { id: 'skill', label: 'Chiêu' },
+          { id: 'run', label: 'Chạy' },
+        ];
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+            onClick={() => setPreviewResultSkin(null)}
+          >
+            <div
+              className={`relative overflow-hidden w-full max-w-md rounded-2xl border bg-[#111522] p-5 space-y-4 shadow-2xl ${glintClass} ${
+                isMyth
+                  ? 'border-rose-400/90 shadow-rose-500/35'
+                  : isLeg
+                    ? 'border-amber-400/85 shadow-amber-500/30'
+                    : previewResultSkin.rarity === 'epic'
+                      ? 'border-purple-400/75 shadow-purple-500/20'
+                      : 'border-slate-700'
+              }`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded border ${rarityBadge.cls}`}
+                  >
+                    {hasGlint && <Sparkles className="w-3 h-3" />}
+                    {meta.label}
+                  </span>
+                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white leading-tight mt-1">
+                    {previewResultSkin.name}
+                  </h3>
+                  <p className="text-xs text-slate-400">{ch.name} · {ch.archetype}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewResultSkin(null)}
+                  className="min-w-[40px] min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
+                  aria-label="Đóng xem model skin"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div
+                className={`relative z-10 overflow-hidden rounded-2xl border bg-gradient-to-b from-[#090B11] via-[#121728] to-[#090B11] flex flex-col items-center justify-center py-4 ${glintClass}`}
+                style={{
+                  borderColor: isMyth
+                    ? 'rgba(244, 63, 94, 0.75)'
+                    : isLeg
+                      ? 'rgba(250, 204, 21, 0.75)'
+                      : `${previewResultSkin.auraColor}66`,
+                  boxShadow: isMyth
+                    ? 'inset 0 0 38px rgba(244, 63, 94, 0.28)'
+                    : isLeg
+                      ? 'inset 0 0 34px rgba(250, 204, 21, 0.22)'
+                      : undefined,
+                }}
+              >
+                {hasGlint && (
+                  <>
+                    <Sparkles
+                      className={`skin-glint-star pointer-events-none absolute top-3 left-4 w-5 h-5 ${
+                        isMyth ? 'text-rose-200' : 'text-amber-200'
+                      }`}
+                    />
+                    <Sparkles
+                      className={`skin-glint-star pointer-events-none absolute top-5 right-5 w-4 h-4 ${
+                        isMyth ? 'text-amber-200' : 'text-yellow-100'
+                      }`}
+                      style={{ animationDelay: '0.55s' }}
+                    />
+                    <Sparkles
+                      className={`skin-glint-star pointer-events-none absolute bottom-4 right-8 w-5 h-5 ${
+                        isMyth ? 'text-fuchsia-200' : 'text-amber-300'
+                      }`}
+                      style={{ animationDelay: '1.1s' }}
+                    />
+                  </>
+                )}
+                <CanvasCharacterPreview
+                  charId={previewResultSkin.charId}
+                  skinId={previewResultSkin.id}
+                  width={210}
+                  height={210}
+                  animState={previewResultAnim}
+                />
+              </div>
+
+              <div className="relative z-10 grid grid-cols-4 gap-1.5">
+                {animOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setPreviewResultAnim(opt.id);
+                    }}
+                    className={`min-h-[34px] rounded-lg text-xs font-semibold border transition-colors ${
+                      previewResultAnim === opt.id
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
+                        : 'bg-[#0B0D14] text-slate-300 border-slate-700 hover:border-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {buffs.map((b, bIdx) => (
+                  <div
+                    key={`${b.stat}_${bIdx}`}
+                    className="text-xs font-mono-num font-bold text-emerald-300 bg-[#0B0D14] border border-slate-800 rounded-lg px-2.5 py-1.5"
+                  >
+                    {formatSkinBuffLabel(b.stat, b.value)}
+                  </div>
+                ))}
+              </div>
+
+              <div className="relative z-10 flex gap-2 pt-1">
+                {canEquip && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      onEquipSkin(
+                        previewResultSkin.charId,
+                        isEquippedNow ? null : previewResultSkin.id
+                      );
+                    }}
+                    className={`flex-1 min-h-[42px] rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                      isEquippedNow
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    }`}
+                  >
+                    {isEquippedNow ? (
+                      <>
+                        <Check className="w-4 h-4" /> Đang Trang Bị
+                      </>
+                    ) : (
+                      'Trang Bị Ngay'
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewResultSkin(null)}
+                  className="px-5 min-h-[42px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold"
+                >
+                  Đóng
+                </button>
               </div>
             </div>
           </div>
@@ -1606,20 +2110,26 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                             </div>
                           ))}
                         </div>
-                        <div className="flex items-center gap-1.5 pt-0.5">
-                          <span
-                            className="w-3.5 h-3.5 rounded-full border border-white/30"
-                            style={{ backgroundColor: skin.primaryColor }}
-                          />
-                          <span
-                            className="w-3.5 h-3.5 rounded-full border border-white/30"
-                            style={{ backgroundColor: skin.secondaryColor }}
-                          />
-                          <span
-                            className="w-3.5 h-3.5 rounded-full border border-white/30"
-                            style={{ backgroundColor: skin.accentColor }}
-                          />
-                        </div>
+                        {skin.useDefaultModel ? (
+                          <div className="text-[10px] font-semibold text-rose-300/90 pt-0.5">
+                            Ngoại hình mặc định (Prime) · Full 7 buff 12%–18%
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/30"
+                              style={{ backgroundColor: skin.primaryColor }}
+                            />
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/30"
+                              style={{ backgroundColor: skin.secondaryColor }}
+                            />
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/30"
+                              style={{ backgroundColor: skin.accentColor }}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 
