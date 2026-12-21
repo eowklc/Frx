@@ -83,6 +83,7 @@ export interface DbUser {
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   equippedModelSwap?: string | null;
   favoriteCharacters: string[];
@@ -137,6 +138,7 @@ interface DbFile {
   directMessages?: Record<string, DbDirectMessage[]>;
   whatsNew?: WhatsNewPayload;
   customWhatsNewEnabled?: boolean;
+  adminUserId?: string | null;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -208,6 +210,7 @@ let dbState: DbFile = {
   directMessages: {},
   whatsNew: DEFAULT_WHATS_NEW,
   customWhatsNewEnabled: false,
+  adminUserId: null,
 };
 
 const usersById = new Map<string, DbUser>();
@@ -332,6 +335,7 @@ function serializeGlobalPart(): string {
       directMessages: dbState.directMessages ?? {},
       whatsNew: dbState.whatsNew ?? DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+      adminUserId: dbState.adminUserId || null,
     },
     null,
     2
@@ -726,6 +730,11 @@ function rebuildIndexes(): void {
         ownedCosmetics,
         'profile_frame'
       ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        rawUser.equippedNameplate,
+        ownedCosmetics,
+        'nameplate'
+      ),
       equippedVictoryEffect: sanitizeEquippedCosmetic(
         rawUser.equippedVictoryEffect,
         ownedCosmetics,
@@ -933,6 +942,10 @@ function rebuildIndexes(): void {
     directMessages: cleanDirectMessages,
     whatsNew: cleanWhatsNew,
     customWhatsNewEnabled: Boolean(dbState.customWhatsNewEnabled),
+    adminUserId:
+      typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+        ? dbState.adminUserId.trim()
+        : null,
   };
 }
 
@@ -992,6 +1005,10 @@ function parseDbPayload(raw: string): DbFile | null {
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId:
+      typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+        ? parsed.adminUserId.trim()
+        : null,
   };
 }
 
@@ -1035,6 +1052,7 @@ function loadFromSplitFiles(): DbFile | null {
           directMessages: bk.directMessages,
           whatsNew: bk.whatsNew,
           customWhatsNewEnabled: bk.customWhatsNewEnabled,
+          adminUserId: bk.adminUserId || null,
         }
       : {};
   }
@@ -1078,6 +1096,10 @@ function loadFromSplitFiles(): DbFile | null {
       g.directMessages && typeof g.directMessages === 'object' ? g.directMessages : {},
     whatsNew: g.whatsNew && typeof g.whatsNew === 'object' ? g.whatsNew : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(g.customWhatsNewEnabled),
+    adminUserId:
+      typeof g.adminUserId === 'string' && g.adminUserId.trim()
+        ? g.adminUserId.trim()
+        : null,
   };
 }
 
@@ -1131,8 +1153,20 @@ export function loadDb(): void {
       directMessages: {},
       whatsNew: DEFAULT_WHATS_NEW,
       customWhatsNewEnabled: false,
+      adminUserId: null,
     };
     dirty = true;
+  }
+
+  // Dedicated permanent admin.json is always authoritative across restarts and DB migrations.
+  const permAdmin = readPermanentAdminId();
+  if (permAdmin !== undefined) {
+    if (dbState.adminUserId !== permAdmin) {
+      dbState.adminUserId = permAdmin;
+      dirty = true;
+    }
+  } else if (typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()) {
+    writePermanentAdminId(dbState.adminUserId.trim());
   }
 
   rebuildIndexes();
@@ -1233,6 +1267,15 @@ export function restoreDbSnapshotFromJson(rawJson: string):
     writeSnapshotBackup('pre-restore');
   }
 
+  const permAdmin = readPermanentAdminId();
+  const resolvedAdminId =
+    permAdmin !== undefined
+      ? permAdmin
+      : getAdminUserId() ??
+        (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()
+          ? parsed.adminUserId.trim()
+          : null);
+
   dbState = {
     version: 1,
     users: parsed.users,
@@ -1251,7 +1294,11 @@ export function restoreDbSnapshotFromJson(rawJson: string):
         ? parsed.whatsNew
         : DEFAULT_WHATS_NEW,
     customWhatsNewEnabled: Boolean(parsed.customWhatsNewEnabled),
+    adminUserId: resolvedAdminId,
   };
+  if (resolvedAdminId !== null) {
+    writePermanentAdminId(resolvedAdminId);
+  }
 
   rebuildIndexes();
   dirty = true;
@@ -1357,6 +1404,7 @@ export async function createUser(username: string, password: string): Promise<Db
     equippedP2Accessories: [],
     ownedCosmetics: [],
     equippedProfileFrame: null,
+    equippedNameplate: null,
     equippedVictoryEffect: null,
     equippedModelSwap: null,
     favoriteCharacters: [],
@@ -1483,6 +1531,62 @@ export function setX2CoinBoost(enabled: boolean): DbEventsState {
   };
   scheduleSave();
   return { ...dbState.events };
+}
+
+const ADMIN_PERSIST_FILE = 'admin.json';
+
+function getAdminPersistPath(): string {
+  return path.join(getDataDir(), ADMIN_PERSIST_FILE);
+}
+
+function readPermanentAdminId(): string | null | undefined {
+  try {
+    const filePath = getAdminPersistPath();
+    if (!fs.existsSync(filePath)) return undefined;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as { adminUserId?: unknown };
+    if (typeof parsed.adminUserId === 'string' && parsed.adminUserId.trim()) {
+      return parsed.adminUserId.trim().slice(0, 80);
+    }
+    return null;
+  } catch (err) {
+    console.error('Failed to read permanent admin.json:', err);
+    return undefined;
+  }
+}
+
+function writePermanentAdminId(adminUserId: string | null): void {
+  try {
+    const dir = getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = getAdminPersistPath();
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    const payload = JSON.stringify({ adminUserId, updatedAt: Date.now() }, null, 2);
+    fs.writeFileSync(tmpPath, payload, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    console.error('Failed to persist permanent admin.json:', err);
+  }
+}
+
+export function getAdminUserId(): string | null {
+  const perm = readPermanentAdminId();
+  if (perm !== undefined) {
+    dbState.adminUserId = perm;
+    return perm;
+  }
+  return typeof dbState.adminUserId === 'string' && dbState.adminUserId.trim()
+    ? dbState.adminUserId.trim()
+    : null;
+}
+
+export function setAdminUserId(userId: string | null): string | null {
+  const clean = typeof userId === 'string' && userId.trim() ? userId.trim().slice(0, 80) : null;
+  dbState.adminUserId = clean;
+  writePermanentAdminId(clean);
+  dirty = true;
+  flushDbSync(false);
+  return clean;
 }
 
 export function getAllGiftCodes(): DbGiftCode[] {
@@ -1793,6 +1897,7 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
       unlockedTitles: [],
       showcaseSkins: [],
       equippedProfileFrame: user.equippedProfileFrame ?? null,
+      equippedNameplate: user.equippedNameplate ?? null,
       equippedVictoryEffect: user.equippedVictoryEffect ?? null,
       recentMatches: [],
     };
@@ -1827,6 +1932,7 @@ export function toPublicPlayerProfile(user: DbUser, isSelf = false): PublicPlaye
     unlockedTitles: [...user.unlockedTitles],
     showcaseSkins: sanitizeShowcaseSkins(user.showcaseSkins, user.ownedSkins),
     equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
     equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     recentMatches: [...user.recentMatches],
   };
@@ -1878,6 +1984,7 @@ export function getLeaderboardEntries(
       username: user.username,
       rankPoints: user.rankPoints,
       equippedTitle: user.equippedTitle,
+      equippedNameplate: user.equippedNameplate ?? null,
       score,
       scoreLabel,
       wins: user.wins,

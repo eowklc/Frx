@@ -506,6 +506,16 @@ const CHAR_SKIN_TEMPLATES: {
       { suffix: 'emperor', titlePrefix: 'Chú Thuật Pháo Đế', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#FACC15', secondaryColor: '#1E1B4B', accentColor: '#F43F5E', auraColor: '#F472B6' },
     ],
   },
+  {
+    charId: 'hakari',
+    charName: 'Hakari',
+    presets: [
+      { suffix: 'tokyo', titlePrefix: 'Học Viện Tokyo', rarity: 'common', buffStat: 'hp', buffValue: 0.01, primaryColor: '#1E293B', secondaryColor: '#0F172A', accentColor: '#86EFAC', auraColor: '#4ADE80' },
+      { suffix: 'fever', titlePrefix: 'Sốt Sòng Bạc', rarity: 'rare', buffStat: 'speed', buffValue: 0.02, primaryColor: '#6D28D9', secondaryColor: '#1E1B4B', accentColor: '#F472B6', auraColor: '#E879F9' },
+      { suffix: 'crimson', titlePrefix: 'Tàu Tình Đỏ Thắm', rarity: 'epic', buffStat: 'critRate', buffValue: 0.03, primaryColor: '#BE123C', secondaryColor: '#18181B', accentColor: '#FACC15', auraColor: '#FB7185' },
+      { suffix: 'jackpot', titlePrefix: 'Độc Đắc 777', rarity: 'legendary', buffStat: 'damage', buffValue: 0.04, primaryColor: '#065F46', secondaryColor: '#022C22', accentColor: '#FACC15', auraColor: '#4ADE80' },
+    ],
+  },
 ];
 
 export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {

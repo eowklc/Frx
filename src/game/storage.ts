@@ -97,6 +97,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   hudStyle: 'compact',
   showWeatherChip: true,
   hudAutoFade: true,
+  buttonClickFx: true,
   touchControls: structuredClone(DEFAULT_TOUCH_CONTROLS),
 };
 
@@ -121,6 +122,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   equippedP2Accessories: [],
   ownedCosmetics: [],
   equippedProfileFrame: null,
+  equippedNameplate: null,
   equippedVictoryEffect: null,
   equippedModelSwap: null,
   settings: DEFAULT_SETTINGS,
@@ -214,6 +216,7 @@ export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefi
     hudStyle: rawSettings?.hudStyle === 'classic' ? 'classic' : 'compact',
     showWeatherChip: rawSettings?.showWeatherChip !== false,
     hudAutoFade: rawSettings?.hudAutoFade !== false,
+    buttonClickFx: rawSettings?.buttonClickFx !== false,
     musicVolume: Math.min(1, safeNum(rawSettings?.musicVolume, DEFAULT_SETTINGS.musicVolume, 0)),
     sfxVolume: Math.min(1, safeNum(rawSettings?.sfxVolume, DEFAULT_SETTINGS.sfxVolume, 0)),
     p1Keys: { ...DEFAULT_P1_KEYS, ...(rawSettings?.p1Keys || {}) },
@@ -333,6 +336,11 @@ export function loadSaveData(): SaveData {
         parsed.equippedProfileFrame,
         ownedCosmetics,
         'profile_frame'
+      ),
+      equippedNameplate: sanitizeEquippedCosmetic(
+        parsed.equippedNameplate,
+        ownedCosmetics,
+        'nameplate'
       ),
       equippedVictoryEffect: sanitizeEquippedCosmetic(
         parsed.equippedVictoryEffect,

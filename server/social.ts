@@ -8,12 +8,20 @@ import { mergeBossDaily, sanitizeBossDaily } from '../src/game/bossDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { trimClipToNearKo } from '../src/game/comboHighlight';
 import {
+  COSMETICS_CATALOG,
   isExclusiveCosmetic,
   sanitizeEquippedCosmetic,
   sanitizeOwnedCosmetics,
 } from '../src/game/cosmetics';
 import { syncMissionPeriods } from '../src/game/missions';
-import { RANK_BALANCE, getBossWinRankPoints, getBotWinRankPoints } from '../src/game/ranks';
+import {
+  RANK_BALANCE,
+  TITLES_CATALOG,
+  getBossLossRankPoints,
+  getBossWinRankPoints,
+  getBotLossRankPoints,
+  getBotWinRankPoints,
+} from '../src/game/ranks';
 import {
   ACCESSORIES,
   ACHIEVEMENTS,
@@ -30,6 +38,7 @@ import {
   rollSkinGachaServer,
   sanitizeEquippedSkins,
   sanitizeShowcaseSkins,
+  CHARACTER_SKINS,
   SKIN_BY_ID,
 } from '../src/game/skins';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
@@ -44,8 +53,21 @@ import type {
   MissionState,
   PlayerStats,
   PublicPlayerProfile,
+  SeasonConfig,
+  SeasonPublicState,
   WhatsNewPayload,
 } from '../src/game/types';
+import {
+  authLockoutGuard,
+  formatLockoutDuration,
+  LOGIN_SECURITY_POLICY,
+} from './security';
+import {
+  executeSeasonReset,
+  getSeasonState,
+  shouldAutoResetSeason,
+  updateSeasonConfig,
+} from './season';
 import {
   appendDirectMessage,
   consumeMatchVerificationToken,
@@ -63,6 +85,7 @@ import {
   findSessionByToken,
   getAccountCount,
   getAdminCustomWhatsNewDraft,
+  getAdminUserId,
   getAllGiftCodes,
   getAllUsers,
   getDbStorageInfo,
@@ -83,6 +106,7 @@ import {
   sanitizeUserStats,
   saveMatchComboClip,
   scheduleSave,
+  setAdminUserId,
   setCustomWhatsNewEnabled,
   setWhatsNewState,
   setX2CoinBoost,
@@ -102,8 +126,31 @@ export interface RoomInfo {
   maxPlayers: number;
 }
 
+export interface AdminRoomSummary {
+  code: string;
+  roomName: string;
+  hostName: string;
+  variant: string;
+  mapId: string;
+  visibility: string;
+  status: 'waiting' | 'countdown' | 'playing' | 'ended';
+  memberCount: number;
+  maxPlayers: number;
+  createdAt: number;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  ts: number;
+  action: string;
+  target: string;
+  detail: string;
+}
+
 export interface SetupSocialDeps {
   getRoomInfo: (socketId: string) => RoomInfo | null;
+  getAllRooms?: () => AdminRoomSummary[];
+  closeRoom?: (code: string, reason: string) => boolean;
 }
 
 interface SocialStatePayload {
@@ -137,6 +184,8 @@ export interface AdminUserSummary {
   characterLevels: Record<string, number>;
   unlockedAccessoriesCount: number;
   ownedSkinsCount: number;
+  ownedCosmeticsCount?: number;
+  unlockedTitlesCount?: number;
 }
 
 export interface PublicUserDirectoryEntry {
@@ -172,6 +221,7 @@ export interface CloudProfileSyncData {
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   equippedModelSwap?: string | null;
   favoriteCharacters: string[];
@@ -217,15 +267,44 @@ interface AckResult {
   matchId?: string;
   comboClip?: ComboHighlightClip | null;
   storageInfo?: DbStorageInfo;
+  rooms?: AdminRoomSummary[];
+  auditLogs?: AdminAuditEntry[];
+  season?: SeasonPublicState;
+  rewardedCount?: number;
+  adminUnlocked?: boolean;
+  adminUserId?: string | null;
   json?: string;
   filename?: string;
 }
 
 const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
 const GIFTCODE_REGEX = /^[A-Za-z0-9_-]{3,32}$/;
-const ADMIN_SECRET = 'taodz';
+// Server-side SHA-256 digest of the admin panel unlock code.
+const ADMIN_UNLOCK_CODE_SHA256 = '53e647307f58430695f91d4c2813b693265a79a5395c7226f4f80c352cd77aa6';
+const adminAuditLogs: AdminAuditEntry[] = [];
+
+function pushAdminAudit(action: string, target: string, detail: string): void {
+  adminAuditLogs.unshift({
+    id: crypto.randomUUID().slice(0, 8),
+    ts: Date.now(),
+    action: action.slice(0, 40),
+    target: target.slice(0, 60),
+    detail: detail.slice(0, 140),
+  });
+  if (adminAuditLogs.length > 50) {
+    adminAuditLogs.length = 50;
+  }
+}
+
+function isValidAdminUnlockCode(input: string): boolean {
+  if (!input) return false;
+  const inputHash = crypto.createHash('sha256').update(input, 'utf8').digest();
+  const expectedHash = Buffer.from(ADMIN_UNLOCK_CODE_SHA256, 'hex');
+  if (inputHash.length !== expectedHash.length) return false;
+  return crypto.timingSafeEqual(inputHash, expectedHash);
+}
 const RESERVED_CODES = new Set([
-  'TAODZ',
+  'MINHANCOMCHA',
   'MINHDZ',
   'LINXJXCV1NMJLMNT',
   'TAMBIETTITANVAMRBIT',
@@ -337,6 +416,7 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     equippedP2Accessories: [...user.equippedP2Accessories],
     ownedCosmetics: sanitizeOwnedCosmetics(user.ownedCosmetics),
     equippedProfileFrame: user.equippedProfileFrame ?? null,
+    equippedNameplate: user.equippedNameplate ?? null,
     equippedVictoryEffect: user.equippedVictoryEffect ?? null,
     equippedModelSwap: user.equippedModelSwap ?? null,
     favoriteCharacters: [...(user.favoriteCharacters || [])].slice(-1),
@@ -377,6 +457,8 @@ export interface ServerValidatedMatchInput {
   coinsAwarded?: number;
   ticketsAwarded?: number;
   matchId?: string;
+  queueMode?: 'ranked' | 'unranked';
+  opponentRankPoints?: number;
 }
 
 function applyServerAchievementEval(
@@ -485,21 +567,40 @@ export function recordServerValidatedMatchResult(
     }
   }
 
-  // Rank Point Calculation (PvP Online, Co-op Raid Boss, Boss/Bot Normal+)
+  // Rank Point Calculation (Ranked Online PvP, Co-op Raid Boss, Boss/Bot Normal+)
   let rankDelta = 0;
   if (input.isRaid) {
     rankDelta = input.won ? RANK_BALANCE.COOP_RAID_CLEAR_POINTS : -6;
   } else if (mode === 'online_host' || mode === 'online_guest') {
-    rankDelta = input.won ? RANK_BALANCE.ONLINE_WIN_POINTS : RANK_BALANCE.ONLINE_LOSS_POINTS;
-  } else if (mode === 'boss' && input.won) {
-    rankDelta = getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost));
-  } else if (mode === 'vs_bot' && input.won && input.botDifficulty && input.botDifficulty !== 'easy') {
-    rankDelta = getBotWinRankPoints(input.botDifficulty, input.totalRounds);
+    if (input.queueMode === 'ranked') {
+      // Dynamic fair RP scaling based on opponent RP difference (clamped)
+      const oppRp =
+        typeof input.opponentRankPoints === 'number' && Number.isFinite(input.opponentRankPoints)
+          ? input.opponentRankPoints
+          : user.rankPoints;
+      const diffBonus = Math.max(-10, Math.min(12, Math.round((oppRp - user.rankPoints) / 150)));
+      rankDelta = input.won
+        ? Math.max(12, RANK_BALANCE.ONLINE_WIN_POINTS + diffBonus)
+        : Math.min(-6, RANK_BALANCE.ONLINE_LOSS_POINTS + Math.round(diffBonus * 0.5));
+    } else {
+      // Unranked matches do NOT affect RP
+      rankDelta = 0;
+    }
+  } else if (mode === 'boss') {
+    rankDelta = input.won
+      ? getBossWinRankPoints(input.botDifficulty, Boolean(input.bossNoHpLost))
+      : getBossLossRankPoints(input.botDifficulty, input.totalRounds);
+  } else if (mode === 'vs_bot' && input.botDifficulty && input.botDifficulty !== 'easy') {
+    rankDelta = input.won
+      ? getBotWinRankPoints(input.botDifficulty, input.totalRounds)
+      : getBotLossRankPoints(input.botDifficulty, input.totalRounds);
   }
   if (rankDelta !== 0) {
     user.rankPoints = Math.max(0, user.rankPoints + rankDelta);
-    user.periodStats.week.rankPoints = Math.max(0, user.periodStats.week.rankPoints + Math.max(0, rankDelta));
-    user.periodStats.season.rankPoints = Math.max(0, user.periodStats.season.rankPoints + Math.max(0, rankDelta));
+    if (rankDelta > 0) {
+      user.periodStats.week.rankPoints = Math.max(0, user.periodStats.week.rankPoints + rankDelta);
+      user.periodStats.season.rankPoints = Math.max(0, user.periodStats.season.rankPoints + rankDelta);
+    }
   }
 
   // Server-side Achievement & Title validation
@@ -757,6 +858,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
     const prevUserId = socketToUserId.get(socket.id);
     socketToUserId.delete(socket.id);
     socketToRawToken.delete(socket.id);
+    adminSockets.delete(socket.id);
     if (!prevUserId) return;
 
     const set = userSockets.get(prevUserId);
@@ -801,29 +903,54 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       characterLevels: { ...u.characterLevels },
       unlockedAccessoriesCount: u.unlockedAccessories.length,
       ownedSkinsCount: u.ownedSkins.length,
+      ownedCosmeticsCount: sanitizeOwnedCosmetics(u.ownedCosmetics).length,
+      unlockedTitlesCount: (u.unlockedTitles || []).length,
     }));
   };
 
+  const buildAdminSnapshotPayload = () => ({
+    users: buildAdminUsers(),
+    giftCodes: getAllGiftCodes(),
+    events: getEventsState(),
+    whatsNew: getWhatsNewState(),
+    adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
+    storageInfo: getDbStorageInfo(),
+    rooms: deps.getAllRooms ? deps.getAllRooms() : [],
+    auditLogs: adminAuditLogs.slice(0, 40),
+    season: getSeasonState(),
+    adminUserId: getAdminUserId(),
+  });
+
   const emitAdminStateToAdmins = () => {
     if (adminSockets.size === 0) return;
-    const payload = {
-      users: buildAdminUsers(),
-      giftCodes: getAllGiftCodes(),
-      events: getEventsState(),
-      whatsNew: getWhatsNewState(),
-      adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-      storageInfo: getDbStorageInfo(),
-    };
+    const payload = buildAdminSnapshotPayload();
     for (const sid of adminSockets) {
       io.to(sid).emit('admin:state', payload);
     }
   };
+
+  // Automatic periodic season check (every 60s)
+  setInterval(() => {
+    if (!shouldAutoResetSeason()) return;
+    const res = executeSeasonReset(getAllUsers());
+    scheduleSave();
+    io.emit('season:state', res.season);
+    io.emit('social:notice', {
+      type: 'success',
+      text: `🏆 ${res.historyEntry.name} đã kết thúc! Đã phát thưởng cho ${res.rewardedCount} người chơi và bắt đầu ${res.season.name}.`,
+    });
+    for (const uid of userSockets.keys()) {
+      emitCloudProfileToUser(uid);
+    }
+    emitAdminStateToAdmins();
+  }, 60_000);
 
   io.on('connection', (socket) => {
     connectedSockets.add(socket.id);
     socket.emit('presence:count', getPresenceStats());
     socket.emit('events:state', getEventsState());
     socket.emit('whatsnew:state', getWhatsNewState());
+    socket.emit('season:state', getSeasonState());
     broadcastPresenceDebounced();
 
     // Handshake token auto-login
@@ -897,7 +1024,20 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
 
     socket.on('auth:login', async (payload: unknown, ack?: (res: AckResult) => void) => {
       const ip = getClientIp(socket);
-      if (!checkSlidingLimit(`login_ip:${ip}`, 20, 60 * 1000)) {
+      const ipLock = authLockoutGuard.check(
+        `login_ip:${ip}`,
+        LOGIN_SECURITY_POLICY.IP_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.IP_WINDOW_MS
+      );
+      if (!ipLock.allowed) {
+        ack?.({
+          ok: false,
+          error: `Thiết bị tạm bị khóa đăng nhập do thử sai quá nhiều lần. Vui lòng thử lại sau ${formatLockoutDuration(ipLock.retryAfterSec)}.`,
+        });
+        return;
+      }
+
+      if (!checkSlidingLimit(`login_ip_rate:${ip}`, 15, 60 * 1000)) {
         ack?.({ ok: false, error: 'Thao tác đăng nhập quá nhanh. Vui lòng đợi 1 phút.' });
         return;
       }
@@ -911,26 +1051,63 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         return;
       }
 
-      const userKey = username.toLowerCase();
-      if (!checkSlidingLimit(`login_user:${userKey}`, 8, 10 * 60 * 1000)) {
+      const userKey = `login_user:${username.toLowerCase()}`;
+      const userLock = authLockoutGuard.check(
+        userKey,
+        LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.USER_WINDOW_MS
+      );
+      if (!userLock.allowed) {
         ack?.({
           ok: false,
-          error: 'Tài khoản tạm bị giới hạn thử đăng nhập. Vui lòng thử lại sau vài phút.',
+          error: `Tài khoản tạm bị khóa đăng nhập do nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${formatLockoutDuration(userLock.retryAfterSec)}.`,
         });
         return;
       }
 
+      const registerFail = () => {
+        const uFail = authLockoutGuard.recordFailure(
+          userKey,
+          LOGIN_SECURITY_POLICY.USER_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.USER_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.USER_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.USER_MAX_LOCKOUT_MS
+        );
+        authLockoutGuard.recordFailure(
+          `login_ip:${ip}`,
+          LOGIN_SECURITY_POLICY.IP_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.IP_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.IP_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.IP_MAX_LOCKOUT_MS
+        );
+        if (uFail.lockedNow) {
+          ack?.({
+            ok: false,
+            error: `Bạn đã nhập sai mật khẩu quá ${LOGIN_SECURITY_POLICY.USER_MAX_FAILURES} lần! Tài khoản tạm bị khóa trong ${formatLockoutDuration(uFail.retryAfterSec)}.`,
+          });
+        } else {
+          ack?.({
+            ok: false,
+            error: `Sai tên đăng nhập hoặc mật khẩu (còn ${uFail.remainingAttempts} lần thử trước khi tạm khóa).`,
+          });
+        }
+      };
+
       const user = getUserByUsername(username);
       if (!user) {
-        ack?.({ ok: false, error: 'Sai tên đăng nhập hoặc mật khẩu' });
+        registerFail();
         return;
       }
 
       const valid = await verifyPassword(password, user.passwordHash);
       if (!valid) {
-        ack?.({ ok: false, error: 'Sai tên đăng nhập hoặc mật khẩu' });
+        registerFail();
         return;
       }
+
+      // Clear failed-attempt counters immediately upon valid authentication
+      authLockoutGuard.clear(userKey);
+      authLockoutGuard.clear(`login_ip:${ip}`);
 
       const { rawToken } = createSession(user.id);
       bindSocketUser(socket, user, rawToken);
@@ -1354,7 +1531,43 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         return;
       }
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      const code = typeof p.code === 'string' ? p.code.trim().toUpperCase() : '';
+      const rawCode = typeof p.code === 'string' ? p.code.trim() : '';
+      if (isValidAdminUnlockCode(rawCode)) {
+        const adminLockKey = `admin_unlock_lock:${ip}`;
+        const adminLock = authLockoutGuard.check(
+          adminLockKey,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS
+        );
+        if (!adminLock.allowed) {
+          ack?.({
+            ok: false,
+            error: `Tạm khóa xác thực Admin. Vui lòng thử lại sau ${formatLockoutDuration(adminLock.retryAfterSec)}.`,
+          });
+          return;
+        }
+        const configuredAdminId = getAdminUserId();
+        const socketUid = socketToUserId.get(socket.id);
+        if (configuredAdminId && (!socketUid || socketUid !== configuredAdminId)) {
+          ack?.({
+            ok: false,
+            error: socketUid
+              ? 'Chỉ tài khoản Admin duy nhất đã được chỉ định mới có quyền mở tab Admin.'
+              : 'Vui lòng đăng nhập đúng tài khoản Admin duy nhất để mở tab Admin.',
+          });
+          return;
+        }
+        authLockoutGuard.clear(adminLockKey);
+        adminSockets.add(socket.id);
+        pushAdminAudit('unlock', socketUid ? socketUid.slice(0, 8) : socket.id.slice(0, 6), 'Mở khóa bảng điều khiển Admin');
+        ack?.({
+          ok: true,
+          adminUnlocked: true,
+          ...buildAdminSnapshotPayload(),
+        });
+        return;
+      }
+      const code = rawCode.toUpperCase();
       if (!GIFTCODE_REGEX.test(code)) {
         ack?.({ ok: false, error: 'Mã không đúng!' });
         return;
@@ -1379,25 +1592,108 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
 
     socket.on('admin:unlock', (payload: unknown, ack?: (res: AckResult) => void) => {
       const ip = getClientIp(socket);
+      const adminLockKey = `admin_unlock_lock:${ip}`;
+      const adminLock = authLockoutGuard.check(
+        adminLockKey,
+        LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+        LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS
+      );
+      if (!adminLock.allowed) {
+        ack?.({
+          ok: false,
+          error: `Tạm khóa xác thực Admin do thử sai nhiều lần. Vui lòng thử lại sau ${formatLockoutDuration(adminLock.retryAfterSec)}.`,
+        });
+        return;
+      }
       if (!checkSlidingLimit(`admin_unlock:${ip}`, 15, 10 * 60 * 1000)) {
         ack?.({ ok: false, error: 'Thử quá nhiều lần, vui lòng đợi vài phút.' });
         return;
       }
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-      const secret = typeof p.secret === 'string' ? p.secret.trim() : '';
-      if (secret !== ADMIN_SECRET) {
-        ack?.({ ok: false, error: 'Mã bí mật không hợp lệ.' });
+      const input =
+        typeof p.code === 'string'
+          ? p.code.trim()
+          : typeof p.secret === 'string'
+            ? p.secret.trim()
+            : '';
+      if (!isValidAdminUnlockCode(input)) {
+        const fail = authLockoutGuard.recordFailure(
+          adminLockKey,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES,
+          LOGIN_SECURITY_POLICY.ADMIN_WINDOW_MS,
+          LOGIN_SECURITY_POLICY.ADMIN_BASE_LOCKOUT_MS,
+          LOGIN_SECURITY_POLICY.ADMIN_MAX_LOCKOUT_MS
+        );
+        ack?.({
+          ok: false,
+          error: fail.lockedNow
+            ? `Nhập sai quá ${LOGIN_SECURITY_POLICY.ADMIN_MAX_FAILURES} lần! Tạm khóa trong ${formatLockoutDuration(fail.retryAfterSec)}.`
+            : `Mã mở khóa không hợp lệ (còn ${fail.remainingAttempts} lần thử).`,
+        });
         return;
       }
+      const configuredAdminId = getAdminUserId();
+      const socketUid = socketToUserId.get(socket.id);
+      if (configuredAdminId && (!socketUid || socketUid !== configuredAdminId)) {
+        ack?.({
+          ok: false,
+          error: socketUid
+            ? 'Chỉ tài khoản Admin duy nhất đã được chỉ định mới có quyền mở tab Admin.'
+            : 'Vui lòng đăng nhập đúng tài khoản Admin duy nhất để mở tab Admin.',
+        });
+        return;
+      }
+      authLockoutGuard.clear(adminLockKey);
       adminSockets.add(socket.id);
+      pushAdminAudit('unlock', socketUid ? socketUid.slice(0, 8) : socket.id.slice(0, 6), 'Mở khóa bảng điều khiển Admin');
       ack?.({
         ok: true,
-        users: buildAdminUsers(),
-        giftCodes: getAllGiftCodes(),
-        events: getEventsState(),
-        whatsNew: getWhatsNewState(),
-        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-        storageInfo: getDbStorageInfo(),
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:set_admin_user', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const currentAdminId = getAdminUserId();
+      const callerUid = socketToUserId.get(socket.id);
+      if (currentAdminId && callerUid !== currentAdminId) {
+        ack?.({ ok: false, error: 'Chỉ Admin duy nhất hiện tại mới được thay đổi quyền Admin.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const nextRaw = typeof p.userId === 'string' ? p.userId.trim() : '';
+      if (!nextRaw) {
+        setAdminUserId(null);
+        pushAdminAudit('set_admin', 'none', 'Đã gỡ quyền Admin duy nhất');
+        emitAdminStateToAdmins();
+        ack?.({
+          ok: true,
+          message: 'Đã gỡ chỉ định Admin duy nhất.',
+          ...buildAdminSnapshotPayload(),
+        });
+        return;
+      }
+      const targetUser = getUserById(nextRaw);
+      if (!targetUser) {
+        ack?.({ ok: false, error: `Không tìm thấy tài khoản với ID "${nextRaw}".` });
+        return;
+      }
+      setAdminUserId(targetUser.id);
+      // Revoke any currently open admin sockets that don't belong to the newly designated Admin user.
+      for (const sid of Array.from(adminSockets)) {
+        if (socketToUserId.get(sid) !== targetUser.id) {
+          adminSockets.delete(sid);
+        }
+      }
+      pushAdminAudit('set_admin', targetUser.username, `Chỉ định Admin duy nhất (${targetUser.id})`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã thiết lập ${targetUser.username} (${targetUser.id}) làm Admin duy nhất!`,
+        ...buildAdminSnapshotPayload(),
       });
     });
 
@@ -1408,12 +1704,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
       ack?.({
         ok: true,
-        users: buildAdminUsers(),
-        giftCodes: getAllGiftCodes(),
-        events: getEventsState(),
-        whatsNew: getWhatsNewState(),
-        adminWhatsNewDraft: getAdminCustomWhatsNewDraft(),
-        storageInfo: getDbStorageInfo(),
+        ...buildAdminSnapshotPayload(),
       });
     });
 
@@ -1584,6 +1875,65 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       });
     });
 
+    // Season System (public fetch + Admin edit/toggle/reset)
+    socket.on('season:get', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      ack?.({ ok: true, season: getSeasonState() });
+    });
+
+    socket.on('admin:update_season', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Partial<SeasonConfig>) : {};
+      const season = updateSeasonConfig(p);
+      pushAdminAudit(
+        'season_update',
+        `Mùa ${season.seasonNumber}`,
+        `enabled=${season.enabled}, autoReset=${season.autoReset}, ratio=${season.softResetRatio}`
+      );
+      io.emit('season:state', season);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        season,
+        message: `Đã lưu cấu hình ${season.name}.`,
+      });
+    });
+
+    socket.on('admin:reset_season', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const nextName = typeof p.nextName === 'string' ? p.nextName : undefined;
+      const nextDurationDays =
+        p.nextDurationDays !== undefined ? Number(p.nextDurationDays) : undefined;
+      const res = executeSeasonReset(getAllUsers(), { nextName, nextDurationDays });
+      scheduleSave();
+      pushAdminAudit(
+        'season_reset',
+        `Mùa ${res.historyEntry.seasonNumber} → ${res.season.seasonNumber}`,
+        `Phát thưởng cho ${res.rewardedCount} người chơi`
+      );
+      io.emit('season:state', res.season);
+      io.emit('social:notice', {
+        type: 'success',
+        text: `🏆 ${res.historyEntry.name} đã tổng kết! Đã phát thưởng cho ${res.rewardedCount} người chơi và khởi động ${res.season.name}!`,
+      });
+      for (const uid of userSockets.keys()) {
+        emitCloudProfileToUser(uid);
+      }
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        ...buildAdminSnapshotPayload(),
+        rewardedCount: res.rewardedCount,
+        message: `Đã kết thúc ${res.historyEntry.name}, phát thưởng cho ${res.rewardedCount} người chơi và mở ${res.season.name}!`,
+      });
+    });
+
     // Live "Có gì mới?" fetch & Admin Editor
     socket.on('whatsnew:get', (_payload: unknown, ack?: (res: AckResult) => void) => {
       const wn = getWhatsNewState();
@@ -1718,7 +2068,230 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         timestamp: Date.now(),
       };
       io.emit('server:alert', alertPayload);
+      pushAdminAudit('alert', 'toàn server', message);
+      emitAdminStateToAdmins();
       ack?.({ ok: true, message: 'Đã phát thông báo toàn server (4s)!' });
+    });
+
+    socket.on('admin:close_room', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_close_room:${socket.id}`, 30, 60 * 1000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const code = typeof p.code === 'string' ? p.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) : '';
+      const reason = typeof p.reason === 'string' ? p.reason.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 120) : '';
+      if (!code || !deps.closeRoom) {
+        ack?.({ ok: false, error: 'Mã phòng không hợp lệ.' });
+        return;
+      }
+      const closed = deps.closeRoom(code, reason || 'Phòng đã bị Quản trị viên đóng.');
+      if (!closed) {
+        ack?.({ ok: false, error: `Không tìm thấy phòng ${code}.` });
+        return;
+      }
+      pushAdminAudit('close_room', code, reason || 'Đóng phòng cưỡng chế');
+      emitAdminStateToAdmins();
+      ack?.({ ok: true, message: `Đã đóng phòng ${code}!`, ...buildAdminSnapshotPayload() });
+    });
+
+    socket.on('admin:update_user', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_update_user:${socket.id}`, 45, 60 * 1000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh, vui lòng đợi.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const userId = typeof p.userId === 'string' ? p.userId.trim() : '';
+      const action = typeof p.action === 'string' ? p.action.trim() : '';
+      const rawAmount = Number(p.amount ?? 0);
+      const safeAmount = Number.isFinite(rawAmount) ? Math.floor(rawAmount) : 0;
+
+      const target = userId ? getUserById(userId) : undefined;
+      if (!target) {
+        ack?.({ ok: false, error: 'Không tìm thấy người chơi này.' });
+        return;
+      }
+
+      let detail = '';
+      switch (action) {
+        case 'add_coins': {
+          const delta = Math.max(-1_000_000, Math.min(1_000_000, safeAmount));
+          target.coins = Math.max(0, Math.min(100_000_000, target.coins + delta));
+          detail = `${delta >= 0 ? '+' : ''}${delta.toLocaleString()} xu (còn ${target.coins.toLocaleString()})`;
+          if (delta > 0) emitNoticeToUser(target.id, 'success', `Admin vừa tặng bạn +${delta.toLocaleString()} xu!`);
+          break;
+        }
+        case 'set_coins': {
+          target.coins = Math.max(0, Math.min(100_000_000, safeAmount));
+          detail = `Đặt xu = ${target.coins.toLocaleString()}`;
+          break;
+        }
+        case 'add_tickets': {
+          const delta = Math.max(-10_000, Math.min(10_000, safeAmount));
+          target.skinTickets = Math.max(0, Math.min(100_000, (target.skinTickets || 0) + delta));
+          detail = `${delta >= 0 ? '+' : ''}${delta} vé quay skin (còn ${target.skinTickets})`;
+          if (delta > 0) emitNoticeToUser(target.id, 'success', `Admin vừa tặng bạn +${delta} vé quay skin!`);
+          break;
+        }
+        case 'set_tickets': {
+          target.skinTickets = Math.max(0, Math.min(100_000, safeAmount));
+          detail = `Đặt vé skin = ${target.skinTickets}`;
+          break;
+        }
+        case 'add_rp': {
+          const delta = Math.max(-5000, Math.min(5000, safeAmount));
+          target.rankPoints = Math.max(0, Math.min(50_000, target.rankPoints + delta));
+          detail = `${delta >= 0 ? '+' : ''}${delta} RP (còn ${target.rankPoints})`;
+          break;
+        }
+        case 'set_rp': {
+          target.rankPoints = Math.max(0, Math.min(50_000, safeAmount));
+          detail = `Đặt RP = ${target.rankPoints}`;
+          break;
+        }
+        case 'unlock_all_chars': {
+          target.unlockedCharacters = CHARACTERS.map((c) => c.id);
+          for (const c of CHARACTERS) {
+            target.characterLevels[c.id] = Math.max(1, target.characterLevels[c.id] || 1);
+          }
+          detail = `Mở khóa toàn bộ ${CHARACTERS.length} nhân vật`;
+          emitNoticeToUser(target.id, 'success', 'Admin đã mở khóa toàn bộ nhân vật cho tài khoản của bạn!');
+          break;
+        }
+        case 'unlock_all_accessories': {
+          target.unlockedAccessories = ACCESSORIES.map((a) => a.id);
+          target.accessorySlots = 4;
+          for (const a of ACCESSORIES) {
+            target.accessoryLevels[a.id] = Math.max(1, target.accessoryLevels[a.id] || 1);
+          }
+          detail = `Mở khóa toàn bộ ${ACCESSORIES.length} phụ kiện & 4 ô`;
+          emitNoticeToUser(target.id, 'success', 'Admin đã mở khóa toàn bộ phụ kiện & 4 ô trang bị!');
+          break;
+        }
+        case 'unlock_all_skins': {
+          target.ownedSkins = CHARACTER_SKINS.map((s) => s.id);
+          detail = `Mở khóa toàn bộ ${CHARACTER_SKINS.length} skin`;
+          emitNoticeToUser(target.id, 'success', 'Admin đã mở khóa toàn bộ skin cho tài khoản của bạn!');
+          break;
+        }
+        case 'unlock_all_cosmetics': {
+          target.ownedCosmetics = COSMETICS_CATALOG.map((c) => c.id);
+          detail = `Mở khóa toàn bộ ${COSMETICS_CATALOG.length} trang trí`;
+          emitNoticeToUser(target.id, 'success', 'Admin đã mở khóa toàn bộ trang trí & bảng tên!');
+          break;
+        }
+        case 'unlock_all_titles': {
+          target.unlockedTitles = TITLES_CATALOG.map((t) => t.id);
+          detail = `Mở khóa toàn bộ ${TITLES_CATALOG.length} danh hiệu`;
+          emitNoticeToUser(target.id, 'success', 'Admin đã mở khóa toàn bộ danh hiệu!');
+          break;
+        }
+        case 'reset_boss_daily': {
+          target.bossDaily = { date: '', count: 0 };
+          detail = 'Reset lượt đánh Boss hằng ngày';
+          emitNoticeToUser(target.id, 'info', 'Admin đã reset lượt đánh Boss hôm nay của bạn!');
+          break;
+        }
+        case 'reset_stats': {
+          target.wins = 0;
+          target.losses = 0;
+          target.highestCombo = 0;
+          target.fastestRaidMs = null;
+          target.stats.matchesPlayed = 0;
+          target.stats.matchesWon = 0;
+          target.stats.totalKills = 0;
+          target.stats.highestCombo = 0;
+          target.stats.totalDamageDealt = 0;
+          target.stats.totalCrits = 0;
+          target.stats.onlineWins = 0;
+          target.stats.onlineMatchesPlayed = 0;
+          target.stats.onlineWinStreak = 0;
+          target.stats.onlineBestWinStreak = 0;
+          detail = 'Reset toàn bộ chỉ số trận đấu';
+          break;
+        }
+        default:
+          ack?.({ ok: false, error: 'Thao tác không hợp lệ.' });
+          return;
+      }
+
+      scheduleSave();
+      emitCloudProfileToUser(target.id);
+      pushAdminAudit(action, target.username, detail);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã cập nhật ${target.username}: ${detail}`,
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:mass_reward', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      if (!checkSlidingLimit(`admin_mass_reward:${socket.id}`, 6, 60 * 1000)) {
+        ack?.({ ok: false, error: 'Phát thưởng toàn server quá nhanh, vui lòng đợi.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const scope = p.scope === 'online' ? 'online' : 'all';
+      const coinsRaw = Number(p.coins ?? 0);
+      const ticketsRaw = Number(p.skinTickets ?? 0);
+      const coins = Number.isFinite(coinsRaw) ? Math.max(0, Math.min(500_000, Math.floor(coinsRaw))) : 0;
+      const skinTickets = Number.isFinite(ticketsRaw) ? Math.max(0, Math.min(500, Math.floor(ticketsRaw))) : 0;
+      const note = typeof p.note === 'string' ? p.note.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 120) : '';
+
+      if (coins <= 0 && skinTickets <= 0) {
+        ack?.({ ok: false, error: 'Vui lòng nhập ít nhất Xu hoặc Vé quay skin > 0.' });
+        return;
+      }
+
+      let count = 0;
+      const allUsers = getAllUsers();
+      for (const u of allUsers) {
+        const isOnline = (userSockets.get(u.id)?.size ?? 0) > 0;
+        if (scope === 'online' && !isOnline) continue;
+        u.coins = Math.max(0, Math.min(100_000_000, u.coins + coins));
+        u.skinTickets = Math.max(0, Math.min(100_000, (u.skinTickets || 0) + skinTickets));
+        if (isOnline) emitCloudProfileToUser(u.id);
+        count += 1;
+      }
+      scheduleSave();
+
+      const parts: string[] = [];
+      if (coins > 0) parts.push(`+${coins.toLocaleString()} xu`);
+      if (skinTickets > 0) parts.push(`+${skinTickets} vé`);
+      const rewardLabel = parts.join(' & ');
+      const scopeLabel = scope === 'online' ? 'người đang online' : 'toàn bộ tài khoản';
+
+      const alertText = note
+        ? `🎁 Quà Admin (${rewardLabel}): ${note}`
+        : `🎁 Admin vừa phát quà ${rewardLabel} cho ${scopeLabel}!`;
+      io.emit('server:alert', {
+        id: crypto.randomUUID().slice(0, 8),
+        message: alertText.slice(0, 180),
+        senderName: 'Quản trị viên',
+        durationMs: 4500,
+        timestamp: Date.now(),
+      });
+
+      pushAdminAudit('mass_reward', scopeLabel, `${rewardLabel} → ${count} tài khoản`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã phát ${rewardLabel} cho ${count} tài khoản (${scopeLabel})!`,
+        ...buildAdminSnapshotPayload(),
+      });
     });
 
     // Public Player Profiles, Cloud Sync & Privacy Settings
@@ -1829,6 +2402,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const rawCos = p as {
         ownedCosmetics?: unknown;
         equippedProfileFrame?: unknown;
+        equippedNameplate?: unknown;
         equippedVictoryEffect?: unknown;
         equippedModelSwap?: unknown;
       };
@@ -1846,6 +2420,13 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           rawCos.equippedProfileFrame,
           ownedCos,
           'profile_frame'
+        );
+      }
+      if (rawCos.equippedNameplate !== undefined) {
+        me.equippedNameplate = sanitizeEquippedCosmetic(
+          rawCos.equippedNameplate,
+          ownedCos,
+          'nameplate'
         );
       }
       if (rawCos.equippedVictoryEffect !== undefined) {

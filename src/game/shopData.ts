@@ -397,8 +397,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'ach_all_mythical_skins',
     title: 'Chí Tôn Toàn Bộ Mythical',
-    description: 'Mở khóa TẤT CẢ Skin Mythical trong game. Thưởng độc quyền: Khung Hoa Dây & Bảng Tên Rừng Xanh (không kèm xu/vé).',
-    reward: 0,
+    description: 'Mở khóa TẤT CẢ Skin Mythical trong game. Thưởng: +10.000 Xu, Danh hiệu Hoa Rừng Thần Thoại & Khung Hoa Dây Rừng Xanh độc quyền.',
+    reward: 10000,
     category: 'collection',
     titleRewardId: 'title_mythical_sovereign',
     cosmeticRewardId: 'frame_mythical_exclusive',

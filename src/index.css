@@ -274,3 +274,121 @@
   animation: duck-bubble-up 2.6s ease-out infinite;
 }
 
+@keyframes np-rain-fall {
+  0% { transform: translate(0, -14px); opacity: 0; }
+  20% { opacity: 0.7; }
+  80% { opacity: 0.55; }
+  100% { transform: translate(-8px, 46px); opacity: 0; }
+}
+
+@keyframes np-ripple-ring {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes np-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+
+@keyframes np-shooting-star {
+  0% { transform: translate(0, 0) scaleX(0.4); opacity: 0; }
+  25% { opacity: 0.95; }
+  65% { transform: translate(34px, 6px) scaleX(1.1); opacity: 0.65; }
+  100% { transform: translate(54px, 10px) scaleX(0.2); opacity: 0; }
+}
+
+@keyframes np-ember-streak {
+  0% { transform: translateX(18px); opacity: 0; }
+  30% { opacity: 0.95; }
+  100% { transform: translateX(-64px); opacity: 0; }
+}
+
+@keyframes np-nebula-drift {
+  0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.85; }
+  50% { transform: scale(1.08) translate(-4px, 2px); opacity: 1; }
+}
+
+.np-rain {
+  animation: np-rain-fall 1.6s linear infinite;
+}
+.np-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-ripple-ring 2.2s ease-out infinite;
+}
+.np-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-twinkle 2.4s ease-in-out infinite;
+}
+.np-meteor {
+  animation: np-shooting-star 3.6s ease-out infinite;
+}
+.np-streak {
+  animation: np-ember-streak 1.9s linear infinite;
+}
+.np-nebula {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: np-nebula-drift 5.5s ease-in-out infinite;
+}
+
+@keyframes np-petal-float {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-4px, 3px); }
+}
+
+.np-petal-drift {
+  animation: np-petal-float 4.4s ease-in-out infinite;
+}
+
+@keyframes ach-toast-in {
+  0% { transform: translateX(28px) scale(0.95); opacity: 0; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+
+@keyframes ach-toast-out {
+  0% { transform: translateX(0) scale(1); opacity: 1; }
+  100% { transform: translateX(28px) scale(0.95); opacity: 0; }
+}
+
+.ach-toast-enter {
+  animation: ach-toast-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ach-toast-exit {
+  animation: ach-toast-out 0.6s ease-in forwards;
+}
+
+/* Global tactile click feedback for every button (independent scale property never fights translate/rotate) */
+button:not(:disabled) {
+  cursor: pointer;
+}
+body:not(.no-btn-fx) button:not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, scale, filter;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+body:not(.no-btn-fx) button:not(:disabled):active {
+  scale: 0.955;
+  filter: brightness(1.12);
+}
+
+@keyframes global-btn-ripple-burst {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.9;
+    border-width: 2.5px;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.35);
+    opacity: 0;
+    border-width: 1px;
+  }
+}
+
+.global-btn-ripple {
+  border-style: solid;
+  animation: global-btn-ripple-burst 0.44s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

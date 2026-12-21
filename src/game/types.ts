@@ -106,6 +106,8 @@ export interface GameSettings {
   showWeatherChip?: boolean;
   /** HUD giữa tự mờ khi nhân vật đi vào vùng bị che (mặc định bật). */
   hudAutoFade?: boolean;
+  /** Hiệu ứng nhấn & sóng sáng khi bấm nút (mặc định bật). */
+  buttonClickFx?: boolean;
   touchControls: TouchControlsSettings;
 }
 
@@ -277,10 +279,106 @@ export interface MatchConfig {
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
   onlineVariant?: 'standard' | 'raid_boss';
+  onlineQueueMode?: OnlineQueueMode;
   onlineTeamSize?: OnlineTeamSize;
   teamFighters?: TeamFighterConfig[];
   localPlayerIndex?: number;
   matchToken?: string;
+}
+
+export type OnlineQueueMode = 'unranked' | 'ranked';
+
+export type TrainingDummyBehavior =
+  | 'idle'
+  | 'stand_block'
+  | 'auto_jump'
+  | 'strafe'
+  | 'attack_spam'
+  | 'ai_normal'
+  | 'ai_expert';
+
+export interface TrainingOptions {
+  showHitboxes: boolean;
+  showFrameData: boolean;
+  dummyBehavior: TrainingDummyBehavior;
+  autoRegenHp: boolean;
+  infiniteRage: boolean;
+  noCooldowns: boolean;
+}
+
+export interface TrainingFrameDataSnapshot {
+  lastMoveName: string;
+  lastMoveDamage: number;
+  startupFrames: number;
+  activeFrames: number;
+  recoveryFrames: number;
+  hitstunFrames: number;
+  blockstunFrames: number;
+  frameAdvantage: number;
+  distancePx: number;
+  p1State: string;
+  p2State: string;
+  activeHitboxCount: number;
+}
+
+export interface NetcodeStats {
+  rttMs: number;
+  rollbacks: number;
+  maxRollbackFrames: number;
+  predictedFrames: number;
+  pendingInputs: number;
+  correctionPx: number;
+}
+
+export interface SeasonRewardTier {
+  rankId: 'dong' | 'bac' | 'vang' | 'bach_kim' | 'kim_cuong' | 'huyen_thoai';
+  label: string;
+  minPoints: number;
+  coins: number;
+  skinTickets: number;
+}
+
+export interface SeasonConfig {
+  enabled: boolean;
+  seasonNumber: number;
+  name: string;
+  startedAt: number;
+  endsAt: number;
+  durationDays: number;
+  /** Phần trăm RP giữ lại khi reset mùa (0..1, ví dụ 0.5 = giữ 50% RP + điểm nền) */
+  softResetRatio: number;
+  /** Điểm nền cộng sau soft-reset */
+  baseResetPoints: number;
+  autoReset: boolean;
+  rewards: SeasonRewardTier[];
+}
+
+export interface SeasonHistoryEntry {
+  seasonNumber: number;
+  name: string;
+  endedAt: number;
+  topPlayers: {
+    userId: string;
+    username: string;
+    rankPoints: number;
+    coinsAwarded: number;
+    ticketsAwarded: number;
+  }[];
+  totalPlayersRewarded: number;
+}
+
+export interface SeasonPublicState {
+  enabled: boolean;
+  seasonNumber: number;
+  name: string;
+  startedAt: number;
+  endsAt: number;
+  durationDays: number;
+  softResetRatio: number;
+  baseResetPoints: number;
+  autoReset: boolean;
+  rewards: SeasonRewardTier[];
+  history: SeasonHistoryEntry[];
 }
 
 export interface BuffInstance {
@@ -365,6 +463,8 @@ export interface RaidHudState {
   downedCount: number;
   revivesRemaining: number;
   teamDeaths: number;
+  coopPlayerCount?: number;
+  coopDifficultyMult?: number;
 }
 
 export interface HudSnapshot {
@@ -375,6 +475,7 @@ export interface HudSnapshot {
   localFighterIndex?: number;
   mode?: GameMode;
   onlineVariant?: 'standard' | 'raid_boss';
+  onlineQueueMode?: OnlineQueueMode;
   raidState?: RaidHudState | null;
   currentRound: number;
   totalRounds: number;
@@ -383,6 +484,8 @@ export interface HudSnapshot {
   weatherTransition: number;
   roundBanner: string | null;
   isMatchOver: boolean;
+  frameData?: TrainingFrameDataSnapshot | null;
+  netcodeStats?: NetcodeStats | null;
 }
 
 export interface MatchResult {
@@ -393,6 +496,8 @@ export interface MatchResult {
   p2Rounds: number;
   mode: GameMode;
   onlineVariant?: 'standard' | 'raid_boss';
+  onlineQueueMode?: OnlineQueueMode;
+  rankDelta?: number;
   botDifficulty: BotDifficulty;
   /** Tổng số hiệp của trận (1 = Bo1, 3 = Bo3, 5 = Bo5...) — dùng để tính RP khi đấu Bot */
   totalRounds?: number;
@@ -570,6 +675,7 @@ export interface LeaderboardEntry {
   username: string;
   rankPoints: number;
   equippedTitle: string;
+  equippedNameplate?: string | null;
   score: number;
   scoreLabel: string;
   wins: number;
@@ -599,6 +705,7 @@ export interface PublicPlayerProfile {
   unlockedTitles: string[];
   showcaseSkins?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   recentMatches: RecentMatchSummary[];
 }
@@ -720,6 +827,7 @@ export interface SaveData {
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   equippedModelSwap?: string | null;
   ownedSkins: string[];
@@ -752,6 +860,7 @@ export interface RemoteInputPacket {
   actions: RemoteInputFlags;
   doubleTapDashDir?: -1 | 0 | 1;
   fighterIndex?: number;
+  clientTick?: number;
   isHeartbeat?: boolean;
 }
 
@@ -787,7 +896,17 @@ export type NetCombatEvent =
     }
   | { seq: number; kind: 'sfx'; sound: string }
   | { seq: number; kind: 'flash'; color: string; alpha: number }
-  | { seq: number; kind: 'shake'; intensity: number; duration: number };
+  | { seq: number; kind: 'shake'; intensity: number; duration: number }
+  | {
+      seq: number;
+      kind: 'finisher';
+      finisherKind: string;
+      x: number;
+      y: number;
+      victimIndex: number;
+      primary: string;
+      secondary: string;
+    };
 
 export interface NetFighterState {
   index: number;
@@ -881,6 +1000,12 @@ export interface NetFighterState {
   ryuGraniteChargeTimer?: number;
   ryuUnsatisfiedTimer?: number;
   ryuRageBeamTimer?: number;
+  hakariShutterTimer?: number;
+  hakariClampTimer?: number;
+  hakariClampBehindDir?: 1 | -1 | 0;
+  hakariPunchFxTimer?: number;
+  hakariKickTimer?: number;
+  hakariJackpotTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -1036,6 +1161,7 @@ export interface NetBattleSnapshot {
   raidTelegraphs?: NetRaidTelegraph[];
   raidPillars?: NetRaidPillar[];
   raidState?: RaidHudState | null;
+  ackSeqs?: number[];
   events: NetCombatEvent[];
 }
 
@@ -1066,6 +1192,7 @@ export interface OnlineRoomPlayer {
 
 export interface OnlineRoomRules {
   variant: 'standard' | 'raid_boss';
+  queueMode?: OnlineQueueMode;
   teamSize: OnlineTeamSize;
   mapId: string;
   roundTime: number;
@@ -1105,6 +1232,7 @@ export interface PublicRoomSummary {
   teamSize: OnlineTeamSize;
   status: 'waiting' | 'countdown' | 'playing' | 'ended';
   variant: OnlineRoomRules['variant'];
+  queueMode?: OnlineQueueMode;
   mapId: string;
 }
 

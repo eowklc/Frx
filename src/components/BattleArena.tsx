@@ -31,7 +31,12 @@ import { getCharacterById } from '../game/characters';
 import { getCosmeticById } from '../game/cosmetics';
 import { RAID_BOSS_ID, RAID_BOSS_PHASE_SKILLS } from '../game/raidBoss';
 import { getBossAttemptsLeft } from '../game/bossDaily';
-import { getBossWinRankPoints, getBotWinRankPoints } from '../game/ranks';
+import {
+  getBossLossRankPoints,
+  getBossWinRankPoints,
+  getBotLossRankPoints,
+  getBotWinRankPoints,
+} from '../game/ranks';
 import { formatKeyCode } from '../game/storage';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
@@ -56,6 +61,8 @@ import {
   RemoteInputFlags,
   SaveData,
   TouchControlsSettings,
+  TrainingDummyBehavior,
+  TrainingOptions,
 } from '../game/types';
 
 interface BattleArenaProps {
@@ -158,6 +165,31 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const [practiceToolsOpen, setPracticeToolsOpen] = useState<boolean | null>(null);
+  const [trainingOpts, setTrainingOpts] = useState<TrainingOptions>({
+    showHitboxes: false,
+    showFrameData: true,
+    dummyBehavior: 'idle',
+    autoRegenHp: true,
+    infiniteRage: false,
+    noCooldowns: false,
+  });
+  const [finisherCooldown, setFinisherCooldown] = useState(false);
+  const [finisherNotice, setFinisherNotice] = useState<string | null>(null);
+  const updateTrainingOpt = (patch: Partial<TrainingOptions>) => {
+    setTrainingOpts((prev) => {
+      const next = { ...prev, ...patch };
+      engineRef.current?.setTrainingOptions(patch);
+      return next;
+    });
+  };
+  const triggerMyFinisher = () => {
+    if (finisherCooldown) return;
+    const fxId = saveData.equippedVictoryEffect || 'victory_gold_fireworks';
+    onlineClient.triggerFinisher(fxId);
+    engineRef.current?.triggerOnlineFinisherById(fxId);
+    setFinisherCooldown(true);
+    setTimeout(() => setFinisherCooldown(false), 2600);
+  };
   const centerHudRef = useRef<HTMLDivElement | null>(null);
   const centerHudFadedRef = useRef(false);
   const [centerHudFaded, setCenterHudFaded] = useState(false);
@@ -228,6 +260,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 { label: 'Sự kiện x2 Coin Boost', amount: result.coinsEarned },
               ],
             };
+          }
+          const endWinTeam =
+            finalResult.winnerTeam ??
+            (finalResult.winner === 'p1' ? 0 : finalResult.winner === 'p2' ? 1 : 'draw');
+          if (endWinTeam === localTeam && config.p1VictoryEffect) {
+            const vCos = getCosmeticById(config.p1VictoryEffect);
+            if (vCos?.victoryKind === 'blue_lightning') {
+              soundEngine.playFinisherSfx('blue_lightning');
+            }
           }
           setMatchResult(finalResult);
           onFinishSave(finalResult);
@@ -300,6 +341,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           engine?.applyAuthoritativeMatchResult(res);
         })
       );
+      unsubs.push(
+        onlineClient.onEvent<{
+          memberId: string;
+          name: string;
+          team: number;
+          victoryEffectId: string;
+        }>('battle:finisher', (ev) => {
+          engine?.triggerOnlineFinisherById(ev.victoryEffectId);
+          setFinisherNotice(`${ev.name} kích hoạt kết liễu!`);
+          setTimeout(() => setFinisherNotice(null), 2600);
+        })
+      );
 
       if (isOnlinePlayer) {
         const flushLocalInput = (forceHeartbeat = false) => {
@@ -318,8 +371,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
             prevActions = { ...actions };
             lastSentAt = now;
+            const nextSeq = ++seq;
+            engine?.setLocalInputSeq(nextSeq, onlineClient.getState().pingMs);
             onlineClient.sendInput({
-              seq: ++seq,
+              seq: nextSeq,
               actions,
               doubleTapDashDir,
               fighterIndex: config.localPlayerIndex,
@@ -787,9 +842,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               )}
               {hud.mode === 'practice' && practiceToolsVisible && (
                 <div
-                  className={`pointer-events-auto flex items-center gap-1 flex-wrap justify-center ${
+                  className={`pointer-events-auto flex items-center gap-1 flex-wrap justify-center max-w-[92vw] sm:max-w-xl bg-[#141824]/92 p-1.5 rounded-lg border border-slate-700/80 shadow-lg ${
                     compactHud
-                      ? `absolute top-full mt-1 z-30 bg-[#141824]/95 p-1 rounded border border-slate-700 shadow-lg ${
+                      ? `absolute top-full mt-1 z-30 ${
                         slimHud ? 'left-0' : 'left-1/2 -translate-x-1/2'
                       }`
                       : ''
@@ -808,6 +863,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </button>
                   <button
                     onClick={() => {
+                      soundEngine.playSfx('click');
+                      engineRef.current?.resetPracticePositions();
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px] font-bold whitespace-nowrap"
+                  >
+                    Reset Vị Trí
+                  </button>
+                  <button
+                    onClick={() => {
                       soundEngine.playSfx('rage');
                       engineRef.current?.fillPracticeRage();
                     }}
@@ -817,6 +881,91 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     <Zap className="w-3 h-3" />
                     Max Nộ / 0 CD
                   </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      updateTrainingOpt({ showHitboxes: !trainingOpts.showHitboxes });
+                    }}
+                    className={`px-2 py-1 rounded border text-[10px] font-bold whitespace-nowrap ${
+                      trainingOpts.showHitboxes
+                        ? 'bg-rose-600/30 border-rose-400 text-rose-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Hitbox: {trainingOpts.showHitboxes ? 'BẬT' : 'TẮT'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      updateTrainingOpt({ showFrameData: !trainingOpts.showFrameData });
+                    }}
+                    className={`px-2 py-1 rounded border text-[10px] font-bold whitespace-nowrap ${
+                      trainingOpts.showFrameData
+                        ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Frame Data
+                  </button>
+                  <select
+                    value={trainingOpts.dummyBehavior}
+                    onChange={(e) =>
+                      updateTrainingOpt({ dummyBehavior: e.target.value as TrainingDummyBehavior })
+                    }
+                    className="px-1.5 py-1 rounded bg-[#0B0D14] border border-slate-700 text-[10px] font-semibold text-slate-200 outline-none"
+                    title="Hành vi Dummy"
+                  >
+                    <option value="idle">Dummy: Đứng yên</option>
+                    <option value="stand_block">Dummy: Tự đỡ đòn</option>
+                    <option value="auto_jump">Dummy: Tự nhảy</option>
+                    <option value="strafe">Dummy: Di chuyển</option>
+                    <option value="attack_spam">Dummy: Đánh liên tục</option>
+                    <option value="ai_normal">Dummy: AI Thường</option>
+                    <option value="ai_expert">Dummy: AI Cao thủ</option>
+                  </select>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.autoRegenHp}
+                      onChange={(e) => updateTrainingOpt({ autoRegenHp: e.target.checked })}
+                    />
+                    Tự hồi HP
+                  </label>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.infiniteRage}
+                      onChange={(e) => updateTrainingOpt({ infiniteRage: e.target.checked })}
+                    />
+                    Vô hạn Nộ
+                  </label>
+                  <label className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={trainingOpts.noCooldowns}
+                      onChange={(e) => updateTrainingOpt({ noCooldowns: e.target.checked })}
+                    />
+                    0 CD
+                  </label>
+                </div>
+              )}
+              {hud.mode === 'practice' && trainingOpts.showFrameData && hud.frameData && (
+                <div className="pointer-events-none fixed bottom-3 left-3 z-20 bg-[#0B0D14]/90 border border-sky-500/40 rounded-lg px-2.5 py-1.5 text-[10px] font-mono-num text-slate-200 shadow-lg space-y-0.5 hidden sm:block">
+                  <div className="font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between gap-3">
+                    <span>{hud.frameData.lastMoveName}</span>
+                    <span className="text-amber-300">{hud.frameData.lastMoveDamage > 0 ? `${hud.frameData.lastMoveDamage} DMG` : `${hud.frameData.distancePx}px`}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-300">
+                    <span>S:{hud.frameData.startupFrames}f</span>
+                    <span>A:{hud.frameData.activeFrames}f</span>
+                    <span>R:{hud.frameData.recoveryFrames}f</span>
+                    <span className={hud.frameData.frameAdvantage >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      Adv:{hud.frameData.frameAdvantage >= 0 ? `+${hud.frameData.frameAdvantage}` : hud.frameData.frameAdvantage}
+                    </span>
+                    <span className="text-slate-400">
+                      Box:{hud.frameData.activeHitboxCount}
+                    </span>
+                  </div>
                 </div>
               )}
           </>
@@ -850,6 +999,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         : 'RECONNECTING'}
                     </button>
                   )}
+                  {isOnlineGuest && hud.netcodeStats && (
+                    <div
+                      title="Rollback Netcode: số lần sửa lệch / khung dự đoán"
+                      className={`px-1.5 py-0.5 rounded border border-indigo-500/40 bg-indigo-950/70 text-indigo-200 font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      }`}
+                    >
+                      RB:{hud.netcodeStats.rollbacks} · P:{hud.netcodeStats.predictedFrames}f
+                    </div>
+                  )}
                   {settings.showFps && (
                     <div
                       className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
@@ -875,9 +1034,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   KHÁN GIẢ LIVE
                 </div>
               )}
-              {hud.mode === 'boss' && (
+              {hud.onlineQueueMode && isOnline && (
+                <div
+                  className={`px-2 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold whitespace-nowrap ${
+                    hud.onlineQueueMode === 'ranked'
+                      ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                      : 'bg-slate-900/90 border-slate-600 text-slate-300'
+                  }`}
+                >
+                  {hud.onlineQueueMode === 'ranked' ? 'RANKED' : 'UNRANKED'}
+                </div>
+              )}
+              {finisherNotice && (
+                <div className="px-2 py-0.5 rounded bg-fuchsia-950/90 border border-fuchsia-400/70 text-[10px] font-bold text-fuchsia-200 whitespace-nowrap animate-pulse">
+                  {finisherNotice}
+                </div>
+              )}
+              {(hud.mode === 'boss' || hud.raidState?.isCoopRaid) && (
                 <div className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-[9px] sm:text-[10px] font-bold text-orange-200 whitespace-nowrap">
-                  BOSS · x2 HP/DMG
+                  {hud.raidState?.isCoopRaid
+                    ? `CO-OP BOSS · x${hud.raidState.coopDifficultyMult ?? 2} (${hud.raidState.coopPlayerCount ?? 2}P)`
+                    : 'BOSS · x2 HP/DMG'}
                 </div>
               )}
           </>
@@ -1545,6 +1722,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {hud.raidState.isCoopRaid && (
                   <>
                     <span className="text-slate-600">·</span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/70 text-orange-200 font-bold">
+                      Độ khó x{hud.raidState.coopDifficultyMult ?? 2} ({hud.raidState.coopPlayerCount ?? 2} người)
+                    </span>
+                    <span className="text-slate-600">·</span>
                     <span className="text-rose-300 font-semibold">
                       Mục tiêu: <strong className="text-white">{hud.raidState.aggroTargetName}</strong>
                     </span>
@@ -2101,7 +2282,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     backgroundColor: `${victoryCosmetic.primaryColor}18`,
                   }}
                 >
-                  Hiệu ứng thắng: {victoryCosmetic.name}
+                  {victoryCosmetic.victoryKind === 'blue_lightning' ? 'Hiệu ứng thắng' : 'Hiệu ứng kết liễu'}: {victoryCosmetic.name.replace(/^Kết Liễu:\s*/i, '')}
                 </div>
               )}
               <div className="text-xs uppercase tracking-widest text-slate-400">
@@ -2218,6 +2399,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 </div>
               )}
+              {matchResult.mode === 'boss' && matchResult.winner === 'p2' && (
+                <div className="text-xs font-bold text-rose-400">
+                  {getBossLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds)} RP
+                  <span className="font-normal text-slate-400">
+                    {' '}
+                    (Thua Boss {String(matchResult.botDifficulty).toUpperCase()}
+                    {(matchResult.totalRounds ?? 1) >= 4 ? ` · Bo${matchResult.totalRounds}` : ''})
+                  </span>
+                </div>
+              )}
               {matchResult.mode === 'vs_bot' &&
                 matchResult.winner === 'p1' &&
                 getBotWinRankPoints(matchResult.botDifficulty, matchResult.totalRounds) > 0 && (
@@ -2227,6 +2418,34 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       {' '}
                       (Thắng Bot {String(matchResult.botDifficulty).toUpperCase()} · Bo{matchResult.totalRounds ?? 3})
                     </span>
+                  </div>
+                )}
+              {matchResult.mode === 'vs_bot' &&
+                matchResult.winner === 'p2' &&
+                getBotLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds) < 0 && (
+                  <div className="text-xs font-bold text-rose-400">
+                    {getBotLossRankPoints(matchResult.botDifficulty, matchResult.totalRounds)} RP
+                    <span className="font-normal text-slate-400">
+                      {' '}
+                      (Thua Bot {String(matchResult.botDifficulty).toUpperCase()} · Bo{matchResult.totalRounds ?? 3})
+                    </span>
+                  </div>
+                )}
+              {(matchResult.mode === 'online_host' || matchResult.mode === 'online_guest') &&
+                matchResult.onlineQueueMode === 'ranked' &&
+                typeof matchResult.rankDelta === 'number' && (
+                  <div
+                    className={`text-xs font-bold font-mono-num ${
+                      matchResult.rankDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    RANKED: {matchResult.rankDelta >= 0 ? `+${matchResult.rankDelta}` : matchResult.rankDelta} RP
+                  </div>
+                )}
+              {(matchResult.mode === 'online_host' || matchResult.mode === 'online_guest') &&
+                matchResult.onlineQueueMode === 'unranked' && (
+                  <div className="text-xs font-semibold text-slate-400">
+                    UNRANKED: Không cộng/trừ điểm RP
                   </div>
                 )}
               {matchResult.unlockedAchievements.length > 0 && (
@@ -2322,6 +2541,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       </span>
                     )}
                   </button>
+                  {isOnlinePlayer && (
+                    <button
+                      type="button"
+                      disabled={finisherCooldown}
+                      onClick={triggerMyFinisher}
+                      className="px-4 py-3 bg-fuchsia-600/25 hover:bg-fuchsia-600/40 disabled:opacity-50 border border-fuchsia-400/60 text-fuchsia-200 font-display text-lg font-bold uppercase rounded-lg flex items-center justify-center gap-2"
+                      title="Cả người thắng lẫn người thua đều có thể kích hoạt hiệu ứng kết liễu!"
+                    >
+                      <Star className="w-4 h-4" />
+                      {finisherCooldown ? 'Đang kích hoạt...' : 'Hiệu ứng kết liễu'}
+                    </button>
+                  )}
                   {isOnlineHost ? (
                     <button
                       onClick={() => {

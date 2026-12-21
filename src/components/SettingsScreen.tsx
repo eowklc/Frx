@@ -193,6 +193,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               { key: 'showFps', label: 'Hiển thị FPS trong trận (FPS Counter)' },
               { key: 'showWeatherChip', label: 'Hiện biểu tượng Thời tiết trên HUD', defaultOn: true },
               { key: 'hudAutoFade', label: 'HUD giữa tự mờ khi nhân vật đến gần', defaultOn: true },
+              { key: 'buttonClickFx', label: 'Hiệu ứng khi bấm nút (Nhấn & sóng sáng)', defaultOn: true },
             ].map((item) => {
               const k = item.key as keyof GameSettings;
               return (

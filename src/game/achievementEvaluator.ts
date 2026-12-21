@@ -37,10 +37,8 @@ function collectRewards(
     if (!def) continue;
     existingUnlocked.add(id);
     newlyUnlocked.push(id);
-    if (!def.exclusiveReward) {
-      coinsReward += Math.max(0, def.reward || 0);
-      ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
-    }
+    coinsReward += Math.max(0, def.reward || 0);
+    ticketsReward += Math.max(0, Math.min(8, def.ticketReward || 0));
     if (def.titleRewardId && !titleRewards.includes(def.titleRewardId)) {
       titleRewards.push(def.titleRewardId);
     }
@@ -78,7 +76,7 @@ export function evaluateCollectionAchievements(
   }
   if (ownedShopCosmeticsCount >= 5) qualified.push('ach_cosmetic_5');
   if (ownedShopCosmeticsCount >= 15) qualified.push('ach_cosmetic_15');
-  if (SHOP_COSMETIC_IDS.length > 0 && ownedShopCosmeticsCount >= SHOP_COSMETIC_IDS.length) {
+  if (SHOP_COSMETIC_IDS.length > 0 && ownedShopCosmeticsCount >= Math.min(30, SHOP_COSMETIC_IDS.length)) {
     qualified.push('ach_all_30_cosmetics');
   }
 

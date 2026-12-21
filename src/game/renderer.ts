@@ -1,9 +1,11 @@
 import { DynamicCamera } from './camera';
 import { getCosmeticById } from './cosmetics';
-import { drawFinisherFx, FinisherFxState, isVictimHidden } from './finisherFx';
+import { drawFinisherFx, FinisherFxState, getVictimTransform, isVictimHidden } from './finisherFx';
 import { FighterEntity } from './fighterModel';
-import { getPlatformDynamicX } from './maps';
 import { GroundZone, MinionEntity, ParticlePool, Projectile } from './particles';
+import { drawTrainingDebugOverlay } from './systems/renderDebug';
+import { WeatherEffectRenderer } from './systems/renderEffects';
+import { drawVinesSystem, drawWorldStageSystem } from './systems/renderWorld';
 import {
   CharacterSkinDef,
   FighterAnimState,
@@ -15,18 +17,8 @@ import {
   WeatherType,
 } from './types';
 
-interface WeatherDrop {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  len: number;
-  size: number;
-}
-
 export class GameRenderer {
-  private weatherDrops: WeatherDrop[] = [];
-  private weatherInitFor: string | null = null;
+  private weatherRenderer = new WeatherEffectRenderer();
   private activeBeamFighters: FighterEntity[] = [];
   private cachedCtx: CanvasRenderingContext2D | null = null;
   private cachedSkyKey = '';
@@ -37,30 +29,6 @@ export class GameRenderer {
   private cachedShrineGrad: CanvasGradient | null = null;
   private cachedPlanetKey = '';
   private cachedPlanetGrad: CanvasGradient | null = null;
-  private cachedFogKey = '';
-  private cachedFogGrad: CanvasGradient | null = null;
-
-  private ensureWeatherDrops(weather: WeatherType, w: number, h: number, quality: GraphicsQuality): void {
-    const key = `${weather}:${quality}`;
-    if (this.weatherInitFor === key && this.weatherDrops.length > 0) return;
-    this.weatherInitFor = key;
-    const density = quality === 'low' || quality === 'potato' ? 0 : quality === 'medium' ? 0.5 : 1.0;
-    let count = 0;
-    if (weather === 'rain' || weather === 'thunderstorm') count = Math.round(130 * density);
-    else if (weather === 'snow') count = Math.round(85 * density);
-    else if (weather === 'blizzard') count = Math.round(160 * density);
-    else if (weather === 'sandstorm') count = Math.round(120 * density);
-    else if (weather === 'heatwave') count = Math.round(35 * density);
-
-    this.weatherDrops = Array.from({ length: count }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: 0,
-      vy: 0,
-      len: 8 + Math.random() * 14,
-      size: 2 + Math.random() * 3.5,
-    }));
-  }
 
   public renderBattle(
     ctx: CanvasRenderingContext2D,
@@ -84,7 +52,8 @@ export class GameRenderer {
     raidTelegraphs: RaidTelegraphWarning[] = [],
     raidPillars: RaidPillarEntity[] = [],
     raidMarkedTargetIndex: number | null = null,
-    finisherFx: FinisherFxState | null = null
+    finisherFx: FinisherFxState | null = null,
+    showHitboxes = false
   ): void {
     if (viewportW <= 0 || viewportH <= 0 || !Number.isFinite(camera.zoom) || camera.zoom <= 0) {
       return;
@@ -100,7 +69,7 @@ export class GameRenderer {
       this.cachedVoidKey = '';
       this.cachedShrineKey = '';
       this.cachedPlanetKey = '';
-      this.cachedFogKey = '';
+      this.weatherRenderer.resetCache();
     }
 
     ctx.save();
@@ -367,7 +336,7 @@ export class GameRenderer {
     let redSlotNum = 0;
     let blueSlotNum = 0;
     for (const f of fighters) {
-      if (finisherFx && isVictimHidden(finisherFx, f.index)) continue; // ảo thuật gia đã làm nạn nhân biến mất
+      if (finisherFx && isVictimHidden(finisherFx, f.index)) continue; // ảo thuật gia / hư không / thiên đường đã cuốn nạn nhân đi
       let tag: string;
       if (isTeamMatch) {
         const slot = f.team === 0 ? ++redSlotNum : ++blueSlotNum;
@@ -375,16 +344,46 @@ export class GameRenderer {
       } else {
         tag = f.playerName ? f.playerName.slice(0, 10) : (f.index === 0 ? 'P1' : p2Tag);
       }
-      this.drawFighter(
-        ctx,
-        f,
-        time,
-        tag,
-        isBotMode,
-        isMinimalFx,
-        raidMarkedTargetIndex === f.index,
-        isMedium
-      );
+      const victimTx = finisherFx ? getVictimTransform(finisherFx, f.index) : null;
+      if (victimTx) {
+        const pivotX = f.x;
+        const pivotY = f.y - f.height * 0.45;
+        ctx.save();
+        ctx.globalAlpha = victimTx.alpha;
+        ctx.translate(pivotX + victimTx.dx, pivotY + victimTx.dy);
+        ctx.rotate(victimTx.rotation);
+        ctx.scale(victimTx.scale, victimTx.scale);
+        ctx.translate(-pivotX, -pivotY);
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+        if (victimTx.glowColor && victimTx.glowAlpha && victimTx.glowAlpha > 0.02) {
+          ctx.globalAlpha = victimTx.glowAlpha * victimTx.alpha;
+          ctx.fillStyle = victimTx.glowColor;
+          ctx.beginPath();
+          ctx.ellipse(pivotX, pivotY, 36, 52, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        this.drawFighter(
+          ctx,
+          f,
+          time,
+          tag,
+          isBotMode,
+          isMinimalFx,
+          raidMarkedTargetIndex === f.index,
+          isMedium
+        );
+      }
     }
 
     // 7b. Dr. Strange 9-Illusion Multiverse Sequence & Kashimo 3 Electric Orb Auto-Aim Beams
@@ -501,6 +500,11 @@ export class GameRenderer {
 
     // 11b. Hiệu ứng kết liễu (sét / confeti / bươm bướm / ảo thuật gia)
     if (finisherFx) drawFinisherFx(ctx, finisherFx, quality);
+
+    // 11c. Advanced Training Mode Hitbox / Hurtbox Debug Overlay
+    if (showHitboxes) {
+      drawTrainingDebugOverlay(ctx, fighters, pool.projectiles, map.groundY);
+    }
 
     ctx.restore(); // End world camera transform
 
@@ -734,157 +738,7 @@ export class GameRenderer {
     platformBrokenTimers: number[] = [],
     isPotato = false
   ): void {
-    // Ground body
-    ctx.fillStyle = map.groundColor;
-    ctx.fillRect(0, map.groundY, map.worldWidth, map.worldHeight - map.groundY + 400);
-
-    // Top trim strip
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, map.groundY, map.worldWidth, 7);
-
-    // Subtle ground grid / floor markings (skipped in potato mode)
-    if (!isPotato) {
-      if (map.theme === 'training') {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-        for (let gx = 100; gx < map.worldWidth; gx += 100) {
-          const isMajor = gx % 200 === 0;
-          ctx.fillRect(gx - 1, map.groundY + 7, 2, isMajor ? 18 : 10);
-        }
-      } else {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-        for (let gx = 80; gx < map.worldWidth; gx += 160) {
-          ctx.fillRect(gx, map.groundY + 14, 70, 5);
-        }
-      }
-    }
-
-    // Arena Boundary Pillars
-    ctx.fillStyle = map.groundTrim;
-    ctx.fillRect(0, 120, 14, map.groundY - 120);
-    ctx.fillRect(map.worldWidth - 14, 120, 14, map.groundY - 120);
-
-    // Volcano lava glow beneath ground edge
-    if (!isPotato && map.theme === 'volcano') {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.35 + Math.sin(time * 4) * 0.12})`;
-      ctx.fillRect(0, map.groundY + 40, map.worldWidth, 24);
-    }
-
-    // Platforms (distinct, high-contrast standable ledges + special exclusive platforms!)
-    for (let i = 0; i < map.platforms.length; i++) {
-      const plat = map.platforms[i];
-      const platX = getPlatformDynamicX(plat, time);
-      const brokenLeft = platformBrokenTimers[i] || 0;
-
-      // Guide rail behind moving platforms
-      if (!isPotato && plat.kind === 'moving' && plat.moveRangeX) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.32)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(plat.x - plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.lineTo(plat.x + plat.w + plat.moveRangeX, plat.y + plat.h * 0.5);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-
-      if (brokenLeft > 0) {
-        const progress = Math.max(0, Math.min(1, 1 - brokenLeft / 10));
-        ctx.save();
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([7, 6]);
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-        ctx.fillRect(platX, plat.y, plat.w * progress, plat.h);
-        if (!isPotato) {
-          ctx.fillStyle = '#E879F9';
-          ctx.font = '700 12px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(`HỒI PHỤC ${brokenLeft.toFixed(1)}s`, platX + plat.w * 0.5, plat.y - 6);
-        }
-        ctx.restore();
-        continue;
-      }
-
-      if (!isPotato && plat.kind !== 'moving') {
-        if (map.theme === 'space' || map.theme === 'city' || map.theme === 'sky_temple' || map.theme === 'cyber_rail') {
-          ctx.fillStyle = `${map.accentColor}26`;
-          ctx.fillRect(platX + 18, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 28, plat.y + plat.h, 10, map.groundY - (plat.y + plat.h));
-        } else {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-          ctx.fillRect(platX + 22, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-          ctx.fillRect(platX + plat.w - 36, plat.y + plat.h, 14, map.groundY - (plat.y + plat.h));
-        }
-      }
-
-      // Platform deck body
-      ctx.fillStyle =
-        plat.kind === 'bounce'
-          ? '#FEF08A'
-          : plat.kind === 'moving'
-            ? '#0E7490'
-            : plat.kind === 'conveyor'
-              ? '#31102F'
-              : plat.isMetallic
-                ? '#334155'
-                : map.groundColor;
-      ctx.fillRect(platX, plat.y, plat.w, plat.h);
-
-      // Bright top surface strip
-      ctx.fillStyle =
-        plat.kind === 'bounce'
-          ? '#FACC15'
-          : plat.kind === 'moving'
-            ? '#22D3EE'
-            : plat.kind === 'conveyor'
-              ? '#F97316'
-              : map.groundTrim;
-      ctx.fillRect(platX, plat.y, plat.w, 6);
-
-      if (!isPotato) {
-        if (plat.kind === 'bounce') {
-          // Animated golden spring arcs + upward arrows
-          const lift = Math.abs(Math.sin(time * 5.5)) * 5;
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2.5;
-          for (let ax = platX + 26; ax < platX + plat.w - 16; ax += 36) {
-            ctx.beginPath();
-            ctx.moveTo(ax - 7, plat.y - 4 - lift);
-            ctx.lineTo(ax, plat.y - 11 - lift);
-            ctx.lineTo(ax + 7, plat.y - 4 - lift);
-            ctx.stroke();
-          }
-        } else if (plat.kind === 'conveyor' && plat.conveyorSpeed) {
-          // Animated directional belt chevrons
-          const dir = plat.conveyorSpeed >= 0 ? 1 : -1;
-          const shift = ((time * Math.abs(plat.conveyorSpeed) * 0.45) % 24) * dir;
-          ctx.strokeStyle = '#FB923C';
-          ctx.lineWidth = 2.4;
-          for (let bx = platX + 16; bx < platX + plat.w - 16; bx += 24) {
-            const cx = platX + ((((bx - platX + shift) % Math.max(24, plat.w - 20)) + Math.max(24, plat.w - 20)) % Math.max(24, plat.w - 20));
-            ctx.beginPath();
-            ctx.moveTo(cx - dir * 5, plat.y + 8);
-            ctx.lineTo(cx + dir * 4, plat.y + plat.h * 0.5 + 2);
-            ctx.lineTo(cx - dir * 5, plat.y + plat.h - 4);
-            ctx.stroke();
-          }
-        } else if (plat.kind === 'moving') {
-          // Thruster hover glow underneath
-          ctx.fillStyle = 'rgba(34, 211, 238, 0.5)';
-          ctx.beginPath();
-          ctx.ellipse(platX + 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.ellipse(platX + plat.w - 24, plat.y + plat.h + 4, 14, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(platX, plat.y, plat.w, plat.h);
-      }
-    }
+    drawWorldStageSystem(ctx, map, time, platformBrokenTimers, isPotato);
   }
 
   private drawVines(
@@ -893,62 +747,7 @@ export class GameRenderer {
     time: number,
     vineStates: { angle: number; angularVel?: number }[]
   ): void {
-    const vines = map.vines;
-    if (!vines || vines.length === 0) return;
-
-    ctx.save();
-    for (let i = 0; i < vines.length; i++) {
-      const v = vines[i];
-      const angle = vineStates[i]?.angle ?? Math.sin(time * 1.3 + i * 1.4) * 0.08;
-      const tipX = v.anchorX + Math.sin(angle) * v.length;
-      const tipY = v.anchorY + Math.cos(angle) * v.length;
-
-      // Canopy anchor cluster
-      ctx.fillStyle = '#064E3B';
-      ctx.beginPath();
-      ctx.arc(v.anchorX, v.anchorY, 16, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Main vine rope
-      ctx.strokeStyle = '#15803D';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(v.anchorX, v.anchorY);
-      ctx.quadraticCurveTo(
-        (v.anchorX + tipX) * 0.5 - Math.sin(angle) * 14,
-        (v.anchorY + tipY) * 0.5,
-        tipX,
-        tipY
-      );
-      ctx.stroke();
-
-      ctx.strokeStyle = '#4ADE80';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Leaves along the vine
-      for (let l = 1; l <= 4; l++) {
-        const t = l / 5;
-        const lx = v.anchorX + (tipX - v.anchorX) * t;
-        const ly = v.anchorY + (tipY - v.anchorY) * t;
-        const side = l % 2 === 0 ? 1 : -1;
-        ctx.fillStyle = l % 2 === 0 ? '#22C55E' : '#16A34A';
-        ctx.beginPath();
-        ctx.ellipse(lx + side * 8, ly, 8, 4, side * 0.5 + angle, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Grab loop at tip
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.25)';
-      ctx.strokeStyle = '#86EFAC';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
+    drawVinesSystem(ctx, map, time, vineStates);
   }
 
   private drawGroundZone(ctx: CanvasRenderingContext2D, z: GroundZone, time: number): void {
@@ -1661,6 +1460,37 @@ export class GameRenderer {
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.ellipse(len * 0.12, 0, len * 0.65, pr.radius * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'hakari_steel_ball') {
+      ctx.rotate(pr.angle || time * 20);
+      const r = pr.radius;
+      // Motion glint ring
+      ctx.strokeStyle = 'rgba(134, 239, 172, 0.72)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.stroke();
+      // Metallic steel sphere body
+      const grad = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.12, 0, 0, r);
+      grad.addColorStop(0, '#F8FAFC');
+      grad.addColorStop(0.45, '#94A3B8');
+      grad.addColorStop(1, '#334155');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle light-green pachinko seam glint
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.65, -0.7, 0.7);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.32, Math.max(1.5, r * 0.24), 0, Math.PI * 2);
       ctx.fill();
     } else if (pr.kind === 'pan_boomerang') {
       ctx.rotate(time * 18);
@@ -2871,6 +2701,134 @@ export class GameRenderer {
             ctx.stroke();
           }
         }
+      }
+
+      // Hakari Kinji active VFX: Idle Death Gamble light-green aura, compressed punch burst, Jackpot regen ring
+      if (f.def.id === 'hakari') {
+        if (f.isRageActive) {
+          ctx.save();
+          const pulse = 1 + Math.sin(time * 14) * 0.08;
+          const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 60 * pulse);
+          auraGrad.addColorStop(0, 'rgba(134, 239, 172, 0.34)');
+          auraGrad.addColorStop(0.6, 'rgba(74, 222, 128, 0.2)');
+          auraGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -48, 60 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          const hakariRingColor =
+            f.skinDef && !f.skinDef.useDefaultModel ? f.skinDef.auraColor : '#86EFAC';
+          ctx.strokeStyle = hakariRingColor;
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 46 * pulse, time * 4, time * 4 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.hakariPunchFxTimer > 0) {
+          const tNorm = Math.min(1, f.hakariPunchFxTimer / 0.28);
+          ctx.save();
+          ctx.fillStyle = `rgba(134, 239, 172, ${0.45 * tNorm})`;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(14, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 - 18 * tNorm);
+          ctx.lineTo(86 + (1 - tNorm) * 32, -52);
+          ctx.lineTo(74 + (1 - tNorm) * 28, -52 + 18 * tNorm);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(16, -52);
+          ctx.lineTo(80 + (1 - tNorm) * 28, -52);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (f.hakariJackpotTimer > 0) {
+          ctx.save();
+          const jpPulse = 1 + Math.sin(time * 10) * 0.06;
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(0, -10, 40 * jpPulse, 11 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#DCFCE7';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, -76, 30 * jpPulse, 7 * jpPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Hakari Shutter Doors defensive shield (normal C1)
+      if (f.hakariShutterTimer > 0) {
+        const drawShutterDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          // Horizontal metallic shutter slats
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 1.6;
+          for (let sy = -h + 10; sy < -6; sy += 9) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          // Glowing green hazard trim strip
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 3, w - 4, 4);
+        };
+        ctx.save();
+        drawShutterDoor(28, 12, 86);
+        drawShutterDoor(-28, 12, 86);
+        ctx.restore();
+      }
+
+      // Hakari clamping shutter doors on ANY enemy (normal C3 clamp both sides; Rage C2 both doors stacked behind target in world coords)
+      if (f.hakariClampTimer > 0) {
+        ctx.save();
+        ctx.scale(f.facing, 1); // un-flip so hakariClampBehindDir aligns with world X
+        const drawClampDoor = (dx: number, w: number, h: number) => {
+          ctx.fillStyle = 'rgba(71, 85, 105, 0.92)';
+          ctx.strokeStyle = '#4ADE80';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(dx - w / 2, -h, w, h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 1.8;
+          for (let sy = -h + 10; sy < -6; sy += 10) {
+            ctx.beginPath();
+            ctx.moveTo(dx - w / 2 + 2, sy);
+            ctx.lineTo(dx + w / 2 - 2, sy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#86EFAC';
+          ctx.fillRect(dx - w / 2 + 2, -h + 4, w - 4, 4);
+        };
+        if (f.hakariClampBehindDir === 1 || f.hakariClampBehindDir === -1) {
+          // Rage C2: Two shutter doors stacked behind enemy blocking their flight path
+          const dir = f.hakariClampBehindDir;
+          drawClampDoor(dir * 26, 12, 96);
+          drawClampDoor(dir * 42, 12, 96);
+        } else {
+          // Normal C3: Shutters clamping tightly on both sides of enemy torso
+          drawClampDoor(-22, 12, 90);
+          drawClampDoor(22, 12, 90);
+        }
+        ctx.restore();
       }
 
       // Protective / Counter Overlays
@@ -5006,6 +4964,74 @@ export class GameRenderer {
         break;
       }
 
+      case 'hakari': {
+        // Kinji Hakari (Jujutsu Kaisen): supports custom skin palettes (Tokyo, Fever, Crimson Train, 777 Jackpot)
+        const isFever = sid === 'skin_hakari_fever';
+        const isCrimson = sid === 'skin_hakari_crimson';
+        const isJackpot = sid === 'skin_hakari_jackpot';
+
+        const legColor = ss || '#0F172A';
+        const shoeColor = isJackpot ? '#FACC15' : isCrimson ? '#9F1239' : isFever ? '#5B21B6' : '#334155';
+        const jacketColor = sp || '#1E293B';
+        const shirtColor = isFever ? '#FCE7F3' : isCrimson ? '#18181B' : isJackpot ? '#FEF9C3' : '#F8FAFC';
+        const energyColor = isRage ? (isJackpot ? '#FDE047' : sa || '#4ADE80') : sa || '#86EFAC';
+        const hairBase = isJackpot ? '#064E3B' : isCrimson ? '#450A0A' : isFever ? '#3B0764' : '#1E293B';
+        const hairTop = isJackpot ? '#FDE047' : isCrimson ? '#FB7185' : isFever ? '#F472B6' : '#FACC15';
+        const eyeGlow = isRage || isJackpot ? (isJackpot ? '#4ADE80' : sa || '#4ADE80') : isFever ? '#E879F9' : isCrimson ? '#FACC15' : '#0F172A';
+
+        drawLegs(legColor, shoeColor);
+        // Open Jujutsu jacket over shirt
+        drawTorso(35, 38, jacketColor);
+        ctx.fillStyle = shirtColor;
+        ctx.fillRect(-9, -62 + bob, 18, 25);
+        // Cursed energy lapel / Idle Death Gamble glow
+        ctx.fillStyle = energyColor;
+        ctx.fillRect(-11, -63 + bob, 3, 26);
+        ctx.fillRect(8, -63 + bob, 3, 26);
+        // Jackpot gold trim & emblem on legendary / crimson skins
+        if (isJackpot || isCrimson) {
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(-16, -63 + bob, 32, 3);
+          ctx.beginPath();
+          ctx.arc(0, -49 + bob, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Belt buckle
+        ctx.fillStyle = isJackpot ? '#FACC15' : '#94A3B8';
+        ctx.fillRect(-16, -37 + bob, 32, 5);
+        ctx.fillStyle = isRage ? energyColor : isJackpot ? '#4ADE80' : '#E2E8F0';
+        ctx.fillRect(-4, -38 + bob, 8, 7);
+
+        drawHead(14, '#FDE6C4', -2);
+        // Dark shaved/undercut hair base
+        ctx.fillStyle = hairBase;
+        ctx.fillRect(-13, -80 + bob, 25, 8);
+        // Iconic spiky hair tufts on top
+        ctx.fillStyle = hairTop;
+        ctx.strokeStyle = isJackpot ? '#4ADE80' : outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -77 + bob);
+        ctx.lineTo(-17, -89 + bob);
+        ctx.lineTo(-7, -84 + bob);
+        ctx.lineTo(-3, -95 + bob);
+        ctx.lineTo(5, -86 + bob);
+        ctx.lineTo(13, -93 + bob);
+        ctx.lineTo(18, -81 + bob);
+        ctx.lineTo(12, -76 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Confident smirk & glowing eyes
+        ctx.fillStyle = eyeGlow;
+        ctx.fillRect(4, -73 + bob, 5, 3);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(5, -66 + bob, 7, 2);
+        // Arms with cursed energy wrap
+        drawArm('#FDE6C4', energyColor);
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -5248,94 +5274,7 @@ export class GameRenderer {
     weather: WeatherType,
     quality: GraphicsQuality
   ): void {
-    if (quality === 'potato' || quality === 'low') return;
-    this.ensureWeatherDrops(weather, w, h, quality);
-
-    ctx.save();
-
-    // Fog / Blizzard / Sandstorm atmospheric tint
-    if (weather === 'fog') {
-      const fogKey = `${h}`;
-      if (this.cachedFogKey !== fogKey || !this.cachedFogGrad) {
-        const fogGrad = ctx.createLinearGradient(0, 0, 0, h);
-        fogGrad.addColorStop(0, 'rgba(148, 163, 184, 0.25)');
-        fogGrad.addColorStop(1, 'rgba(203, 213, 225, 0.45)');
-        this.cachedFogGrad = fogGrad;
-        this.cachedFogKey = fogKey;
-      }
-      ctx.fillStyle = this.cachedFogGrad;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'blizzard') {
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.24)';
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'sandstorm') {
-      ctx.fillStyle = 'rgba(217, 119, 6, 0.22)';
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'heatwave') {
-      ctx.fillStyle = `rgba(249, 115, 22, ${0.08 + Math.sin(time * 5) * 0.03})`;
-      ctx.fillRect(0, 0, w, h);
-    } else if (weather === 'thunderstorm') {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // Animate particles in screen space
-    for (const d of this.weatherDrops) {
-      if (weather === 'rain' || weather === 'thunderstorm') {
-        d.x -= 4.5;
-        d.y += 16;
-        if (d.y > h) {
-          d.y = -20;
-          d.x = Math.random() * (w + 120);
-        }
-        if (d.x < -20) d.x = w + 20;
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - 4, d.y + d.len);
-        ctx.stroke();
-      } else if (weather === 'snow') {
-        d.x += Math.sin(time * 2 + d.y * 0.02) * 0.9;
-        d.y += 2.2;
-        if (d.y > h) {
-          d.y = -10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === 'blizzard') {
-        d.x -= 11;
-        d.y += 4.5;
-        if (d.x < -10) d.x = w + 10;
-        if (d.y > h) d.y = -10;
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (weather === 'sandstorm') {
-        d.x += 13;
-        d.y += Math.sin(time * 5 + d.x * 0.02) * 1.5;
-        if (d.x > w + 10) d.x = -10;
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.55)';
-        ctx.fillRect(d.x, d.y, d.size * 2.5, d.size * 0.8);
-      } else if (weather === 'heatwave') {
-        d.y -= 1.8;
-        d.x += Math.sin(time * 3 + d.y * 0.05) * 0.7;
-        if (d.y < -10) {
-          d.y = h + 10;
-          d.x = Math.random() * w;
-        }
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size * 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
+    this.weatherRenderer.drawOverlay(ctx, w, h, time, weather, quality);
   }
 
   private drawRageCutin(
@@ -6080,6 +6019,36 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.ellipse(28, 0, 48, 10, 0, 0, Math.PI * 2);
         ctx.fill();
+        break;
+      }
+
+      case 'hakari': {
+        // Idle Death Gamble: green glowing pachinko shutter doors + "777" jackpot emblem
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.3)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 84, 0, Math.PI * 2);
+        ctx.fill();
+        // Left & right metallic shutter doors
+        for (const sx of [-38, 38]) {
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#86EFAC';
+          ctx.lineWidth = 4;
+          ctx.fillRect(sx - 18, -56, 36, 112);
+          ctx.strokeRect(sx - 18, -56, 36, 112);
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 3;
+          for (let sy = -42; sy <= 42; sy += 14) {
+            ctx.beginPath();
+            ctx.moveTo(sx - 15, sy);
+            ctx.lineTo(sx + 15, sy);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = '#86EFAC';
+        ctx.font = '900 38px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('777', 0, 2);
         break;
       }
 

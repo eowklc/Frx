@@ -28,6 +28,7 @@ import {
   getOwnedShopCosmeticsCount,
   SHOP_COSMETICS,
 } from '../game/cosmetics';
+import { NameplateArt } from './NameplateCard';
 import { ProfileFrameOverlay } from './ProfileFrameOverlay';
 import {
   ACCESSORIES,
@@ -75,6 +76,7 @@ interface ShopScreenProps {
   equippedP2: string[];
   ownedCosmetics?: string[];
   equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
   equippedVictoryEffect?: string | null;
   equippedModelSwap?: string | null;
   skinTickets: number;
@@ -176,6 +178,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   equippedP2,
   ownedCosmetics = [],
   equippedProfileFrame = null,
+  equippedNameplate = null,
   equippedVictoryEffect = null,
   equippedModelSwap = null,
   skinTickets,
@@ -931,7 +934,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 [
                   { id: 'all', label: 'Tất cả' },
                   { id: 'profile_frame', label: 'Khung hồ sơ' },
-                  { id: 'victory_effect', label: 'Hiệu ứng thắng' },
+                  { id: 'nameplate', label: 'Bảng tên' },
+                  { id: 'victory_effect', label: 'Hiệu ứng kết liễu' },
                   { id: 'model_swap', label: 'Đổi model' },
                 ] as const
               ).map((f) => (
@@ -955,15 +959,18 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               const owned = ownedCosmetics.includes(item.id);
               const equipped =
                 (item.category === 'profile_frame' && equippedProfileFrame === item.id) ||
+                (item.category === 'nameplate' && equippedNameplate === item.id) ||
                 (item.category === 'victory_effect' && equippedVictoryEffect === item.id) ||
                 (item.category === 'model_swap' && equippedModelSwap === item.id);
               const canAfford = !owned && coins >= item.price;
               const categoryLabel =
                 item.category === 'profile_frame'
                   ? 'Khung hồ sơ'
-                  : item.category === 'victory_effect'
-                    ? 'Hiệu ứng thắng'
-                    : 'Đổi model';
+                  : item.category === 'nameplate'
+                    ? 'Bảng tên'
+                    : item.category === 'victory_effect'
+                      ? (item.victoryKind === 'blue_lightning' ? 'Hiệu ứng thắng' : 'Hiệu ứng kết liễu')
+                      : 'Đổi model';
 
               return (
                 <div
@@ -984,17 +991,36 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         {item.exclusive ? 'Thành Tựu' : '0% PvP'}
                       </span>
                     </div>
-                    <div
-                      className={`relative overflow-hidden h-16 rounded-lg border flex items-center justify-center ${item.frameClass || 'border-slate-700'}`}
-                      style={{
-                        background: `linear-gradient(135deg, ${item.primaryColor}26, ${item.secondaryColor}40)`,
-                      }}
-                    >
-                      <ProfileFrameOverlay effect={item.discordEffect} compact />
-                      <span className="relative z-[2] font-display text-lg font-extrabold uppercase tracking-wider text-white drop-shadow">
-                        {item.frameBadge || item.name}
-                      </span>
-                    </div>
+                    {item.nameplateStyle ? (
+                      <div className="relative overflow-hidden h-16 rounded-lg border border-white/15 flex items-center gap-3 px-3.5 shadow-inner">
+                        <NameplateArt style={item.nameplateStyle} />
+                        <div className="relative z-[1] flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-xs font-extrabold text-white shrink-0 backdrop-blur-xs">
+                            FB
+                          </div>
+                          <div className="min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                            <div className="font-bold text-sm text-white truncate">
+                              {item.name.replace(/^Bảng Tên:\s*/i, '')}
+                            </div>
+                            <div className="text-[10px] text-white/80 font-semibold">
+                              Xem trước bảng tên
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        className={`relative overflow-hidden h-16 rounded-lg border flex items-center justify-center ${item.frameClass || 'border-slate-700'}`}
+                        style={{
+                          background: `linear-gradient(135deg, ${item.primaryColor}26, ${item.secondaryColor}40)`,
+                        }}
+                      >
+                        <ProfileFrameOverlay effect={item.discordEffect} compact />
+                        <span className="relative z-[2] font-display text-lg font-extrabold uppercase tracking-wider text-white drop-shadow">
+                          {item.frameBadge || item.name}
+                        </span>
+                      </div>
+                    )}
                     <div>
                       <h3 className="font-display text-xl font-bold text-white">{item.name}</h3>
                       <p className="text-xs text-slate-300 leading-relaxed">{item.description}</p>

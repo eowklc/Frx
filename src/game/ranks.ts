@@ -95,6 +95,45 @@ export function getBossWinRankPoints(
   return BOSS_WIN_RP_BY_DIFFICULTY[key] + (noHpLost ? BOSS_NO_HP_LOST_RP_BONUS[key] : 0);
 }
 
+// RP bị trừ khi thua Bot theo độ khó (mức chuẩn Bo3, nhân cùng hệ số BO với thưởng thắng)
+export const BOT_LOSS_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: 0,
+  normal: -3,
+  hard: -6,
+  expert: -10,
+};
+
+export function getBotLossRankPoints(difficulty: string | undefined, totalRounds?: number): number {
+  const key = (difficulty && difficulty in BOT_LOSS_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  const base = BOT_LOSS_RP_BY_DIFFICULTY[key];
+  if (base >= 0) return 0;
+  return -Math.max(1, Math.round(Math.abs(base) * getBotRpFormatMultiplier(totalRounds)));
+}
+
+// RP bị trừ khi thua Boss solo theo độ khó (mặc định 1 hiệp x1.0; nếu custom >=5 hiệp thì x1.5)
+export const BOSS_LOSS_RP_BY_DIFFICULTY: Record<'easy' | 'normal' | 'hard' | 'expert', number> = {
+  easy: -5,
+  normal: -15,
+  hard: -30,
+  expert: -50,
+};
+
+export function getBossLossRankPoints(difficulty: string | undefined, totalRounds?: number): number {
+  const key = (difficulty && difficulty in BOSS_LOSS_RP_BY_DIFFICULTY ? difficulty : 'normal') as
+    | 'easy'
+    | 'normal'
+    | 'hard'
+    | 'expert';
+  const base = BOSS_LOSS_RP_BY_DIFFICULTY[key];
+  const rounds = Number.isFinite(totalRounds) ? Math.floor(Number(totalRounds)) : 1;
+  const mult = rounds >= 4 ? BOT_RP_FORMAT_MULTIPLIER.bo5 : 1;
+  return -Math.max(1, Math.round(Math.abs(base) * mult));
+}
+
 export const RANK_TIERS: RankTierDef[] = [
   {
     id: 'dong',
