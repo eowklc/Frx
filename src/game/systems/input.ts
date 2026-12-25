@@ -13,6 +13,7 @@ export const ALL_CONTROL_ACTIONS: readonly ControlAction[] = [
   'block',
   'dash',
   'rage',
+  'burst',
 ];
 
 export function createEmptyInputState(): PlayerInputState {
@@ -28,6 +29,7 @@ export function createEmptyInputState(): PlayerInputState {
     block: false,
     dash: false,
     rage: false,
+    burst: false,
     doubleTapDashDir: 0,
     justPressed: {
       up: false,
@@ -41,6 +43,7 @@ export function createEmptyInputState(): PlayerInputState {
       block: false,
       dash: false,
       rage: false,
+      burst: false,
     },
     justReleased: {
       up: false,
@@ -54,6 +57,7 @@ export function createEmptyInputState(): PlayerInputState {
       block: false,
       dash: false,
       rage: false,
+      burst: false,
     },
     holdDuration: {
       up: 0,
@@ -67,6 +71,7 @@ export function createEmptyInputState(): PlayerInputState {
       block: 0,
       dash: 0,
       rage: 0,
+      burst: 0,
     },
   };
 }
@@ -84,6 +89,7 @@ export function extractInputFlags(state: PlayerInputState): RemoteInputFlags {
     block: Boolean(state.block),
     dash: Boolean(state.dash),
     rage: Boolean(state.rage),
+    burst: Boolean(state.burst),
   };
 }
 
@@ -125,6 +131,7 @@ export function normalizeRemotePacket(packet: RemoteInputPacket): RemoteInputFla
     block: Boolean(raw.block),
     dash: Boolean(raw.dash),
     rage: Boolean(raw.rage),
+    burst: Boolean(raw.burst),
   };
 }
 

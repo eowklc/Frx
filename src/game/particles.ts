@@ -194,7 +194,7 @@ export interface BloodStain {
 export interface MinionEntity {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone';
+  kind: 'shadow_clone' | 'soldier';
   x: number;
   y: number;
   vx: number;

@@ -10,6 +10,7 @@ import {
   getUserById,
   issueMatchVerificationToken,
   loadDb,
+  resolveOnlineBountyAfterMatch,
   scheduleSave,
 } from './server/db';
 import {
@@ -27,6 +28,11 @@ import { createDefaultSaveWithSettings, DEFAULT_SETTINGS } from './src/game/stor
 import { computeRaidRewardShares, RAID_BALANCE, RAID_BOSS_ID } from './src/game/raidBoss';
 import { RANK_BALANCE } from './src/game/ranks';
 import { MAX_ACCESSORY_SLOTS } from './src/game/shopData';
+import {
+  decodeInputPacketBinary,
+  encodeSnapshotBinary,
+  encodeSnapshotMetaPacket,
+} from './src/game/systems/netCodec';
 import type { MatchConfig, MatchResult, NetBattleSnapshot, TeamFighterConfig } from './src/game/types';
 
 type WeatherType =
@@ -39,7 +45,7 @@ type WeatherType =
   | 'sandstorm'
   | 'heatwave';
 
-type OnlineVariant = 'standard' | 'raid_boss';
+type OnlineVariant = 'standard' | 'raid_boss' | 'tower';
 type OnlineTeamSize = 1 | 2 | 3 | 4;
 type OnlineTeamSlot = 0 | 1 | 'spectator';
 type RoomVisibility = 'public' | 'private';
@@ -55,7 +61,8 @@ type ControlAction =
   | 'skill3'
   | 'block'
   | 'dash'
-  | 'rage';
+  | 'rage'
+  | 'burst';
 
 interface RoomPlayerInternal {
   id: string;
@@ -161,6 +168,7 @@ const ALLOWED_CHARS = new Set([
   'goku',
   'ryu',
   'hakari',
+  'luffy',
 ]);
 
 const ALLOWED_ACCESSORIES = new Set([
@@ -212,6 +220,7 @@ const ALLOWED_WEATHERS = new Set([
 const ALLOWED_VARIANTS = new Set<OnlineVariant>([
   'standard',
   'raid_boss',
+  'tower',
 ]);
 
 const CONTROL_ACTIONS: ControlAction[] = [
@@ -226,6 +235,7 @@ const CONTROL_ACTIONS: ControlAction[] = [
   'block',
   'dash',
   'rage',
+  'burst',
 ];
 
 interface MatchmakeEntry {
@@ -395,23 +405,31 @@ function sanitizeRules(raw: unknown, prev?: RoomRules): RoomRules {
     typeof r.variant === 'string' && ALLOWED_VARIANTS.has(r.variant as OnlineVariant)
       ? (r.variant as OnlineVariant)
       : base.variant;
+  const isCoop = variant === 'raid_boss' || variant === 'tower';
   const queueMode: 'unranked' | 'ranked' =
-    variant === 'raid_boss'
+    isCoop
       ? 'unranked'
       : r.queueMode === 'ranked' || r.queueMode === 'unranked'
         ? r.queueMode
         : base.queueMode;
-  const teamSize = variant === 'raid_boss' ? 4 : sanitizeTeamSize(r.teamSize, base.teamSize);
-  const mapId = typeof r.mapId === 'string' && ALLOWED_MAPS.has(r.mapId) ? r.mapId : base.mapId;
+  const teamSize = isCoop ? 4 : sanitizeTeamSize(r.teamSize, base.teamSize);
+  const mapId =
+    variant === 'tower'
+      ? (Array.from(ALLOWED_MAPS)[Math.floor(Math.random() * ALLOWED_MAPS.size)] || 'colosseum')
+      : typeof r.mapId === 'string' && ALLOWED_MAPS.has(r.mapId)
+        ? r.mapId
+        : base.mapId;
   const roundTime =
-    variant === 'raid_boss'
-      ? 0
-      : [0, 60, 90, 120, 180].includes(Number(r.roundTime))
-        ? Number(r.roundTime)
-        : base.roundTime;
+    variant === 'tower'
+      ? 300
+      : variant === 'raid_boss'
+        ? 0
+        : [0, 60, 90, 120, 180, 300].includes(Number(r.roundTime))
+          ? Number(r.roundTime)
+          : base.roundTime;
   const parsedRounds = Math.floor(Number(r.totalRounds));
   const totalRounds =
-    variant === 'raid_boss'
+    isCoop
       ? 1
       : Number.isFinite(parsedRounds) && parsedRounds >= 1 && parsedRounds <= 15
         ? parsedRounds
@@ -457,7 +475,7 @@ function getTeams(room: RoomInternal): {
 } {
   const teamRed: RoomPlayerInternal[] = [];
   const teamBlue: RoomPlayerInternal[] = [];
-  const isRaid = room.rules.variant === 'raid_boss';
+  const isRaid = room.rules.variant === 'raid_boss' || room.rules.variant === 'tower';
   const cap = isRaid ? 4 : room.rules.teamSize;
 
   if (isRaid) {
@@ -514,7 +532,8 @@ function getTeams(room: RoomInternal): {
 }
 
 function syncRoles(room: RoomInternal): RoomPlayerInternal | null {
-  if (room.rules.variant !== 'raid_boss' && room.rules.teamSize === 1 && room.members.length > 0) {
+  const isCoopSync = room.rules.variant === 'raid_boss' || room.rules.variant === 'tower';
+  if (!isCoopSync && room.rules.teamSize === 1 && room.members.length > 0) {
     const { teamBlue } = getTeams(room);
     if (teamBlue.length === 0) {
       const candidate =
@@ -537,7 +556,7 @@ function syncRoles(room: RoomInternal): RoomPlayerInternal | null {
   }
 
   const primaryOpponent =
-    room.rules.variant === 'raid_boss'
+    isCoopSync
       ? teamRed.find((m) => m.id !== room.host.id) || null
       : room.host.team === 0
         ? teamBlue[0] || null
@@ -665,7 +684,8 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
       const finalSnap = finalEngine.exportNetSnapshot();
       room.lastSnapshotTick = finalSnap.tick;
       room.lastSnapshot = finalSnap;
-      io.to(room.code).emit('battle:snapshot', finalSnap);
+      io.to(room.code).emit('battle:bin', encodeSnapshotBinary(finalSnap));
+      io.to(room.code).emit('battle:meta', encodeSnapshotMetaPacket(finalSnap));
     } catch {
       // Ignore snapshot export error on shutdown
     }
@@ -764,6 +784,8 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
           ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
+          blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
         emitCloudProfileToUser(authedUser.id);
       });
@@ -789,6 +811,12 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           ticketsAwarded,
           queueMode,
           opponentRankPoints: oppUser?.rankPoints ?? authedUser.rankPoints,
+          damageDealt: Number(
+            (pl.team === 0 ? result.p1Stats?.damageDealt : result.p2Stats?.damageDealt) ?? 0
+          ),
+          blocksLanded: Number(
+            (pl.team === 0 ? result.p1Stats?.blocksLanded : result.p2Stats?.blocksLanded) ?? 0
+          ),
         });
         rankDeltas[pl.id] = recorded.rankDelta;
         if (queueMode === 'ranked' && recorded.rankDelta !== 0) {
@@ -799,6 +827,21 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
                 ? `Ranked: +${recorded.rankDelta} RP! (Hiện tại: ${authedUser.rankPoints} RP)`
                 : `Ranked: ${recorded.rankDelta} RP. (Hiện tại: ${authedUser.rankPoints} RP)`,
           });
+        }
+        if (won && oppUser) {
+          const bountyRes = resolveOnlineBountyAfterMatch(authedUser, oppUser);
+          if (bountyRes.claimedBounty > 0) {
+            io.emit('social:notice', {
+              type: 'success',
+              text: `TRUY NÃ! ${authedUser.username} đã hạ gục ${oppUser.username} và hốt trọn ${bountyRes.claimedBounty.toLocaleString()} Xu tiền thưởng!`,
+            });
+          }
+          if (bountyRes.winnerAutoBounty > 0) {
+            io.emit('social:notice', {
+              type: 'warn',
+              text: `TRUY NÃ! ${authedUser.username} đạt chuỗi thắng ${authedUser.stats?.onlineWinStreak || 3} — tự động bị treo thưởng ${bountyRes.winnerAutoBounty.toLocaleString()} Xu!`,
+            });
+          }
         }
         emitCloudProfileToUser(authedUser.id);
       }
@@ -821,9 +864,11 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
   stopRoomSimulation(room);
   const { teamRed, teamBlue } = getTeams(room);
   const isRaidBoss = room.rules.variant === 'raid_boss';
-  if (teamRed.length === 0 || (!isRaidBoss && teamBlue.length === 0)) return;
+  const isTowerCoop = room.rules.variant === 'tower';
+  const isCoopMode = isRaidBoss || isTowerCoop;
+  if (teamRed.length === 0 || (!isCoopMode && teamBlue.length === 0)) return;
 
-  const seatedOrder = isRaidBoss ? teamRed : [...teamRed, ...teamBlue];
+  const seatedOrder = isCoopMode ? teamRed : [...teamRed, ...teamBlue];
   const mergedLevels: Record<string, number> = {};
   for (const p of seatedOrder) {
     if (p.accessoryLevels) {
@@ -831,18 +876,43 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     }
   }
 
-  const teamFighters: TeamFighterConfig[] = seatedOrder.map((p, idx) => ({
-    memberId: p.id,
-    userId: p.userId,
-    name: p.name,
-    team: (idx < teamRed.length ? 0 : 1) as 0 | 1,
-    characterId: p.characterId,
-    characterLevel: p.characterLevel || 1,
-    skinId: p.skinId || null,
-    victoryEffectId: p.victoryEffectId || null,
-    accessories: p.accessories,
-    accessoryLevels: p.accessoryLevels,
-  }));
+  const boostCheckNow = Date.now();
+  const teamFighters: TeamFighterConfig[] = seatedOrder.map((p, idx) => {
+    const dbUser = p.userId ? getUserById(p.userId) : null;
+    return {
+      memberId: p.id,
+      userId: p.userId,
+      name: p.name,
+      team: (idx < teamRed.length ? 0 : 1) as 0 | 1,
+      characterId: p.characterId,
+      characterLevel: p.characterLevel || 1,
+      skinId: p.skinId || null,
+      victoryEffectId: p.victoryEffectId || null,
+      accessories: p.accessories,
+      accessoryLevels: p.accessoryLevels,
+      damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
+      regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow,
+    };
+  });
+
+  let raidFriendCount = 0;
+  if (isRaidBoss && teamRed.length > 1) {
+    const teamUserIds = teamRed.map((p) => p.userId).filter((id): id is string => Boolean(id));
+    for (const uid of teamUserIds) {
+      const dbUser = getUserById(uid);
+      if (!dbUser || !Array.isArray(dbUser.friends)) continue;
+      let countForUser = 0;
+      for (const otherUid of teamUserIds) {
+        if (otherUid !== uid && dbUser.friends.includes(otherUid)) {
+          countForUser += 1;
+        }
+      }
+      if (countForUser > raidFriendCount) {
+        raidFriendCount = countForUser;
+      }
+    }
+    raidFriendCount = Math.min(3, raidFriendCount);
+  }
 
   const p1Anchor = teamRed[0];
   const p2Anchor = teamBlue[0];
@@ -852,21 +922,28 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     onlineQueueMode: room.rules.queueMode || 'unranked',
     onlineTeamSize: room.rules.teamSize,
     teamFighters,
+    raidFriendCount,
     botDifficulty: isRaidBoss ? 'expert' : 'normal',
-    mapId: room.rules.mapId,
+    towerFloor: isTowerCoop ? 1 : undefined,
+    towerDifficulty: isTowerCoop ? 'normal' : undefined,
+    mapId: isTowerCoop
+      ? (Array.from(ALLOWED_MAPS).filter((m) => m !== 'practice_arena')[
+          Math.floor(Math.random() * Math.max(1, ALLOWED_MAPS.size - 1))
+        ] || 'colosseum')
+      : room.rules.mapId,
     p1CharacterId: p1Anchor.characterId,
     p2CharacterId: isRaidBoss ? RAID_BOSS_ID : p2Anchor?.characterId || 'doraemon',
     p1CharacterLevel: p1Anchor.characterLevel || 1,
-    p2CharacterLevel: isRaidBoss ? 1 : p2Anchor?.characterLevel || 1,
+    p2CharacterLevel: isCoopMode ? 1 : p2Anchor?.characterLevel || 1,
     p1SkinId: p1Anchor.skinId || null,
-    p2SkinId: isRaidBoss ? null : p2Anchor?.skinId || null,
+    p2SkinId: isCoopMode ? null : p2Anchor?.skinId || null,
     p1VictoryEffect: p1Anchor.victoryEffectId || null,
-    p2VictoryEffect: isRaidBoss ? null : p2Anchor?.victoryEffectId || null,
+    p2VictoryEffect: isCoopMode ? null : p2Anchor?.victoryEffectId || null,
     p1Accessories: p1Anchor.accessories,
-    p2Accessories: isRaidBoss ? [] : p2Anchor?.accessories || [],
+    p2Accessories: isCoopMode ? [] : p2Anchor?.accessories || [],
     accessoryLevels: mergedLevels,
-    roundTime: room.rules.roundTime,
-    totalRounds: isRaidBoss ? 1 : room.rules.totalRounds,
+    roundTime: isTowerCoop ? 300 : room.rules.roundTime,
+    totalRounds: isCoopMode ? 1 : room.rules.totalRounds,
     weather: room.rules.weather,
     dynamicWeather: room.rules.dynamicWeather,
     rageEnabled: room.rules.rageEnabled,
@@ -890,19 +967,37 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
     (result) => handleServerMatchOver(io, room, result)
   );
 
+  let lastMetaSentAt = 0;
+  let lastMetaKeyHash = '';
+
   const emitSnapshot = (snap: NetBattleSnapshot) => {
     if (!rooms.has(room.code) || room.status !== 'playing' || room.simEngine !== engine) return;
     if (snap.tick <= room.lastSnapshotTick) return;
     const ackSeqs = seatedOrder.map((p) => room.lastInputSeqByMember.get(p.id) ?? -1);
     const enriched: NetBattleSnapshot = { ...snap, ackSeqs };
+    const now = Date.now();
     room.lastSnapshotTick = enriched.tick;
     room.lastSnapshot = enriched;
-    room.lastActivityAt = Date.now();
+    room.lastActivityAt = now;
+
     const hasUrgentEvents = Array.isArray(enriched.events) && enriched.events.length > 0;
+    const binSnap = encodeSnapshotBinary(enriched);
     if (hasUrgentEvents || enriched.isMatchOver) {
-      io.to(room.code).emit('battle:snapshot', enriched);
+      io.to(room.code).emit('battle:bin', binSnap);
     } else {
-      io.to(room.code).volatile.emit('battle:snapshot', enriched);
+      io.to(room.code).volatile.emit('battle:bin', binSnap);
+    }
+
+    const keyHash = enriched.fighters
+      .map(
+        (f) =>
+          `${f.roundsWon ?? 0}:${f.kills ?? 0}:${f.playerName ?? ''}:${f.skinId ?? ''}:${f.modelSwapId ?? ''}:${f.buffs?.map((b) => b.id).join(',') ?? ''}:${f.copyReadySkills?.join(',') ?? ''}:${f.adaptedSkillNames?.join(',') ?? ''}`
+      )
+      .join('|');
+    if (keyHash !== lastMetaKeyHash || now - lastMetaSentAt >= 250 || enriched.isMatchOver) {
+      lastMetaKeyHash = keyHash;
+      lastMetaSentAt = now;
+      io.to(room.code).emit('battle:meta', encodeSnapshotMetaPacket(enriched));
     }
   };
 
@@ -959,7 +1054,7 @@ function leavePreviousMembership(io: Server, socket: Socket): void {
     syncRoles(room);
     const { teamRed, teamBlue } = getTeams(room);
     const matchCollapsed =
-      room.rules.variant === 'raid_boss'
+      room.rules.variant === 'raid_boss' || room.rules.variant === 'tower'
         ? teamRed.length < 2
         : teamRed.length === 0 || teamBlue.length === 0;
     if (wasPlaying && matchCollapsed) {
@@ -988,7 +1083,8 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
   if (!room.host.connected) {
     return { ok: false, error: 'Host chưa kết nối ổn định.' };
   }
-  const seated = room.rules.variant === 'raid_boss' ? teamRed : [...teamRed, ...teamBlue];
+  const isCoopVal = room.rules.variant === 'raid_boss' || room.rules.variant === 'tower';
+  const seated = isCoopVal ? teamRed : [...teamRed, ...teamBlue];
   const seenNames = new Set<string>();
   const seenUserIds = new Set<string>();
   for (const p of seated) {
@@ -1011,6 +1107,23 @@ function validateMatchReady(room: RoomInternal): { ok: boolean; error?: string }
     }
   }
 
+  if (room.rules.variant === 'tower') {
+    if (teamRed.length < 2 || teamRed.length > 4) {
+      return {
+        ok: false,
+        error: 'Cần từ 2 đến 4 người chơi ở Đội Đỏ để bắt đầu Leo Tháp Online!',
+      };
+    }
+    for (const p of teamRed) {
+      if (!p.connected) {
+        return { ok: false, error: `${p.name} đang mất kết nối.` };
+      }
+      if (p.id !== room.host.id && !p.ready) {
+        return { ok: false, error: `${p.name} chưa nhấn Sẵn sàng.` };
+      }
+    }
+    return { ok: true };
+  }
   if (room.rules.variant === 'raid_boss') {
     if (teamRed.length < 2 || teamRed.length > 4) {
       return {
@@ -1435,7 +1548,7 @@ async function startServer() {
 
       let assignedTeam: OnlineTeamSlot = 'spectator';
       if (room.status === 'waiting' || room.status === 'ended') {
-        if (room.rules.variant === 'raid_boss') {
+        if (room.rules.variant === 'raid_boss' || room.rules.variant === 'tower') {
           if (teamRed.length < 4) assignedTeam = 0;
         } else if (teamBlue.length < cap && teamBlue.length <= teamRed.length) {
           assignedTeam = 1;
@@ -1625,10 +1738,13 @@ async function startServer() {
         return;
       }
 
-      if (room.rules.variant === 'raid_boss' && targetTeam === 1) {
+      if ((room.rules.variant === 'raid_boss' || room.rules.variant === 'tower') && targetTeam === 1) {
         ack?.({
           ok: false,
-          error: 'Trong chế độ Raid Boss Co-op, tất cả người chơi cùng chiến đấu ở Đội Đỏ chống Hắc Đế Hư Không.',
+          error:
+            room.rules.variant === 'tower'
+              ? 'Trong chế độ Leo Tháp Online, tất cả người chơi cùng hợp lực ở Đội Đỏ chống lại đội quân quái!'
+              : 'Trong chế độ Raid Boss Co-op, tất cả người chơi cùng chiến đấu ở Đội Đỏ chống Hắc Đế Hư Không.',
         });
         return;
       }
@@ -1658,7 +1774,10 @@ async function startServer() {
       }
 
       const { teamRed, teamBlue } = getTeams(room);
-      const cap = room.rules.variant === 'raid_boss' ? 4 : room.rules.teamSize;
+      const cap =
+        room.rules.variant === 'raid_boss' || room.rules.variant === 'tower'
+          ? 4
+          : room.rules.teamSize;
       if (targetTeam === 0 && teamRed.length >= cap) {
         ack?.({ ok: false, error: `Đội Đỏ đã đủ ${cap}/${cap} người.` });
         return;
@@ -1716,7 +1835,9 @@ async function startServer() {
       room.rules = sanitizeRules(payload, room.rules);
       room.maxPlayers = Math.max(room.maxPlayers, room.rules.teamSize * 2);
 
-      if (room.rules.variant === 'raid_boss' && prevVariant !== 'raid_boss') {
+      const isNewCoop = room.rules.variant === 'raid_boss' || room.rules.variant === 'tower';
+      const wasPrevCoop = prevVariant === 'raid_boss' || prevVariant === 'tower';
+      if (isNewCoop && !wasPrevCoop) {
         cancelCountdown(room);
         for (const m of room.members) {
           if (m.team === 1 || m.team === 'spectator') {
@@ -1733,7 +1854,7 @@ async function startServer() {
           for (const m of room.members) {
             if (m.team !== 'spectator') continue;
             const { teamRed, teamBlue } = getTeams(room);
-            if (room.rules.variant === 'raid_boss') {
+            if (isNewCoop) {
               if (teamRed.length < 4) {
                 m.team = 0;
                 m.ready = false;
@@ -1988,32 +2109,27 @@ async function startServer() {
     });
 
     // 10. Every seated player (Host & Guest equally) sends battle input -> validated & fed straight into server-authoritative GameEngine
-    socket.on('battle:input', (payload: unknown) => {
-      if (!checkRateLimit(socket.id, 'battle_input', 120, 1000)) return;
-      const membership = socketToRoom.get(socket.id);
+    const applyValidatedBattleInput = (
+      socketId: string,
+      seq: number,
+      cleanActions: Record<ControlAction, boolean>,
+      dtd: -1 | 0 | 1
+    ) => {
+      const membership = socketToRoom.get(socketId);
       if (!membership) return;
       const room = rooms.get(membership.code);
       if (!room || room.status !== 'playing' || !room.simEngine) return;
 
       const { teamRed, teamBlue } = getTeams(room);
       const seatedOrder =
-        room.rules.variant === 'raid_boss' ? teamRed : [...teamRed, ...teamBlue];
+        room.rules.variant === 'raid_boss' || room.rules.variant === 'tower'
+          ? teamRed
+          : [...teamRed, ...teamBlue];
       const fighterIndex = seatedOrder.findIndex((p) => p.id === membership.memberId);
       if (fighterIndex < 0) return;
 
-      if (!payload || typeof payload !== 'object') return;
-      const p = payload as Record<string, unknown>;
-      const seq = Number(p.seq);
       const prevSeq = room.lastInputSeqByMember.get(membership.memberId) ?? -1;
       if (!Number.isInteger(seq) || seq < 0 || seq <= prevSeq) return;
-      if (!p.actions || typeof p.actions !== 'object') return;
-
-      const rawActions = p.actions as Record<string, unknown>;
-      const cleanActions = {} as Record<ControlAction, boolean>;
-      for (const act of CONTROL_ACTIONS) {
-        cleanActions[act] = Boolean(rawActions[act]);
-      }
-      const dtd = p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
 
       room.lastInputSeqByMember.set(membership.memberId, seq);
       room.lastActivityAt = Date.now();
@@ -2023,6 +2139,39 @@ async function startServer() {
         doubleTapDashDir: dtd,
         fighterIndex,
       });
+    };
+
+    socket.on('battle:input_bin', (raw: unknown) => {
+      if (!checkRateLimit(socket.id, 'battle_input', 160, 1000)) return;
+      const decoded = decodeInputPacketBinary(raw);
+      if (!decoded) return;
+      const cleanActions = {} as Record<ControlAction, boolean>;
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(decoded.actions[act]);
+      }
+      const dtd: -1 | 0 | 1 =
+        decoded.doubleTapDashDir === -1 || decoded.doubleTapDashDir === 1
+          ? decoded.doubleTapDashDir
+          : 0;
+      applyValidatedBattleInput(socket.id, decoded.seq, cleanActions, dtd);
+    });
+
+    socket.on('battle:input', (payload: unknown) => {
+      if (!checkRateLimit(socket.id, 'battle_input', 160, 1000)) return;
+      if (!payload || typeof payload !== 'object') return;
+      const p = payload as Record<string, unknown>;
+      const seq = Number(p.seq);
+      if (!p.actions || typeof p.actions !== 'object') return;
+
+      const rawActions = p.actions as Record<string, unknown>;
+      const cleanActions = {} as Record<ControlAction, boolean>;
+      for (const act of CONTROL_ACTIONS) {
+        cleanActions[act] = Boolean(rawActions[act]);
+      }
+      const dtd: -1 | 0 | 1 =
+        p.doubleTapDashDir === -1 || p.doubleTapDashDir === 1 ? p.doubleTapDashDir : 0;
+
+      applyValidatedBattleInput(socket.id, seq, cleanActions, dtd);
     });
 
     // 10b. Online Matchmaking Queue (Ranked matches same rank; Unranked matches anyone)
@@ -2152,7 +2301,7 @@ async function startServer() {
             syncRoles(currentRoom);
             const { teamRed, teamBlue } = getTeams(currentRoom);
             const collapsed =
-              currentRoom.rules.variant === 'raid_boss'
+              currentRoom.rules.variant === 'raid_boss' || currentRoom.rules.variant === 'tower'
                 ? teamRed.length < 2
                 : teamRed.length === 0 || teamBlue.length === 0;
             if (wasPlaying && collapsed) {

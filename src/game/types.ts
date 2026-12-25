@@ -57,7 +57,8 @@ export type ControlAction =
   | 'skill3'
   | 'block'
   | 'dash'
-  | 'rage';
+  | 'rage'
+  | 'burst';
 
 export type PlayerKeyBindings = Record<ControlAction, string>;
 
@@ -71,7 +72,8 @@ export type TouchControlId =
   | 'skill3'
   | 'block'
   | 'dash'
-  | 'rage';
+  | 'rage'
+  | 'burst';
 
 export interface TouchButtonPos {
   xPct: number;
@@ -252,6 +254,8 @@ export interface TeamFighterConfig {
   victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
+  damageBoostActive?: boolean;
+  regenBoostActive?: boolean;
 }
 
 export interface MatchConfig {
@@ -278,12 +282,24 @@ export interface MatchConfig {
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
-  onlineVariant?: 'standard' | 'raid_boss';
+  onlineVariant?: 'standard' | 'raid_boss' | 'tower';
   onlineQueueMode?: OnlineQueueMode;
   onlineTeamSize?: OnlineTeamSize;
   teamFighters?: TeamFighterConfig[];
   localPlayerIndex?: number;
   matchToken?: string;
+  /** Co-op Raid Boss: number of friends in the party (+10% all 7 stats per friend) */
+  raidFriendCount?: number;
+  /** Bot Anti-Farm Rage event active on match 21 */
+  botRageActive?: boolean;
+  /** Tower Mode: floor index (1..10) */
+  towerFloor?: number;
+  /** Tower Mode: player-chosen difficulty */
+  towerDifficulty?: BotDifficulty;
+  /** Tower Mode: carry-over HP ratio for team 0 (0.05..1) */
+  startHpRatio?: number;
+  /** Tower Mode: Floors 5 & 10 spawn Raid Boss in Easy mode */
+  isTowerEasyBoss?: boolean;
 }
 
 export type OnlineQueueMode = 'unranked' | 'ranked';
@@ -323,7 +339,12 @@ export interface TrainingFrameDataSnapshot {
 
 export interface NetcodeStats {
   rttMs: number;
+  jitterMs: number;
+  packetLossPct: number;
+  interpDelayMs: number;
+  badNetwork: boolean;
   rollbacks: number;
+  actionRollbacks: number;
   maxRollbackFrames: number;
   predictedFrames: number;
   pendingInputs: number;
@@ -426,6 +447,9 @@ export interface FighterHudSnapshot {
   playerName?: string;
   counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
   counterReason?: string;
+  burstUsedThisRound?: boolean;
+  juggleHitsTaken?: number;
+  canBurst?: boolean;
 }
 
 export interface RaidTelegraphHud {
@@ -474,8 +498,16 @@ export interface HudSnapshot {
   teamBlue?: FighterHudSnapshot[];
   localFighterIndex?: number;
   mode?: GameMode;
-  onlineVariant?: 'standard' | 'raid_boss';
+  onlineVariant?: 'standard' | 'raid_boss' | 'tower';
   onlineQueueMode?: OnlineQueueMode;
+  towerFloor?: number;
+  towerWave?: number;
+  towerTotalWaves?: number;
+  towerMonstersLeft?: number;
+  towerSpawnedCount?: number;
+  towerTotalMonsters?: number;
+  towerDefeatedCount?: number;
+  towerAliveCount?: number;
   raidState?: RaidHudState | null;
   currentRound: number;
   totalRounds: number;
@@ -495,7 +527,7 @@ export interface MatchResult {
   p1Rounds: number;
   p2Rounds: number;
   mode: GameMode;
-  onlineVariant?: 'standard' | 'raid_boss';
+  onlineVariant?: 'standard' | 'raid_boss' | 'tower';
   onlineQueueMode?: OnlineQueueMode;
   rankDelta?: number;
   botDifficulty: BotDifficulty;
@@ -510,6 +542,7 @@ export interface MatchResult {
     skillsUsed: number;
     rageUsed?: number;
     blocksLanded?: number;
+    damageBlocked?: number;
     dashesUsed?: number;
     platformsBroken?: number;
   };
@@ -547,6 +580,9 @@ export interface MatchResult {
   koHighlight?: ComboHighlightClip;
   matchToken?: string;
   matchId?: string;
+  botRageActive?: boolean;
+  /** Number of unlocked characters at the end of match (optional helper) */
+  damageBlocked?: number;
 }
 
 export interface ReplayFrame {
@@ -624,8 +660,8 @@ export interface CharacterSkinDef {
   name: string;
   rarity: SkinRarity;
   buffStat: SkinBuffStat;
-  buffValue: number; // primary buff clamped 0.01..0.05
-  buffs: SkinBuffEntry[]; // total combined buff capped at 5% (0.05)
+  buffValue: number; // primary buff clamped 0.01..0.07
+  buffs: SkinBuffEntry[]; // per-stat buff by rarity (1% / 2% / 3% / 5% / 7%)
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
@@ -669,6 +705,8 @@ export interface RecentMatchSummary {
 export type LeaderboardCategory = 'rank' | 'wins' | 'raid_speed' | 'combo' | 'achievements';
 export type LeaderboardPeriod = 'week' | 'season' | 'all';
 
+export type ProfileVisibility = 'public' | 'friends' | 'private';
+
 export interface LeaderboardEntry {
   rank: number;
   userId: string;
@@ -682,12 +720,15 @@ export interface LeaderboardEntry {
   matchesPlayed: number;
   favoriteCharId?: string;
   profileHidden?: boolean;
+  profileVisibility?: ProfileVisibility;
 }
 
 export interface PublicPlayerProfile {
   userId: string;
   username: string;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
+  friendsOnlyBlocked?: boolean;
   rankPoints: number;
   equippedTitle: string;
   wins: number;
@@ -772,6 +813,7 @@ export interface PlayerStats {
   onlineWins?: number;
   onlineWinStreak?: number;
   onlineBestWinStreak?: number;
+  totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
 
@@ -839,6 +881,7 @@ export interface SaveData {
   unlockedTitles: string[];
   equippedTitle: string;
   profileHidden: boolean;
+  profileVisibility?: ProfileVisibility;
   rankPoints: number;
   fastestRaidMs: number | null;
   charMatchStats: Record<string, CharacterMatchSummary>;
@@ -851,6 +894,54 @@ export interface SaveData {
   bossDaily?: BossDailyState;
   favoriteCharacters?: string[];
   showcaseSkins?: string[];
+  activeBoosts?: ActiveBoostsState;
+  botAntiFarm?: BotAntiFarmState;
+}
+
+export interface ActiveBoostsState {
+  luckUntil: number;
+  coinUntil: number;
+  damageUntil?: number;
+  regenUntil?: number;
+}
+
+export interface BotAntiFarmState {
+  charId: string;
+  streak: number;
+  bannedUntilByChar: Record<string, number>;
+}
+
+export type DailyShopItemId =
+  | 'boost_luck_10m'
+  | 'boost_coin_10m'
+  | 'boost_damage_3m'
+  | 'boost_regen_3m';
+
+export interface DailyShopItemState {
+  id: DailyShopItemId;
+  name: string;
+  description: string;
+  price: number;
+  stock: number;
+  initialStock: number;
+  durationMs: number;
+  bonusPct: number;
+}
+
+export interface DailyShopState {
+  date: string;
+  items: DailyShopItemState[];
+}
+
+export interface GachaBragPayload {
+  id: string;
+  fromUserId: string;
+  fromUsername: string;
+  skinId: string;
+  skinName: string;
+  charId: string;
+  rarity: 'legendary' | 'mythical';
+  timestamp: number;
 }
 
 export type RemoteInputFlags = Record<ControlAction, boolean>;
@@ -948,7 +1039,7 @@ export interface NetFighterState {
     isHeavy: boolean;
   };
   skillCooldowns: [number, number, number];
-  skillMaxCooldowns: [number, number, number];
+  skillMaxCooldowns?: [number, number, number];
   dashCooldown: number;
   comboCount: number;
   comboMultiplier: number;
@@ -1006,6 +1097,26 @@ export interface NetFighterState {
   hakariPunchFxTimer?: number;
   hakariKickTimer?: number;
   hakariJackpotTimer?: number;
+  luffyGear4Timer?: number;
+  luffyStretchTimer?: number;
+  luffyStretchTargetX?: number;
+  luffyStretchTargetY?: number;
+  luffyGatlingTimer?: number;
+  luffyBoltCatchTimer?: number;
+  luffyGiantPunchTimer?: number;
+  luffyWallSlamTimer?: number;
+  aceEnteiTimer?: number;
+  aceComboTimer?: number;
+  aceBreathTimer?: number;
+  burstUsedThisRound?: boolean;
+  burstFxTimer?: number;
+  jbSlashTimer?: number;
+  jbSlamTimer?: number;
+  jbVineTimer?: number;
+  jbVineTargetX?: number;
+  jbVineTargetY?: number;
+  jbTreeTimer?: number;
+  jbCounterTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -1033,13 +1144,42 @@ export interface NetFighterState {
   copyReadySkills?: string[];
   copyLockedThisRound?: boolean;
   adaptedSkillNames?: string[];
+  roundsWon?: number;
+  damageDealt?: number;
+  maxCombo?: number;
+  critsLanded?: number;
+  kills?: number;
+  skillsUsed?: number;
+  buffs?: BuffInstance[];
+  // Lightweight physics sync fields for deterministic prediction/reconciliation
+  juggleHitsTaken?: number;
+  jumpsUsed?: number;
+  dashTimer?: number;
+  dropThroughTimer?: number;
+  vineAngularVel?: number;
+  wallCooldown?: number;
+}
+
+export interface NetFighterMeta {
+  index: number;
+  playerName?: string;
+  skinId?: string | null;
+  modelSwapId?: string | null;
+  skillMaxCooldowns?: [number, number, number];
+  copyReadySkills?: string[];
+  adaptedSkillNames?: string[];
+  buffs?: BuffInstance[];
   roundsWon: number;
   damageDealt: number;
   maxCombo: number;
   critsLanded: number;
   kills: number;
   skillsUsed: number;
-  buffs?: BuffInstance[];
+}
+
+export interface NetBattleMetaPacket {
+  tick: number;
+  fighters: NetFighterMeta[];
 }
 
 export interface NetProjectileState {
@@ -1081,7 +1221,7 @@ export interface RageCutinState {
 export interface NetMinionState {
   id: string;
   ownerIndex: number;
-  kind: 'shadow_clone';
+  kind: 'shadow_clone' | 'soldier';
   x: number;
   y: number;
   hp: number;
@@ -1161,6 +1301,10 @@ export interface NetBattleSnapshot {
   raidTelegraphs?: NetRaidTelegraph[];
   raidPillars?: NetRaidPillar[];
   raidState?: RaidHudState | null;
+  towerFloor?: number;
+  towerSpawnedCount?: number;
+  towerTotalMonsters?: number;
+  towerDefeatedCount?: number;
   ackSeqs?: number[];
   events: NetCombatEvent[];
 }
@@ -1191,7 +1335,7 @@ export interface OnlineRoomPlayer {
 }
 
 export interface OnlineRoomRules {
-  variant: 'standard' | 'raid_boss';
+  variant: 'standard' | 'raid_boss' | 'tower';
   queueMode?: OnlineQueueMode;
   teamSize: OnlineTeamSize;
   mapId: string;

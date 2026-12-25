@@ -83,6 +83,7 @@ export interface FighterEntity {
   thornReflectPct: number;
   critDamageBonus: number;
   hpRegenPerSec: number;
+  regenBoostMult?: number;
   antiHealPct: number;
   armorPiercePct: number;
   executeDmgPct: number;
@@ -286,6 +287,57 @@ export interface FighterEntity {
   hakariKickTargetIdx: number; // Target fighter index for Rage C2
   hakariKickCastId: number;
   hakariJackpotTimer: number; // Rage C3 continuous 50 HP/s regen
+
+  // Luffy (One Piece) Rubber / Gear 4 / Gear 5 State
+  luffyGear4Timer: number; // 10s Gear 4 buff (+35% speed, +55% basic dmg)
+  luffyStretchTimer: number; // C1 stretch arm latch visual + pull
+  luffyStretchTargetX: number;
+  luffyStretchTargetY: number;
+  luffyGatlingTimer: number; // C2 rapid punch barrage behind target
+  luffyGatlingTicks: number;
+  luffyGatlingTargetIdx: number;
+  luffyGatlingCastId: number;
+  luffyBoltCatchTimer: number; // Rage C1 jump, catch lightning, throw at target
+  luffyBoltStep: number; // 0 = catching lightning in sky, 1 = thrown
+  luffyBoltTargetIdx: number;
+  luffyBoltCastId: number;
+  luffyGiantPunchTimer: number; // Rage C2 giant inflated arm dash punch
+  luffyWallSlamTimer: number; // Rage C3 blink grab & wall slam visual
+
+  // Ace (reworked pyra - Mera Mera no Mi) State
+  aceEnteiTimer: number; // Rage C1 jump & charge giant Entei fireball then throw down
+  aceEnteiStep: number; // 0 = charging in sky, 1 = launched
+  aceEnteiTargetX: number;
+  aceEnteiTargetY: number;
+  aceEnteiCastId: number;
+  aceComboTimer: number; // Rage C2 blink rapid punches -> launch -> fireball
+  aceComboTicks: number;
+  aceComboTargetIdx: number;
+  aceComboCastId: number;
+  aceBreathTimer: number; // Normal C2 flame breath stream (stun, blockable)
+  aceBreathTicks: number;
+  aceBreathCastId: number;
+
+  // Combo-Escape Burst (50% Rage, once per round when hit in 5+ hit combo)
+  burstUsedThisRound: boolean;
+  burstFxTimer: number;
+
+  // Jungle Boy State
+  jbSlashTimer: number; // C1: dashing cross-slash visual
+  jbSlamTimer: number; // C2: behind rapid slam
+  jbSlamTicks: number;
+  jbSlamTargetIdx: number;
+  jbSlamCastId: number;
+  jbVineTimer: number; // C3: vine grab & pull
+  jbVineTargetX: number;
+  jbVineTargetY: number;
+  jbTreeTimer: number; // Rage C2: 1.4s trees slam enemy into wall
+  jbTreeStep: number;
+  jbTreeTargetIdx: number;
+  jbTreeCastId: number;
+  jbCounterTimer: number; // Rage C3: counter stance window
+  jbBleedTimer: number; // DoT applied on target after JB C2
+  jbBleedDps: number;
 
   // Match Stats
   roundsWon: number;

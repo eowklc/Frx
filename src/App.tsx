@@ -1,5 +1,5 @@
 import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
-import { Award, BellRing, MessageSquare, X } from 'lucide-react';
+import { Award, BellRing, MessageSquare, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { MainMenu, ScreenName } from './components/MainMenu';
 import { PlaySetup } from './components/PlaySetup';
 import { CharacterGallery } from './components/CharacterGallery';
@@ -18,6 +18,24 @@ import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ButtonFxLayer } from './components/ButtonFxLayer';
+import { TowerModal, TowerRunState } from './components/TowerModal';
+import { BountyModal } from './components/BountyModal';
+import {
+  TOWER_HEAL_RATIO,
+  TOWER_ROUND_TIME_SEC,
+  TOWER_TOTAL_FLOORS,
+  TowerBattleResumeSnapshot,
+  TowerDifficulty,
+  buildTowerAccessoryLevelsMap,
+  clearTowerResumeSnapshot,
+  getTowerFloorDifficulty,
+  getTowerTotalRewardsForClearedFloor,
+  isTowerBossFloor,
+  loadTowerResumeSnapshot,
+  rollRandomTowerMapId,
+  rollTowerAccessoryChoices,
+  saveTowerResumeSnapshot,
+} from './game/tower';
 import { isGameAssetsPreloaded } from './game/preloader';
 import { CHARACTERS } from './game/characters';
 import { getAuthToken } from './game/authToken';
@@ -44,6 +62,7 @@ import {
 } from './game/ranks';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
+  evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
 } from './game/achievementEvaluator';
@@ -224,11 +243,7 @@ function cloudProfileToSaveData(
       ownedCosmetics,
       'victory_effect'
     ),
-    equippedModelSwap: sanitizeEquippedCosmetic(
-      cp.equippedModelSwap,
-      ownedCosmetics,
-      'model_swap'
-    ),
+    equippedModelSwap: null,
     favoriteCharacters: Array.isArray(cp.favoriteCharacters)
       ? cp.favoriteCharacters.filter((id) => unlockedCharacters.includes(id)).slice(-1)
       : [],
@@ -271,6 +286,20 @@ function cloudProfileToSaveData(
     unlockedTitles,
     equippedTitle,
     profileHidden: Boolean(cp.profileHidden),
+    profileVisibility:
+      cp.profileVisibility === 'friends' || cp.profileVisibility === 'private'
+        ? cp.profileVisibility
+        : cp.profileHidden
+          ? 'private'
+          : 'public',
+    activeBoosts: cp.activeBoosts
+      ? {
+          luckUntil: Math.max(0, Number(cp.activeBoosts.luckUntil || 0)),
+          coinUntil: Math.max(0, Number(cp.activeBoosts.coinUntil || 0)),
+          damageUntil: Math.max(0, Number(cp.activeBoosts.damageUntil || 0)),
+          regenUntil: Math.max(0, Number(cp.activeBoosts.regenUntil || 0)),
+        }
+      : { luckUntil: 0, coinUntil: 0, damageUntil: 0, regenUntil: 0 },
     rankPoints: Number.isFinite(cp.rankPoints) ? cp.rankPoints : RANK_BALANCE.INITIAL_POINTS,
     fastestRaidMs: cp.fastestRaidMs ?? null,
     charMatchStats: cp.charStats ? { ...cp.charStats } : {},
@@ -311,6 +340,13 @@ export default function App() {
   const [profileTarget, setProfileTarget] = useState<{ userId?: string; username?: string } | null>(
     null
   );
+  const [towerRun, setTowerRun] = useState<TowerRunState | null>(null);
+  const [savedTowerResume, setSavedTowerResume] = useState<TowerBattleResumeSnapshot | null>(() =>
+    loadTowerResumeSnapshot()
+  );
+  const [activeTowerResumeSnap, setActiveTowerResumeSnap] =
+    useState<TowerBattleResumeSnapshot | null>(null);
+  const [showBountyModal, setShowBountyModal] = useState(false);
   const [socialSnap, setSocialSnap] = useState(() => socialClient.getState());
   const [onlineSnap, setOnlineSnap] = useState(() => onlineClient.getState());
   const [x2CoinBoost, setX2CoinBoost] = useState<boolean>(
@@ -399,6 +435,9 @@ export default function App() {
     const remote = synced.bossDaily;
     if (local && remote && local.date === remote.date && local.count > remote.count) {
       synced.bossDaily = { date: remote.date, count: local.count };
+    }
+    if (saveDataRef.current.botAntiFarm) {
+      synced.botAntiFarm = saveDataRef.current.botAntiFarm;
     }
     saveDataRef.current = synced;
     setSaveData(synced);
@@ -506,6 +545,8 @@ export default function App() {
   useEffect(() => {
     const unsubStart = onlineClient.onEvent<OnlineRoomState>('room:match_start', (room) => {
       const isRaidBoss = room.rules.variant === 'raid_boss';
+      const isTowerCoop = room.rules.variant === 'tower';
+      const isCoop = isRaidBoss || isTowerCoop;
       const seenMemberIds = new Set<string>();
       const seenUserIds = new Set<string>();
       const dedupTeam = (arr: OnlineRoomState['teamRed']) =>
@@ -526,7 +567,7 @@ export default function App() {
             ? [room.guest]
             : []
       );
-      if (redTeam.length === 0 || (!isRaidBoss && blueTeam.length === 0)) return;
+      if (redTeam.length === 0 || (!isCoop && blueTeam.length === 0)) return;
 
       const connState = onlineClient.getState();
       const role = connState.role;
@@ -575,11 +616,13 @@ export default function App() {
       soundEngine.unlock();
       setOnlineNames({
         hostName: redTeam.length > 1 ? `Đội Đỏ (${redTeam.length})` : p1Anchor.name,
-        guestName: isRaidBoss
-          ? 'Hắc Đế Hư Không (Raid Boss)'
-          : blueTeam.length > 1
-            ? `Đội Xanh (${blueTeam.length})`
-            : p2Anchor?.name || 'Đội Xanh',
+        guestName: isTowerCoop
+          ? 'Đội Quân Leo Tháp (28 Tướng)'
+          : isRaidBoss
+            ? 'Hắc Đế Hư Không (Raid Boss)'
+            : blueTeam.length > 1
+              ? `Đội Xanh (${blueTeam.length})`
+              : p2Anchor?.name || 'Đội Xanh',
       });
       setActiveMatchConfig({
         mode,
@@ -588,18 +631,20 @@ export default function App() {
         teamFighters,
         localPlayerIndex,
         botDifficulty: isRaidBoss ? 'expert' : 'normal',
+        towerFloor: isTowerCoop ? 1 : undefined,
+        towerDifficulty: isTowerCoop ? 'normal' : undefined,
         mapId: room.rules.mapId,
         p1CharacterId: p1Anchor.characterId,
         p2CharacterId: isRaidBoss ? RAID_BOSS_ID : p2Anchor?.characterId || 'doraemon',
         p1CharacterLevel: p1Anchor.characterLevel || 1,
-        p2CharacterLevel: isRaidBoss ? 1 : p2Anchor?.characterLevel || 1,
+        p2CharacterLevel: isCoop ? 1 : p2Anchor?.characterLevel || 1,
         p1SkinId: p1Anchor.skinId || null,
-        p2SkinId: isRaidBoss ? null : p2Anchor?.skinId || null,
+        p2SkinId: isCoop ? null : p2Anchor?.skinId || null,
         p1Accessories: p1Anchor.accessories,
-        p2Accessories: isRaidBoss ? [] : p2Anchor?.accessories || [],
+        p2Accessories: isCoop ? [] : p2Anchor?.accessories || [],
         accessoryLevels: mergedLevels,
-        roundTime: room.rules.roundTime,
-        totalRounds: isRaidBoss ? 1 : room.rules.totalRounds,
+        roundTime: isTowerCoop ? TOWER_ROUND_TIME_SEC : room.rules.roundTime,
+        totalRounds: isCoop ? 1 : room.rules.totalRounds,
         weather: room.rules.weather,
         dynamicWeather: room.rules.dynamicWeather,
         rageEnabled: room.rules.rageEnabled,
@@ -797,12 +842,29 @@ export default function App() {
       }
       const cost = getCharacterUpgradeCost(char, currentLevel);
       if (prev.coins < cost) return prev;
+      const nextCharLevels = {
+        ...prev.characterLevels,
+        [charId]: currentLevel + 1,
+      };
+      const maxLvEval = evaluateAllCharsMaxLevelAchievement(
+        CHARACTERS.map((c) => c.id),
+        nextCharLevels,
+        MAX_CHARACTER_LEVEL,
+        prev.stats.unlockedAchievements
+      );
+      const nextUnlocked =
+        maxLvEval.newlyUnlocked.length > 0
+          ? Array.from(new Set([...prev.stats.unlockedAchievements, ...maxLvEval.newlyUnlocked]))
+          : prev.stats.unlockedAchievements;
       return {
         ...prev,
-        coins: prev.coins - cost,
-        characterLevels: {
-          ...prev.characterLevels,
-          [charId]: currentLevel + 1,
+        coins: prev.coins - cost + maxLvEval.coinsReward,
+        skinTickets: (prev.skinTickets || 0) + maxLvEval.ticketsReward,
+        characterLevels: nextCharLevels,
+        stats: {
+          ...prev.stats,
+          totalCoinsEarned: prev.stats.totalCoinsEarned + maxLvEval.coinsReward,
+          unlockedAchievements: nextUnlocked,
         },
       };
     });
@@ -931,15 +993,14 @@ export default function App() {
     });
   };
 
-  const handleEquipCosmetic = (cosmeticId: string | null, category: 'profile_frame' | 'nameplate' | 'victory_effect' | 'model_swap') => {
+  const handleEquipCosmetic = (cosmeticId: string | null, category: 'profile_frame' | 'nameplate' | 'victory_effect') => {
     commitSave(
       (prev) => {
         const owned = sanitizeOwnedCosmetics(prev.ownedCosmetics);
         const resolved = cosmeticId ? sanitizeEquippedCosmetic(cosmeticId, owned, category) : null;
         if (category === 'profile_frame') return { ...prev, equippedProfileFrame: resolved };
         if (category === 'nameplate') return { ...prev, equippedNameplate: resolved };
-        if (category === 'victory_effect') return { ...prev, equippedVictoryEffect: resolved };
-        return { ...prev, equippedModelSwap: resolved };
+        return { ...prev, equippedVictoryEffect: resolved };
       },
       { includeCoins: false }
     );
@@ -1010,8 +1071,196 @@ export default function App() {
     })();
   };
 
+  const handleStartTower = (characterId: string, isOnline = false) => {
+    soundEngine.playSfx('click');
+    setTowerRun({
+      active: true,
+      isOnline,
+      characterId,
+      difficulty: 'normal',
+      currentFloor: 1,
+      highestClearedFloor: 0,
+      hpRatio: 1,
+      pickedAccessories: [],
+      phase: 'pick_map',
+      accessoryChoices: [],
+    });
+  };
+
+  const handleTowerChangeDifficulty = (difficulty: TowerDifficulty) => {
+    setTowerRun((prev) => (prev ? { ...prev, difficulty } : null));
+  };
+
+  const handleTowerStartFloor = () => {
+    if (!towerRun) return;
+    const floor = towerRun.currentFloor;
+    const isBoss = isTowerBossFloor(floor);
+    const curSave = saveDataRef.current;
+    const pool = CHARACTERS.filter((c) => c.id !== RAID_BOSS_ID);
+    const botChar = isBoss
+      ? RAID_BOSS_ID
+      : pool[Math.floor(Math.random() * pool.length)]?.id || 'doraemon';
+    const accLevels = buildTowerAccessoryLevelsMap(towerRun.pickedAccessories);
+    const randomMapId = rollRandomTowerMapId();
+
+    const cfg: MatchConfig = {
+      mode: isBoss ? 'boss' : 'vs_bot',
+      botDifficulty: getTowerFloorDifficulty(floor, towerRun.difficulty),
+      towerDifficulty: towerRun.difficulty,
+      mapId: randomMapId,
+      p1CharacterId: towerRun.characterId,
+      p2CharacterId: botChar,
+      p1CharacterLevel: curSave.characterLevels?.[towerRun.characterId] || 1,
+      p1SkinId: curSave.equippedSkins?.[towerRun.characterId] || null,
+      p1VictoryEffect: curSave.equippedVictoryEffect ?? null,
+      p1Accessories: [...towerRun.pickedAccessories],
+      p2Accessories: [],
+      accessoryLevels: { ...curSave.accessoryLevels, ...accLevels },
+      characterLevels: curSave.characterLevels,
+      roundTime: TOWER_ROUND_TIME_SEC,
+      totalRounds: 1,
+      weather: 'random',
+      dynamicWeather: false,
+      rageEnabled: true,
+      weatherEffectsEnabled: curSave.settings.weatherEffectsEnabled,
+      onlineVariant: towerRun.isOnline ? 'tower' : undefined,
+      towerFloor: floor,
+      startHpRatio: towerRun.hpRatio,
+      isTowerEasyBoss: isBoss,
+    };
+
+    clearTowerResumeSnapshot();
+    setSavedTowerResume(null);
+    setActiveTowerResumeSnap(null);
+    setTowerRun((prev) => (prev ? { ...prev, active: false } : null));
+    setOnlineNames(undefined);
+    setActiveMatchConfig(cfg);
+    setMatchInstanceKey((k) => k + 1);
+    setScreen('battle');
+  };
+
+  const handleResumeTower = () => {
+    const snap = savedTowerResume || loadTowerResumeSnapshot();
+    if (!snap) return;
+    soundEngine.playSfx('click');
+    setTowerRun({
+      active: false,
+      isOnline: false,
+      characterId: snap.run.characterId,
+      difficulty: snap.run.difficulty,
+      currentFloor: snap.run.currentFloor,
+      highestClearedFloor: snap.run.highestClearedFloor,
+      hpRatio: snap.run.hpRatio,
+      pickedAccessories: [...snap.run.pickedAccessories],
+      phase: 'pick_map',
+      accessoryChoices: [],
+    });
+    setActiveTowerResumeSnap(snap);
+    setOnlineNames(undefined);
+    setActiveMatchConfig(snap.matchConfig);
+    setMatchInstanceKey((k) => k + 1);
+    setScreen('battle');
+  };
+
+  const handleDiscardTowerResume = () => {
+    clearTowerResumeSnapshot();
+    setSavedTowerResume(null);
+    setActiveTowerResumeSnap(null);
+  };
+
+  const handleTowerPickAccessory = (accId: string) => {
+    setTowerRun((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        pickedAccessories: [...prev.pickedAccessories, accId],
+        phase: 'pick_map',
+        accessoryChoices: [],
+      };
+    });
+  };
+
+  const handleTowerCloseAndClaim = () => {
+    const run = towerRun;
+    setTowerRun(null);
+    clearTowerResumeSnapshot();
+    setSavedTowerResume(null);
+    setActiveTowerResumeSnap(null);
+    if (!run || run.highestClearedFloor <= 0 || run.rewardsClaimed) return;
+    const total = getTowerTotalRewardsForClearedFloor(run.highestClearedFloor, run.difficulty);
+    if (socialSnap.user) {
+      void socialClient.claimTowerReward(run.highestClearedFloor, run.difficulty).then((res) => {
+        if (res.ok && res.cloudProfile) {
+          applyCloudProfile(res.cloudProfile);
+        }
+      });
+    } else {
+      commitSave((prev) => ({
+        ...prev,
+        coins: prev.coins + total.coins,
+        skinTickets: (prev.skinTickets || 0) + total.skinTickets,
+        rankPoints: prev.rankPoints + total.rankPoints,
+      }));
+    }
+  };
+
   const handleMatchFinishSave = (result: MatchResult) => {
     if (result.mode === 'practice') {
+      return;
+    }
+
+    // Intercept Tower Mode floor result cleanly
+    if (activeMatchConfig?.towerFloor) {
+      clearTowerResumeSnapshot();
+      setSavedTowerResume(null);
+      setActiveTowerResumeSnap(null);
+      const floor = activeMatchConfig.towerFloor;
+      const won = result.winner === 'p1';
+      if (won) {
+        const endRatio = Math.max(0.25, Math.min(0.75, 0.7 - Math.min(0.45, (result.durationSeconds || 30) * 0.004)));
+        const healedRatio = Math.min(1, endRatio + TOWER_HEAL_RATIO);
+        const clearedAll = floor >= TOWER_TOTAL_FLOORS;
+        setTowerRun((prev) => {
+          const base: TowerRunState = prev || {
+            active: true,
+            isOnline: activeMatchConfig.onlineVariant === 'tower',
+            characterId: activeMatchConfig.p1CharacterId,
+            difficulty: activeMatchConfig.towerDifficulty || 'normal',
+            currentFloor: floor,
+            highestClearedFloor: 0,
+            hpRatio: healedRatio,
+            pickedAccessories: activeMatchConfig.p1Accessories || [],
+            phase: 'pick_map',
+            accessoryChoices: [],
+          };
+          return {
+            ...base,
+            active: true,
+            highestClearedFloor: Math.max(base.highestClearedFloor, floor),
+            currentFloor: clearedAll ? TOWER_TOTAL_FLOORS : floor + 1,
+            hpRatio: healedRatio,
+            phase: clearedAll ? 'victory' : 'pick_accessory',
+            accessoryChoices: clearedAll ? [] : rollTowerAccessoryChoices(base.pickedAccessories),
+          };
+        });
+      } else {
+        setTowerRun((prev) =>
+          prev
+            ? { ...prev, active: true, phase: 'defeat' }
+            : {
+                active: true,
+                isOnline: activeMatchConfig.onlineVariant === 'tower',
+                characterId: activeMatchConfig.p1CharacterId,
+                difficulty: activeMatchConfig.towerDifficulty || 'normal',
+                currentFloor: floor,
+                highestClearedFloor: Math.max(0, floor - 1),
+                hpRatio: 0.1,
+                pickedAccessories: activeMatchConfig.p1Accessories || [],
+                phase: 'defeat',
+                accessoryChoices: [],
+              }
+        );
+      }
       return;
     }
     if (result.highlights && result.highlights.length > 0) {
@@ -1024,7 +1273,9 @@ export default function App() {
       (result.mode === 'vs_bot' || result.mode === 'boss');
     const isVerifiedOnline =
       Boolean(socialClient.getState().user) &&
-      (result.mode === 'online_host' || result.mode === 'online_guest');
+      (result.mode === 'online_host' ||
+        result.mode === 'online_guest' ||
+        result.mode === 'online_server');
     const isServerValidatedMatch = isVerifiedSolo || isVerifiedOnline;
 
     const bestClip = result.highlights && result.highlights.length > 0 ? result.highlights[0] : null;
@@ -1080,6 +1331,7 @@ export default function App() {
           result.mode !== 'local_1v1' &&
           result.mode !== 'online_host' &&
           result.mode !== 'online_guest' &&
+          result.mode !== 'online_server' &&
           result.mode !== 'online_spectator' &&
           result.botDifficulty !== 'easy';
         const nextExpertWins = { ...(prev.stats.expertWinsByChar || {}) };
@@ -1166,7 +1418,10 @@ export default function App() {
             : prev.recentMatches || [];
 
         const isOnlineOrRaidMatch =
-          result.mode === 'online_host' || result.mode === 'online_guest' || isRaidCoop;
+          result.mode === 'online_host' ||
+          result.mode === 'online_guest' ||
+          result.mode === 'online_server' ||
+          isRaidCoop;
         const nextOnlineMatches =
           (prev.stats.onlineMatchesPlayed || 0) + (isOnlineOrRaidMatch ? 1 : 0);
         const nextOnlineWins =
@@ -1201,8 +1456,27 @@ export default function App() {
         );
         const matchTickets = Math.max(0, Math.floor(result.ticketsEarned || 0));
 
-        return {
+          const nextBotAntiFarm = (() => {
+            if (result.mode !== 'vs_bot' || !result.p2CharId) return prev.botAntiFarm;
+            const cur = prev.botAntiFarm || { charId: '', streak: 0, bannedUntilByChar: {} };
+            const nowMs = Date.now();
+            const bannedUntilByChar: Record<string, number> = {};
+            for (const [k, v] of Object.entries(cur.bannedUntilByChar || {})) {
+              if (Number(v) > nowMs) bannedUntilByChar[k] = Number(v);
+            }
+            if (result.botRageActive) {
+              if (result.winner === 'p1') {
+                bannedUntilByChar[result.p2CharId] = nowMs + 60 * 60 * 1000;
+              }
+              return { charId: '', streak: 0, bannedUntilByChar };
+            }
+            const streak = cur.charId === result.p2CharId ? cur.streak + 1 : 1;
+            return { charId: result.p2CharId, streak, bannedUntilByChar };
+          })();
+
+          return {
           ...prev,
+          botAntiFarm: nextBotAntiFarm,
           coins: prev.coins + result.coinsEarned + localOnlineEval.coinsReward,
           skinTickets: Math.min(
             999,
@@ -1237,7 +1511,7 @@ export default function App() {
             onlineBestWinStreak: nextOnlineBestStreak,
             characterUpgradeProgress: nextUpgradeProgress,
           },
-          missions: applyMatchToMissions(prev.missions, result),
+          missions: applyMatchToMissions(prev.missions, result, prev.unlockedCharacters),
         };
       },
       { syncCloud: !verifiedSubmissionPromise, includeCoins: !isServerValidatedMatch }
@@ -1258,8 +1532,8 @@ export default function App() {
       const synced = syncMissionPeriods(prev.missions);
       const list =
         frequency === 'daily'
-          ? getDailyMissions(synced.dailyPeriodKey)
-          : getWeeklyMissions(synced.weeklyPeriodKey);
+          ? getDailyMissions(synced.dailyPeriodKey, prev.unlockedCharacters)
+          : getWeeklyMissions(synced.weeklyPeriodKey, prev.unlockedCharacters);
       const def = list.find((m) => m.id === missionId);
       if (!def) return prev;
 
@@ -1307,8 +1581,8 @@ export default function App() {
       const synced = syncMissionPeriods(prev.missions);
       const list =
         frequency === 'daily'
-          ? getDailyMissions(synced.dailyPeriodKey)
-          : getWeeklyMissions(synced.weeklyPeriodKey);
+          ? getDailyMissions(synced.dailyPeriodKey, prev.unlockedCharacters)
+          : getWeeklyMissions(synced.weeklyPeriodKey, prev.unlockedCharacters);
       const progressMap = frequency === 'daily' ? synced.dailyProgress : synced.weeklyProgress;
       const claimedList = frequency === 'daily' ? synced.dailyClaimed : synced.weeklyClaimed;
 
@@ -1441,14 +1715,16 @@ export default function App() {
 
   const handleDailyWheelSpin = (segment: WheelSegmentDef): DailyWheelOutcome => {
     const mult = x2CoinBoost ? 2 : 1;
+    let ticketsAdded = 0;
     let outcome: DailyWheelOutcome = {
       headline: segment.label,
       detail: '',
-      isJackpot: segment.id === 'coins_500' || segment.kind === 'accessory',
+      isJackpot: (segment.tickets || 0) >= 5,
     };
-    commitSave((prev) => {
+    const { changed, pushPromise } = commitSave((prev) => {
       if (!canSpinDailyWheel(prev.dailyWheel)) return prev;
       const applied = applyDailyWheelReward(prev, segment, new Date(), mult);
+      ticketsAdded = applied.ticketsAdded;
       outcome = {
         headline: applied.headline,
         detail: applied.detail,
@@ -1456,6 +1732,12 @@ export default function App() {
       };
       return applied.nextSave;
     });
+    if (changed && ticketsAdded > 0 && socialClient.getState().user) {
+      void (async () => {
+        if (pushPromise) await pushPromise;
+        await socialClient.grantMissionTicket(ticketsAdded);
+      })();
+    }
     return outcome;
   };
 
@@ -1557,6 +1839,24 @@ export default function App() {
           settings={saveData.settings}
           saveData={saveData}
           onlineNames={onlineNames}
+          towerResumeSnapshot={activeTowerResumeSnap}
+          towerResumeRun={
+            activeMatchConfig?.towerFloor && towerRun && !towerRun.isOnline
+              ? {
+                  isOnline: false,
+                  characterId: towerRun.characterId,
+                  difficulty: towerRun.difficulty,
+                  currentFloor: activeMatchConfig.towerFloor,
+                  highestClearedFloor: towerRun.highestClearedFloor,
+                  hpRatio: towerRun.hpRatio,
+                  pickedAccessories: [...towerRun.pickedAccessories],
+                }
+              : null
+          }
+          onTowerSaveResume={(snap) => {
+            saveTowerResumeSnapshot(snap);
+            setSavedTowerResume(snap);
+          }}
           onFinishSave={handleMatchFinishSave}
           onUpdateSettings={handleSettingsChange}
           onSpendCoin={(amount) =>
@@ -1567,7 +1867,20 @@ export default function App() {
           }
           onOnlineReturnLobby={() => setScreen('online_lobby')}
           onOnlineLeave={handleOnlineLeave}
-          onExitMenu={() => setScreen('menu')}
+          onExitMenu={(savedTowerMidMatch) => {
+            setActiveTowerResumeSnap(null);
+            if (savedTowerMidMatch) {
+              setTowerRun((prev) => (prev ? { ...prev, active: false } : null));
+              setScreen('menu');
+              return;
+            }
+            if (activeMatchConfig?.towerFloor && towerRun) {
+              setTowerRun((prev) => (prev ? { ...prev, active: true } : null));
+              setScreen(towerRun.isOnline ? 'online_lobby' : 'play_setup');
+              return;
+            }
+            setScreen('menu');
+          }}
         />
       );
     }
@@ -1593,6 +1906,8 @@ export default function App() {
           initialJoinCode={initialRoomCode}
           onClearInitialJoinCode={() => setInitialRoomCode(null)}
           onOpenProfile={(target) => setProfileTarget(target)}
+          onOpenBounty={() => setShowBountyModal(true)}
+          onStartTowerOnline={(charId) => handleStartTower(charId, true)}
           onBack={() => {
             const role = onlineClient.getState().role;
             if (role === 'host') onlineClient.closeRoom();
@@ -1627,8 +1942,13 @@ export default function App() {
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
           favoriteCharacters={saveData.favoriteCharacters || []}
+          botAntiFarm={saveData.botAntiFarm}
           onToggleFavorite={handleToggleFavoriteCharacter}
           onStartBattle={handleStartBattle}
+          onStartTower={(charId) => handleStartTower(charId, false)}
+          savedTowerResume={savedTowerResume}
+          onResumeTower={handleResumeTower}
+          onDiscardTowerResume={handleDiscardTowerResume}
           onBack={() => setScreen('menu')}
         />
       );
@@ -1664,7 +1984,6 @@ export default function App() {
           equippedProfileFrame={saveData.equippedProfileFrame ?? null}
           equippedNameplate={saveData.equippedNameplate ?? null}
           equippedVictoryEffect={saveData.equippedVictoryEffect ?? null}
-          equippedModelSwap={saveData.equippedModelSwap ?? null}
           skinTickets={saveData.skinTickets || 0}
           ownedSkins={saveData.ownedSkins || []}
           equippedSkins={saveData.equippedSkins || {}}
@@ -1684,6 +2003,10 @@ export default function App() {
           onToggleFavorite={handleToggleFavoriteCharacter}
           onRollSkinGacha={handleRollSkinGacha}
           onEquipSkin={handleEquipSkin}
+          dailyShop={socialSnap.dailyShop}
+          activeBoosts={socialSnap.cloudProfile?.activeBoosts || saveData.activeBoosts}
+          onBuyDailyShopItem={(itemId) => socialClient.buyDailyShopItem(itemId)}
+          onBragSkin={(skinId) => socialClient.bragGachaSkin(skinId)}
           onBack={() => setScreen('menu')}
         />
       );
@@ -1711,6 +2034,7 @@ export default function App() {
           coins={saveData.coins}
           skinTickets={saveData.skinTickets || 0}
           missions={saveData.missions}
+          unlockedCharacters={saveData.unlockedCharacters}
           x2CoinBoost={x2CoinBoost}
           onClaimMission={handleClaimMission}
           onClaimAll={handleClaimAllMissions}
@@ -1817,7 +2141,7 @@ export default function App() {
         rankPoints={saveData.rankPoints ?? 100}
         equippedTitle={saveData.equippedTitle || 'title_rookie'}
         equippedNameplate={saveData.equippedNameplate ?? null}
-        claimableMissionsCount={countClaimableMissions(saveData.missions)}
+        claimableMissionsCount={countClaimableMissions(saveData.missions, saveData.unlockedCharacters)}
         canSpinDailyWheel={canSpinDailyWheel(saveData.dailyWheel)}
         hasAffordableShopItem={hasAffordableShopItem}
         unreadLobbyChat={onlineSnap.unreadChatCount}
@@ -1831,6 +2155,8 @@ export default function App() {
         }
         soundEnabled={saveData.settings.soundEnabled}
         latestHighlightsCount={latestHighlights.length}
+        savedTowerFloor={savedTowerResume?.run.currentFloor ?? null}
+        onResumeTower={handleResumeTower}
         onOpenHighlights={() => setShowHighlightModal(true)}
         onOpenWhatsNew={() => setShowWhatsNew(true)}
         onOpenDailyWheel={() => setShowDailyWheel(true)}
@@ -2009,6 +2335,93 @@ export default function App() {
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 active:scale-90 transition-all"
               >
                 <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Friend Gacha Brag Popup (Legendary / Mythical) */}
+        {socialSnap.gachaBragPopup && (
+          <div className="fixed bottom-4 right-4 z-[96] w-[92vw] max-w-sm">
+            <div
+              className={`relative overflow-hidden rounded-2xl border-2 p-4 shadow-2xl backdrop-blur-md space-y-2 ${
+                socialSnap.gachaBragPopup.rarity === 'mythical'
+                  ? 'border-rose-400 bg-gradient-to-br from-[#350D24]/95 via-[#171226]/95 to-[#0E182B]/95 skin-glint-mythical'
+                  : 'border-amber-400 bg-gradient-to-br from-[#2B1F0A]/95 to-[#141824]/95 skin-glint-legendary'
+              }`}
+            >
+              <div className="relative z-10 flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      {socialSnap.gachaBragPopup.rarity === 'mythical' ? 'Khoe Mythical!' : 'Khoe Legend!'}
+                    </div>
+                    <div className="text-sm font-extrabold text-white truncate">
+                      {socialSnap.gachaBragPopup.fromUsername}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => socialClient.dismissGachaBrag()}
+                  className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10"
+                  aria-label="Đóng thông báo khoe"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="relative z-10 text-xs text-slate-100 leading-relaxed">
+                Vừa quay trúng skin{' '}
+                <strong className="text-amber-300">{socialSnap.gachaBragPopup.skinName}</strong> (
+                {CHARACTERS.find((c) => c.id === socialSnap.gachaBragPopup?.charId)?.name ||
+                  socialSnap.gachaBragPopup.charId}
+                )!
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Leo Tháp 10 Tầng Modal */}
+        {towerRun && towerRun.active && (
+          <TowerModal
+            run={towerRun}
+            onChangeDifficulty={handleTowerChangeDifficulty}
+            onStartFloor={handleTowerStartFloor}
+            onPickAccessory={handleTowerPickAccessory}
+            onCloseAndClaim={handleTowerCloseAndClaim}
+          />
+        )}
+
+        {/* Bảng Truy Nã (Bounty) Modal */}
+        {showBountyModal && (
+          <BountyModal
+            myUserId={socialSnap.user?.id}
+            myCoins={saveData.coins}
+            onCoinsChanged={(coins) => commitSave((prev) => ({ ...prev, coins }))}
+            onClose={() => setShowBountyModal(false)}
+          />
+        )}
+
+        {/* Banned Account Notice Modal */}
+        {socialSnap.bannedNotice && (
+          <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl border-2 border-rose-500/80 bg-[#190D12] p-6 text-center space-y-4 shadow-2xl shadow-rose-950/80">
+              <div className="w-12 h-12 mx-auto rounded-full bg-rose-600/20 border border-rose-400/50 flex items-center justify-center text-rose-300">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <h2 className="font-display text-2xl font-extrabold uppercase text-rose-300">
+                Tài Khoản Đã Bị Khóa
+              </h2>
+              <p className="text-sm text-slate-100 leading-relaxed bg-rose-950/40 border border-rose-500/30 rounded-xl px-4 py-3">
+                {socialSnap.bannedNotice}
+              </p>
+              <button
+                type="button"
+                onClick={() => socialClient.dismissBanNotice()}
+                className="w-full min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm"
+              >
+                Đã hiểu
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket, Play } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -35,6 +35,8 @@ interface MainMenuProps {
   showcasePaused?: boolean;
   soundEnabled: boolean;
   latestHighlightsCount?: number;
+  savedTowerFloor?: number | null;
+  onResumeTower?: () => void;
   onOpenHighlights?: () => void;
   onOpenWhatsNew?: () => void;
   onOpenDailyWheel?: () => void;
@@ -56,6 +58,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   showcasePaused = false,
   soundEnabled,
   latestHighlightsCount = 0,
+  savedTowerFloor = null,
+  onResumeTower,
   onOpenHighlights,
   onOpenWhatsNew,
   onOpenDailyWheel,
@@ -278,6 +282,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               >
                 <Film className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
                 Best Combo ({latestHighlightsCount})
+              </button>
+            )}
+            {savedTowerFloor && onResumeTower && (
+              <button
+                onClick={() => {
+                  soundEngine.unlock();
+                  soundEngine.playSfx('click');
+                  onResumeTower();
+                }}
+                className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-4 sm:px-6 py-3.5 sm:py-4 min-h-[48px] bg-emerald-600/25 hover:bg-emerald-500/35 border border-emerald-400/70 text-emerald-100 text-sm sm:text-base font-bold rounded-lg transition-colors whitespace-nowrap shadow-lg shadow-emerald-950/40"
+              >
+                <Play className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-300 fill-emerald-300 shrink-0" />
+                Chơi tiếp Tháp T{savedTowerFloor}
               </button>
             )}
           </div>

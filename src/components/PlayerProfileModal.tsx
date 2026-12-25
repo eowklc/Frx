@@ -25,7 +25,7 @@ import { getNextRankTier, getRankByPoints, getTitleById, TITLES_CATALOG } from '
 import { ACHIEVEMENTS } from '../game/shopData';
 import { getSkinById, MAX_SHOWCASE_SKINS, sanitizeShowcaseSkins, SKIN_BALANCE } from '../game/skins';
 import { socialClient } from '../game/socialClient';
-import { ComboHighlightClip, PublicPlayerProfile, SaveData, SkinRarity } from '../game/types';
+import { ComboHighlightClip, ProfileVisibility, PublicPlayerProfile, SaveData, SkinRarity } from '../game/types';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import { ComboHighlightModal } from './ComboHighlightModal';
 import { RankBadgeCanvas } from './RankBadgeCanvas';
@@ -103,14 +103,34 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const isOutgoing =
     Boolean(profile?.userId) && socialState.outgoing.some((o) => o.id === profile?.userId);
 
-  const handleToggleHidden = async () => {
+  const currentVisibility: ProfileVisibility =
+    profile?.profileVisibility === 'friends' || profile?.profileVisibility === 'private'
+      ? profile.profileVisibility
+      : profile?.profileHidden
+        ? 'private'
+        : 'public';
+
+  const handleSetVisibility = async (nextVis: ProfileVisibility) => {
     if (!profile || !isSelf) return;
-    const nextHidden = !profile.profileHidden;
-    const res = await socialClient.updateProfileSettings({ profileHidden: nextHidden });
+    const nextHidden = nextVis !== 'public';
+    const res = await socialClient.updateProfileSettings({
+      profileVisibility: nextVis,
+      profileHidden: nextHidden,
+    });
     if (res.ok && res.publicProfile) {
       setProfile(res.publicProfile);
-      onUpdateSaveData?.((prev) => ({ ...prev, profileHidden: nextHidden }));
-      setActionMsg(nextHidden ? 'Đã bật ẩn hồ sơ công khai.' : 'Đã mở hiển thị hồ sơ công khai.');
+      onUpdateSaveData?.((prev) => ({
+        ...prev,
+        profileVisibility: nextVis,
+        profileHidden: nextHidden,
+      }));
+      setActionMsg(
+        nextVis === 'public'
+          ? 'Hồ sơ hiện đang Công khai cho mọi người.'
+          : nextVis === 'friends'
+            ? 'Đã chuyển sang chế độ Riêng tư — Chỉ bạn bè được xem.'
+            : 'Đã chuyển sang chế độ Ẩn hoàn toàn với người khác.'
+      );
     } else {
       setActionMsg(res.error || 'Không thể cập nhật cài đặt.');
     }
@@ -389,20 +409,40 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 {isSelf ? (
                   <>
                     <div className="text-xs text-slate-300">
-                      <span className="font-bold text-white">Chế độ công khai:</span>{' '}
-                      {profile.profileHidden ? 'Đang ẩn với người lạ' : 'Hiển thị cho mọi người'}
+                      <span className="font-bold text-white">Quyền riêng tư:</span>{' '}
+                      {currentVisibility === 'public'
+                        ? 'Công khai'
+                        : currentVisibility === 'friends'
+                          ? 'Chỉ bạn bè được xem'
+                          : 'Riêng tư (ẩn hoàn toàn)'}
                     </div>
-                    <button
-                      onClick={() => void handleToggleHidden()}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold border transition active:scale-95 ${
-                        profile.profileHidden
-                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                          : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      }`}
-                    >
-                      {profile.profileHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      {profile.profileHidden ? 'Đang Ẩn Hồ Sơ' : 'Đang Công Khai'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'public', label: 'Công khai', icon: Eye, activeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
+                          { id: 'friends', label: 'Chỉ bạn bè', icon: Users, activeClass: 'bg-sky-500/20 border-sky-400/50 text-sky-200' },
+                          { id: 'private', label: 'Riêng tư', icon: EyeOff, activeClass: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
+                        ] as const
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        const active = currentVisibility === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void handleSetVisibility(opt.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold border transition active:scale-95 ${
+                              active
+                                ? opt.activeClass
+                                : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </>
                 ) : (
                   <>
@@ -438,14 +478,22 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 )}
               </div>
 
-              {profile.profileHidden && !isSelf ? (
+              {(profile.profileHidden || profile.friendsOnlyBlocked) && !isSelf ? (
                 <div className="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-8 text-center space-y-2">
-                  <Lock className="w-8 h-8 text-slate-500 mx-auto" />
+                  {profile.friendsOnlyBlocked ? (
+                    <Users className="w-8 h-8 text-sky-400 mx-auto" />
+                  ) : (
+                    <Lock className="w-8 h-8 text-slate-500 mx-auto" />
+                  )}
                   <p className="text-sm font-bold text-slate-200">
-                    Người chơi này đang ẩn chi tiết hồ sơ công khai
+                    {profile.friendsOnlyBlocked
+                      ? 'Hồ sơ này đang ở chế độ riêng tư — Chỉ bạn bè được xem'
+                      : 'Người chơi này đang ẩn chi tiết hồ sơ công khai'}
                   </p>
                   <p className="text-xs text-slate-400">
-                    Chỉ hiển thị Rank hiện tại và Danh hiệu đang đeo.
+                    {profile.friendsOnlyBlocked
+                      ? 'Hãy kết bạn để xem thông số, tủ skin và lịch sử đấu chi tiết.'
+                      : 'Chỉ hiển thị Rank hiện tại và Danh hiệu đang đeo.'}
                   </p>
                 </div>
               ) : (

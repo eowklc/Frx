@@ -1,4 +1,4 @@
-export type CosmeticCategory = 'profile_frame' | 'nameplate' | 'victory_effect' | 'model_swap';
+export type CosmeticCategory = 'profile_frame' | 'nameplate' | 'victory_effect';
 
 export type NameplateStyle =
   | 'rainy_pond'
@@ -61,8 +61,6 @@ export interface CosmeticDef {
     | 'magician_vanish';
   /** Purely visual style id for nameplate decorations */
   nameplateStyle?: NameplateStyle;
-  /** Purely visual model swap style id rendered on fighter canvas (zero stat change!) */
-  modelStyle?: 'retro_neon' | 'shadow_silhouette' | 'golden_statue' | 'hologram_cyber' | 'spirit_jade';
 }
 
 export const EXCLUSIVE_MYTHICAL_FRAME_ID = 'frame_mythical_exclusive';
@@ -394,58 +392,6 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     victoryKind: 'magician_vanish',
   },
 
-  // ===================== CHARACTER MODEL SWAPS =====================
-  {
-    id: 'model_golden_statue',
-    name: 'Model Tượng Hoàng Kim',
-    category: 'model_swap',
-    price: 450,
-    description: 'Biến ngoại hình nhân vật thành tượng vàng óng ánh. Không thay đổi hitbox hay chỉ số.',
-    primaryColor: '#FACC15',
-    secondaryColor: '#92400E',
-    modelStyle: 'golden_statue',
-  },
-  {
-    id: 'model_hologram_cyber',
-    name: 'Model Hologram Tương Lai',
-    category: 'model_swap',
-    price: 520,
-    description: 'Hiệu ứng bóng ảnh kỹ thuật số xanh cyan trong suốt. Không ảnh hưởng PvP.',
-    primaryColor: '#22D3EE',
-    secondaryColor: '#0284C7',
-    modelStyle: 'hologram_cyber',
-  },
-  {
-    id: 'model_shadow_silhouette',
-    name: 'Model Bóng Ma Hắc Ám',
-    category: 'model_swap',
-    price: 480,
-    description: 'Ngoại hình hắc ảnh với viền phát sáng đỏ thẫm cực ngầu. Thuần trang trí.',
-    primaryColor: '#F43F5E',
-    secondaryColor: '#0F172A',
-    modelStyle: 'shadow_silhouette',
-  },
-  {
-    id: 'model_spirit_jade',
-    name: 'Model Ngọc Bích Thanh Tịnh',
-    category: 'model_swap',
-    price: 400,
-    description: 'Ngoại hình phủ sắc ngọc bích phát sáng dịu mắt. Không ảnh hưởng chỉ số.',
-    primaryColor: '#34D399',
-    secondaryColor: '#065F46',
-    modelStyle: 'spirit_jade',
-  },
-  {
-    id: 'model_retro_neon',
-    name: 'Model Retro Neon',
-    category: 'model_swap',
-    price: 360,
-    description: 'Đường viền neon phong cách arcade cổ điển. Không thay đổi sát thương hay tốc độ.',
-    primaryColor: '#E879F9',
-    secondaryColor: '#38BDF8',
-    modelStyle: 'retro_neon',
-  },
-
   // ===================== NAMEPLATE DECORATIONS (5) =====================
   {
     id: 'nameplate_rainy_pond',
@@ -552,7 +498,7 @@ export const COSMETICS_CATALOG: CosmeticDef[] = [
     category: 'profile_frame',
     price: 0,
     exclusive: true,
-    unlockHint: 'Mở khóa full 30 trang trí trong Shop',
+    unlockHint: 'Mở khóa toàn bộ trang trí trong Shop',
     description:
       'Hiệu ứng hồ sơ độc quyền: mặt nước trong xanh lấp lánh với lá sen, tia nắng xuyên xuống đáy hồ và chú vịt trắng đang lặn chúi đầu cực dễ thương. 0% PvP.',
     primaryColor: '#7DD3FC',
@@ -579,7 +525,7 @@ export function getOwnedShopCosmeticsCount(ownedCosmetics: string[] | undefined)
 }
 
 export function hasAllShopCosmetics(ownedCosmetics: string[] | undefined): boolean {
-  return getOwnedShopCosmeticsCount(ownedCosmetics) >= Math.min(30, SHOP_COSMETICS.length);
+  return SHOP_COSMETICS.length > 0 && getOwnedShopCosmeticsCount(ownedCosmetics) >= SHOP_COSMETICS.length;
 }
 
 export const COSMETIC_BY_ID = new Map<string, CosmeticDef>(

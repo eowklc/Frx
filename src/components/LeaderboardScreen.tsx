@@ -48,10 +48,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   const [season, setSeason] = useState<SeasonPublicState | null>(
     () => socialClient.getState().season ?? null
   );
+  const [rankThresholds, setRankThresholds] = useState(
+    () => socialClient.getState().rankThresholds
+  );
 
   useEffect(() => {
     return socialClient.subscribe((snap) => {
       setSeason(snap.season ?? null);
+      setRankThresholds({ ...snap.rankThresholds });
     });
   }, []);
 
@@ -149,6 +153,75 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           </div>
         </div>
 
+        {/* Top 1 - Top 3 Season Podium Rewards */}
+        <section className="rounded-2xl border border-amber-400/40 bg-gradient-to-br from-[#1B1624] via-[#141826] to-[#121624] p-3.5 sm:p-5 shadow-xl space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Crown className="w-5 h-5 text-amber-300" />
+              <h2 className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wide text-amber-200">
+                Giải Thưởng Top 1 · Top 2 · Top 3 Mùa Giải
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold text-amber-300/90">
+              Cộng thêm vào thưởng bậc Rank + Danh hiệu độc quyền
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            {[
+              {
+                rank: 'TOP 1',
+                label: 'Vô Địch Mùa Giải',
+                coins: 5000,
+                tickets: 15,
+                title: 'Vô Địch Mùa Giải',
+                cls: 'border-amber-400/60 bg-amber-500/10',
+                badge: 'bg-amber-400 text-slate-950',
+                text: 'text-amber-300',
+              },
+              {
+                rank: 'TOP 2',
+                label: 'Á Quân Mùa Giải',
+                coins: 3000,
+                tickets: 10,
+                title: 'Á Quân Mùa Giải',
+                cls: 'border-slate-300/50 bg-slate-400/10',
+                badge: 'bg-slate-200 text-slate-950',
+                text: 'text-slate-200',
+              },
+              {
+                rank: 'TOP 3',
+                label: 'Quý Quân Mùa Giải',
+                coins: 1500,
+                tickets: 5,
+                title: 'Quý Quân Mùa Giải',
+                cls: 'border-orange-400/50 bg-orange-500/10',
+                badge: 'bg-orange-400 text-slate-950',
+                text: 'text-orange-300',
+              },
+            ].map((p) => (
+              <div
+                key={p.rank}
+                className={`rounded-xl border p-3 sm:p-3.5 flex flex-col gap-1.5 ${p.cls}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-black ${p.badge}`}>
+                    {p.rank}
+                  </span>
+                  <span className={`text-xs font-extrabold ${p.text}`}>{p.title}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <Coins className="w-3.5 h-3.5" />+{p.coins.toLocaleString('vi-VN')} Xu
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                    <Ticket className="w-3.5 h-3.5" />+{p.tickets} Vé Skin
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Rank Rewards Section */}
         <section className="rounded-2xl border border-amber-500/25 bg-[#121624] p-4 sm:p-5 shadow-xl space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -172,14 +245,14 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
               const reward = rewardsList.find((r) => r.rankId === tier.id);
               const coins = reward?.coins ?? 0;
               const tickets = reward?.skinTickets ?? 0;
-              const minPts = reward?.minPoints ?? tier.minPoints;
+              const minPts = rankThresholds?.[tier.id] ?? tier.minPoints;
               return (
                 <div
                   key={tier.id}
                   className="rounded-xl border border-white/10 bg-slate-950/70 p-3 flex flex-col items-center text-center gap-1.5"
                   style={{ borderColor: `${tier.color}44` }}
                 >
-                  <RankBadgeCanvas points={tier.minPoints} size={40} />
+                  <RankBadgeCanvas points={minPts} size={40} />
                   <div className="text-xs font-extrabold tracking-wide" style={{ color: tier.color }}>
                     {tier.name}
                   </div>

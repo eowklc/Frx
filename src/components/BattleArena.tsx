@@ -42,6 +42,7 @@ import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import { MobileTouchControls } from './MobileTouchControls';
 import { ComboHighlightModal } from './ComboHighlightModal';
+import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -50,15 +51,17 @@ import {
   RoomClosedNotice,
 } from '../game/onlineClient';
 import { socialClient } from '../game/socialClient';
+import { decodeSnapshotBinary } from '../game/systems/netCodec';
+import type { TowerBattleResumeSnapshot } from '../game/tower';
 import {
   ControlAction,
   GameSettings,
   HudSnapshot,
   MatchConfig,
   MatchResult,
+  NetBattleMetaPacket,
   NetBattleSnapshot,
   OnlineChatMessage,
-  RemoteInputFlags,
   SaveData,
   TouchControlsSettings,
   TrainingDummyBehavior,
@@ -70,13 +73,16 @@ interface BattleArenaProps {
   settings: GameSettings;
   saveData: SaveData;
   onlineNames?: { hostName: string; guestName: string };
+  towerResumeSnapshot?: TowerBattleResumeSnapshot | null;
+  towerResumeRun?: TowerBattleResumeSnapshot['run'] | null;
+  onTowerSaveResume?: (snap: TowerBattleResumeSnapshot) => void;
   onFinishSave: (result: MatchResult) => void;
   onUpdateSettings: (next: GameSettings) => void;
   onSpendCoin: (amount: number) => void;
   onConsumeBossAttempt?: () => void;
   onOnlineReturnLobby?: () => void;
   onOnlineLeave?: () => void;
-  onExitMenu: () => void;
+  onExitMenu: (savedTowerMidMatch?: boolean) => void;
 }
 
 export const BattleArena: React.FC<BattleArenaProps> = ({
@@ -84,6 +90,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   settings,
   saveData,
   onlineNames,
+  towerResumeSnapshot,
+  towerResumeRun,
+  onTowerSaveResume,
   onFinishSave,
   onUpdateSettings,
   onSpendCoin,
@@ -135,6 +144,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
+  const [botRageIntroOpen, setBotRageIntroOpen] = useState(
+    Boolean(config.mode === 'vs_bot' && config.botRageActive)
+  );
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [showHighlightModal, setShowHighlightModal] = useState(false);
   const [rematchCounter, setRematchCounter] = useState(0);
@@ -251,13 +263,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             isSoloVerifiedMode && matchTokenRef.current && !result.matchToken
               ? { ...result, matchToken: matchTokenRef.current }
               : result;
-          if (socialClient.getState().events.x2CoinBoost && result.coinsEarned > 0) {
+          if (socialClient.getState().events.x2CoinBoost && finalResult.coinsEarned > 0) {
             finalResult = {
-              ...result,
-              coinsEarned: result.coinsEarned * 2,
+              ...finalResult,
+              coinsEarned: finalResult.coinsEarned * 2,
               coinBreakdown: [
-                ...result.coinBreakdown,
-                { label: 'Sự kiện x2 Coin Boost', amount: result.coinsEarned },
+                ...finalResult.coinBreakdown,
+                { label: 'Sự kiện x2 Coin Boost', amount: finalResult.coinsEarned },
+              ],
+            };
+          }
+          if (
+            (saveData.activeBoosts?.coinUntil || 0) > Date.now() &&
+            finalResult.coinsEarned > 0
+          ) {
+            const bonus = Math.max(1, Math.round(finalResult.coinsEarned * 0.25));
+            finalResult = {
+              ...finalResult,
+              coinsEarned: finalResult.coinsEarned + bonus,
+              coinBreakdown: [
+                ...finalResult.coinBreakdown,
+                { label: 'Boost Coin (+25%)', amount: bonus },
               ],
             };
           }
@@ -276,11 +302,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         onSpendCoin
       );
       engineRef.current = engine;
+      if (towerResumeSnapshot && rematchCounter === 0) {
+        engine.applyTowerResumeSnapshot(towerResumeSnapshot);
+      }
       engine.setCompactMobileView(showTouchControls);
       soundEngine.playMusic(
         config.mode === 'boss' || config.onlineVariant === 'raid_boss' ? 'boss' : 'battle'
       );
       engine.start();
+      if (config.mode === 'vs_bot' && config.botRageActive && rematchCounter === 0) {
+        engine.setPaused(true);
+        setBotRageIntroOpen(true);
+        soundEngine.playSfx('rage');
+      }
     } catch {
       onExitMenu();
       return () => {
@@ -288,8 +322,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       };
     }
 
-    let snapshotTimer: ReturnType<typeof setInterval> | null = null;
-    let inputTimer: ReturnType<typeof setInterval> | null = null;
     const unsubs: (() => void)[] = [];
 
     if (isOnline && engine) {
@@ -318,10 +350,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         })
       );
 
-      let seq = 0;
-      let lastSentAt = 0;
-      let prevActions: RemoteInputFlags | null = null;
-
       const cachedSnap = onlineClient.getLastSnapshot();
       if (
         cachedSnap &&
@@ -332,8 +360,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       }
 
       unsubs.push(
+        onlineClient.onEvent<unknown>('battle:bin', (raw) => {
+          const snap = decodeSnapshotBinary(raw);
+          if (snap) engine?.applyNetSnapshot(snap);
+        })
+      );
+      unsubs.push(
         onlineClient.onEvent<NetBattleSnapshot>('battle:snapshot', (snap) => {
           engine?.applyNetSnapshot(snap);
+        })
+      );
+      unsubs.push(
+        onlineClient.onEvent<NetBattleMetaPacket>('battle:meta', (meta) => {
+          engine?.applyNetMeta(meta);
         })
       );
       unsubs.push(
@@ -355,36 +394,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       );
 
       if (isOnlinePlayer) {
-        const flushLocalInput = (forceHeartbeat = false) => {
+        engine.setLocalRttMs(onlineClient.getState().pingMs);
+        engine.setOnLocalInputTick((nextSeq, actions, doubleTapDashDir, isHeartbeat) => {
           if (!engine || matchEndedRef.current) return;
-          const { actions, doubleTapDashDir } = engine.exportLocalInput();
-          const now = performance.now();
-          let changed = prevActions === null || doubleTapDashDir !== 0;
-          let anyHeld = false;
-          for (const k of Object.keys(actions) as ControlAction[]) {
-            if (actions[k]) anyHeld = true;
-            if (prevActions && actions[k] !== prevActions[k]) {
-              changed = true;
-            }
-          }
-          const heartbeatMs = anyHeld ? 50 : 100;
-          if (changed || (forceHeartbeat && now - lastSentAt >= heartbeatMs)) {
-            prevActions = { ...actions };
-            lastSentAt = now;
-            const nextSeq = ++seq;
-            engine?.setLocalInputSeq(nextSeq, onlineClient.getState().pingMs);
-            onlineClient.sendInput({
-              seq: nextSeq,
-              actions,
-              doubleTapDashDir,
-              fighterIndex: config.localPlayerIndex,
-              isHeartbeat: !changed,
-            });
-          }
-        };
-
-        engine.setOnLocalInputChanged(() => flushLocalInput(false));
-        inputTimer = setInterval(() => flushLocalInput(true), 50);
+          engine.setLocalRttMs(onlineClient.getState().pingMs);
+          onlineClient.sendInput({
+            seq: nextSeq,
+            actions,
+            doubleTapDashDir,
+            fighterIndex: config.localPlayerIndex,
+            isHeartbeat,
+          });
+        });
       }
     }
 
@@ -445,9 +466,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      if (snapshotTimer) clearInterval(snapshotTimer);
-      if (inputTimer) clearInterval(inputTimer);
-      engine?.setOnLocalInputChanged(undefined);
+      engine?.setOnLocalInputTick(undefined);
       engine?.setOnHostSnapshot(undefined);
       for (const u of unsubs) u();
       window.removeEventListener('resize', resize);
@@ -750,28 +769,28 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 ref={centerHudRef}
                 className={`${fadeCls} bg-[#141824]/95 border-slate-700 rounded-lg text-center shadow-lg ${
                   compactHud
-                    ? 'border px-2 py-0.5 min-w-[58px] sm:min-w-[74px]'
+                    ? 'border px-1.5 py-0.5 min-w-[50px] sm:min-w-[68px]'
                     : 'border-2 px-3 py-1.5 min-w-[92px]'
                 }`}
               >
-                <div className={`uppercase tracking-wider ${hud.mode === 'practice' ? 'text-emerald-400 font-bold' : 'text-slate-400'} ${compactHud ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'}`}>
+                <div className={`uppercase tracking-wider leading-none ${hud.mode === 'practice' ? 'text-emerald-400 font-bold' : 'text-slate-400'} ${compactHud ? 'text-[7px] sm:text-[9px]' : 'text-[10px]'}`}>
                   {hud.mode === 'practice' ? 'LUYỆN TẬP' : `R${hud.currentRound}/${hud.totalRounds}`}
                 </div>
                 <div
                   className={`font-mono-num font-extrabold text-white leading-none my-0.5 ${
-                    compactHud ? 'text-base sm:text-xl' : 'text-2xl md:text-3xl'
+                    compactHud ? 'text-sm sm:text-lg' : 'text-2xl md:text-3xl'
                   }`}
                 >
                   {hud.timeRemaining < 0 ? '∞' : Math.ceil(hud.timeRemaining)}
                 </div>
                 {hud.mode === 'practice' ? (
-                  <div className="pt-0.5 mt-0.5 border-t border-slate-700/80 text-[9px] sm:text-[10px] font-bold text-emerald-300">
+                  <div className="pt-0.5 mt-0.5 border-t border-slate-700/80 text-[8px] sm:text-[9px] font-bold text-emerald-300 leading-none">
                     COMBO LAB
                   </div>
                 ) : (
                   <div
                     className={`flex items-center justify-center gap-1 pt-0.5 mt-0.5 border-t border-slate-700/80 font-mono-num font-extrabold leading-none ${
-                      compactHud ? 'text-[11px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
+                      compactHud ? 'text-[10px] sm:text-xs' : 'text-sm md:text-base pt-1 mt-1 gap-1.5'
                     }`}
                   >
                     <span className="text-red-400">{hud.p1.roundsWon}</span>
@@ -999,14 +1018,33 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                         : 'RECONNECTING'}
                     </button>
                   )}
-                  {isOnlineGuest && hud.netcodeStats && (
+                  {isOnlineGuest && hud.netcodeStats?.badNetwork && (
                     <div
-                      title="Rollback Netcode: số lần sửa lệch / khung dự đoán"
-                      className={`px-1.5 py-0.5 rounded border border-indigo-500/40 bg-indigo-950/70 text-indigo-200 font-mono-num font-bold whitespace-nowrap ${
+                      title={`Cảnh báo mạng yếu · Jitter: ${Math.round(hud.netcodeStats.jitterMs ?? 0)}ms · Mất gói: ${Math.round(hud.netcodeStats.packetLossPct ?? 0)}% · Đệm nội suy: ${Math.round(hud.netcodeStats.interpDelayMs ?? 0)}ms`}
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/70 bg-rose-950/90 text-rose-200 font-mono-num font-bold whitespace-nowrap animate-pulse ${
                         compactHud ? 'text-[9px]' : 'text-[10px] px-2'
                       }`}
                     >
-                      RB:{hud.netcodeStats.rollbacks} · P:{hud.netcodeStats.predictedFrames}f
+                      <AlertTriangle className="w-2.5 h-2.5 text-rose-300" />
+                      MẠNG YẾU {Math.round(hud.netcodeStats.packetLossPct ?? 0)}%
+                    </div>
+                  )}
+                  {isOnlineGuest && hud.netcodeStats && (
+                    <div
+                      title={`Rollback Netcode · RB: ${hud.netcodeStats.rollbacks} | Action RB: ${hud.netcodeStats.actionRollbacks ?? 0} | Pred: ${hud.netcodeStats.predictedFrames}f | Jitter: ${Math.round(hud.netcodeStats.jitterMs ?? 0)}ms | Loss: ${Math.round(hud.netcodeStats.packetLossPct ?? 0)}% | Interp: ${Math.round(hud.netcodeStats.interpDelayMs ?? 0)}ms`}
+                      className={`px-1.5 py-0.5 rounded border font-mono-num font-bold whitespace-nowrap ${
+                        compactHud ? 'text-[9px]' : 'text-[10px] px-2'
+                      } ${
+                        hud.netcodeStats.badNetwork
+                          ? 'border-amber-500/60 bg-amber-950/80 text-amber-200'
+                          : 'border-indigo-500/40 bg-indigo-950/70 text-indigo-200'
+                      }`}
+                    >
+                      RB:{hud.netcodeStats.rollbacks}
+                      {(hud.netcodeStats.actionRollbacks ?? 0) > 0 ? `/${hud.netcodeStats.actionRollbacks}` : ''}
+                      {' · '}P:{hud.netcodeStats.predictedFrames}f
+                      {' · '}J:{Math.round(hud.netcodeStats.jitterMs ?? 0)}ms
+                      {(hud.netcodeStats.packetLossPct ?? 0) >= 1 ? ` · L:${Math.round(hud.netcodeStats.packetLossPct ?? 0)}%` : ''}
                     </div>
                   )}
                   {settings.showFps && (
@@ -1137,22 +1175,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <div
           className={`pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto transition-opacity ${
             compactHud
-              ? 'pt-[max(6px,env(safe-area-inset-top))] pl-[max(8px,env(safe-area-inset-left))] pr-[max(8px,env(safe-area-inset-right))] pb-1 sm:p-2.5 max-w-4xl'
+              ? 'pt-[max(4px,env(safe-area-inset-top))] pl-[max(6px,env(safe-area-inset-left))] pr-[max(6px,env(safe-area-inset-right))] pb-0.5 sm:p-2 max-w-4xl'
               : 'p-3 md:p-5 max-w-7xl'
           } ${editingTouchLayout ? 'opacity-45' : 'opacity-100'}`}
         >
           <div
             className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start ${
-              compactHud ? 'gap-1.5 sm:gap-2.5' : 'gap-2 md:gap-4'
+              compactHud ? 'gap-1 sm:gap-2' : 'gap-2 md:gap-4'
             }`}
           >
             {/* PLAYER 1 BAR */}
-            <div className={`${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'} min-w-0`}>
-              <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
-                <div className="flex items-center gap-1.5 min-w-0">
+            <div className={`${compactHud ? 'space-y-0.5' : 'space-y-1.5'} min-w-0`}>
+              <div className={`flex items-center justify-between font-bold leading-tight ${compactHud ? 'text-[9px] sm:text-[11px]' : 'text-xs md:text-sm'}`}>
+                <div className="flex items-center gap-1 min-w-0">
                   <span
                     className={`text-red-400 uppercase font-display tracking-wide truncate ${
-                      compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
+                      compactHud ? 'text-[11px] sm:text-sm' : 'text-base md:text-xl'
                     }`}
                   >
                     {onlineNames ? `${onlineNames.hostName} (${hud.p1.name})` : hud.p1.name}
@@ -1199,7 +1237,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P1 HP Bar with Delayed Damage Trail */}
               <div
                 className={`relative bg-slate-900/90 border-slate-700 rounded skew-x-[-10deg] overflow-hidden ${
-                  compactHud ? 'h-2.5 sm:h-3.5 border' : 'h-5 md:h-6 border-2'
+                  compactHud ? 'h-2 sm:h-3 border' : 'h-5 md:h-6 border-2'
                 }`}
               >
                 <div
@@ -1242,7 +1280,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P1 Buffs / Character Specials */}
               <div
                 className={`flex flex-wrap gap-1 ${
-                  compactHud ? 'text-[9px] sm:text-[10px] max-h-[34px] overflow-hidden' : 'text-[11px] gap-1.5'
+                  compactHud ? 'text-[8px] sm:text-[9px] max-h-[20px] overflow-hidden' : 'text-[11px] gap-1.5'
                 }`}
               >
                 {hud.p1.buffs.map((b) => (
@@ -1359,8 +1397,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
 
             {/* PLAYER 2 BAR */}
-            <div className={`${compactHud ? 'space-y-0.5 sm:space-y-1' : 'space-y-1.5'} min-w-0`}>
-              <div className={`flex items-center justify-between font-bold ${compactHud ? 'text-[10px] sm:text-xs' : 'text-xs md:text-sm'}`}>
+            <div className={`${compactHud ? 'space-y-0.5' : 'space-y-1.5'} min-w-0`}>
+              <div className={`flex items-center justify-between font-bold leading-tight ${compactHud ? 'text-[9px] sm:text-[11px]' : 'text-xs md:text-sm'}`}>
                 <span className="font-mono-num text-white shrink-0 mr-1">
                   {hud.p2.hp}/{hud.p2.maxHp}
                 </span>
@@ -1416,7 +1454,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                           ? 'text-emerald-300'
                           : 'text-blue-400'
                     } uppercase font-display tracking-wide truncate ${
-                      compactHud ? 'text-xs sm:text-sm md:text-base' : 'text-base md:text-xl'
+                      compactHud ? 'text-[11px] sm:text-sm' : 'text-base md:text-xl'
                     }`}
                   >
                     {onlineNames ? `${onlineNames.guestName} (${hud.p2.name})` : hud.p2.name}
@@ -1427,7 +1465,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P2 HP Bar (right-aligned drain) */}
               <div
                 className={`relative bg-slate-900/90 border-slate-700 rounded skew-x-[10deg] overflow-hidden ${
-                  compactHud ? 'h-2.5 sm:h-3.5 border' : 'h-5 md:h-6 border-2'
+                  compactHud ? 'h-2 sm:h-3 border' : 'h-5 md:h-6 border-2'
                 }`}
               >
                 <div
@@ -1482,7 +1520,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               {/* P2 Buffs */}
               <div
                 className={`flex flex-wrap justify-end gap-1 ${
-                  compactHud ? 'text-[9px] sm:text-[10px] max-h-[34px] overflow-hidden' : 'text-[11px] gap-1.5'
+                  compactHud ? 'text-[8px] sm:text-[9px] max-h-[20px] overflow-hidden' : 'text-[11px] gap-1.5'
                 }`}
               >
                 {hud.p2.buffs.map((b) => (
@@ -1831,6 +1869,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
+      {/* Tower Mode Floor & Monster Bot Counter Badge */}
+      {hud?.towerFloor && !hud.isMatchOver && (
+        <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-amber-950/85 border border-amber-400/50 text-amber-200 font-display text-xs sm:text-sm font-bold uppercase tracking-wider shadow-lg whitespace-nowrap">
+          Tháp Tầng {hud.towerFloor}/10{' '}
+          {hud.towerFloor === 5 || hud.towerFloor === 10
+            ? '· BOSS EASY'
+            : hud.towerTotalMonsters
+              ? `· ĐÃ HẠ ${hud.towerDefeatedCount ?? 0}/${hud.towerTotalMonsters} · TRÊN SÀN: ${hud.towerAliveCount ?? 0}`
+              : ''}
+        </div>
+      )}
+
       {/* Bottom Skill Cooldown Bars (Desktop mode) */}
       {hud && !showTouchControls && !isOnlineSpectator && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 md:p-4 max-w-7xl mx-auto flex items-end justify-between gap-4">
@@ -2105,6 +2155,48 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
+      {/* Bot Anti-Farm Rage Intro Overlay (Match 21) */}
+      {botRageIntroOpen && !matchResult && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-rose-500/80 bg-[#140A0E]/95 p-6 shadow-2xl shadow-rose-950/80 text-center space-y-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-600/25 border border-rose-400/60 text-rose-200 text-xs font-extrabold uppercase tracking-wider">
+              <Flame className="w-3.5 h-3.5 text-rose-400" />
+              Cảnh báo — Bot nổi điên (Trận 21)
+            </div>
+            <div className="mx-auto w-28 h-28 rounded-2xl border border-rose-500/60 bg-[#0B0609] flex items-center justify-center shadow-inner shadow-rose-500/20">
+              <CanvasCharacterPreview
+                charId={config.p2CharacterId}
+                skinId={config.p2SkinId || null}
+                width={100}
+                height={100}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <div className="font-display text-2xl font-extrabold uppercase text-rose-300">
+                Bot {getCharacterById(config.p2CharacterId).name}
+              </div>
+              <p className="text-sm sm:text-base font-bold text-white leading-relaxed bg-rose-950/50 border border-rose-500/30 rounded-xl px-4 py-3">
+                “Này đừng có cày 1 cách mất dạy như vậy chứ, đm. Trận này t không tha đâu!”
+              </p>
+            </div>
+            <div className="text-xs font-mono-num font-bold text-amber-300">
+              Buff Bot: Máu x2 · Sát thương x2 · Giảm 50% hồi chiêu
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSfx('rage');
+                setBotRageIntroOpen(false);
+                engineRef.current?.setPaused(false);
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-display text-xl font-extrabold uppercase tracking-wide transition-colors"
+            >
+              Chấp Nhận — Vào Trận!
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Pause Modal */}
       {paused && !matchResult && (
         <div className="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-3 sm:p-4">
@@ -2229,8 +2321,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   soundEngine.playSfx('click');
                   if (isOnline && onOnlineLeave) {
                     onOnlineLeave();
+                  } else if (
+                    config.towerFloor &&
+                    !isOnline &&
+                    !matchResult &&
+                    towerResumeRun &&
+                    engineRef.current &&
+                    onTowerSaveResume
+                  ) {
+                    const snap = engineRef.current.exportTowerResumeSnapshot(towerResumeRun);
+                    if (snap) {
+                      onTowerSaveResume(snap);
+                      onExitMenu(true);
+                      return;
+                    }
+                    onExitMenu(false);
                   } else {
-                    onExitMenu();
+                    onExitMenu(false);
                   }
                 }}
                 className="w-full py-3 min-h-[44px] bg-[#0F131F] hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold rounded-lg flex items-center justify-center gap-2"
