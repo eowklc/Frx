@@ -54,6 +54,7 @@ import {
   CHARACTER_SKINS,
   formatSkinBuffLabel,
   formatSkinBuffSummary,
+  getBestSkinForCharacter,
   getDuplicateRefundCoins,
   getGachaCoinCost,
   getResolvedSkinBuffs,
@@ -117,6 +118,7 @@ interface ShopScreenProps {
     results?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
   }>;
   onEquipSkin: (charId: string, skinId: string | null) => void;
+  onEquipBestSkins?: (charId?: string) => { changedCount: number; totalEquipped: number };
   dailyShop?: DailyShopState | null;
   activeBoosts?: ActiveBoostsState;
   onBuyDailyShopItem?: (itemId: DailyShopItemId) => Promise<{ ok: boolean; error?: string; message?: string }>;
@@ -213,6 +215,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   onEquipCosmetic,
   onRollSkinGacha,
   onEquipSkin,
+  onEquipBestSkins,
   dailyShop,
   activeBoosts,
   onBuyDailyShopItem,
@@ -224,6 +227,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   const [equipTarget, setEquipTarget] = useState<0 | 1>(0);
   const [skinOwnedOnly, setSkinOwnedOnly] = useState(false);
   const [selectedSkinCharId, setSelectedSkinCharId] = useState<string | null>(null);
+  const [equipBestNotice, setEquipBestNotice] = useState<string | null>(null);
   const [gachaCurrency, setGachaCurrency] = useState<'tickets' | 'coins'>(() =>
     skinTickets > 0 ? 'tickets' : 'coins'
   );
@@ -1712,7 +1716,31 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
             <div className="text-xs text-slate-300">
               Bấm vào từng nhân vật để mở cửa sổ xem chi tiết model 4 Skin và trang bị (tối đa <strong>1 Skin / nhân vật</strong>).
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onEquipBestSkins && (
+                <button
+                  type="button"
+                  disabled={ownedSkins.length === 0}
+                  onClick={() => {
+                    soundEngine.playSfx('buy');
+                    const res = onEquipBestSkins();
+                    setEquipBestNotice(
+                      res.changedCount > 0
+                        ? `Đã tự động trang bị ${res.changedCount} Skin tốt nhất!`
+                        : 'Tất cả tướng đang đeo Skin tốt nhất rồi!'
+                    );
+                    window.setTimeout(() => {
+                      setEquipBestNotice((prev) =>
+                        prev && (prev.includes('tốt nhất') ? null : prev)
+                      );
+                    }, 2600);
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-extrabold uppercase tracking-wide shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Equip Best
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSkinOwnedOnly(false)}
@@ -1737,6 +1765,13 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               </button>
             </div>
           </div>
+
+          {equipBestNotice && (
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+              {equipBestNotice}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
             {displayedSkinChars.map((ch) => {
@@ -2374,6 +2409,37 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {(() => {
+                  const bestSkin = getBestSkinForCharacter(
+                    modalChar.id,
+                    ownedSkins,
+                    equippedSkins[modalChar.id] ?? null
+                  );
+                  if (!bestSkin) return null;
+                  const alreadyBest = equippedSkins[modalChar.id] === bestSkin.id;
+                  return (
+                    <button
+                      type="button"
+                      disabled={alreadyBest}
+                      onClick={() => {
+                        soundEngine.playSfx('buy');
+                        if (onEquipBestSkins) {
+                          onEquipBestSkins(modalChar.id);
+                        } else {
+                          onEquipSkin(modalChar.id, bestSkin.id);
+                        }
+                      }}
+                      className={`flex items-center gap-1 px-3 min-h-[40px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
+                        alreadyBest
+                          ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 cursor-default'
+                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950 active:scale-95'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {alreadyBest ? 'Đang đeo tốt nhất' : 'Equip Best'}
+                    </button>
+                  );
+                })()}
                 {equippedSkins[modalChar.id] && (
                   <button
                     type="button"
@@ -2445,7 +2511,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                         </div>
                         {skin.useDefaultModel ? (
                           <div className="text-[10px] font-semibold text-rose-300/90 pt-0.5">
-                            Ngoại hình mặc định (Prime) · Full 7 buff 12%–18%
+                            {skin.rarity === 'mythical'
+                              ? 'Ngoại hình mặc định (Prime) · Full 7 buff'
+                              : 'Trang phục gốc (giữ nguyên màu cổ điển)'}
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5 pt-0.5">

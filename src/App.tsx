@@ -20,8 +20,10 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { ButtonFxLayer } from './components/ButtonFxLayer';
 import { TowerModal, TowerRunState } from './components/TowerModal';
 import { BountyModal } from './components/BountyModal';
+import { PRACTICE_MAP } from './game/maps';
 import {
   TOWER_HEAL_RATIO,
+  TOWER_ENTRY_FEE_COINS,
   TOWER_ROUND_TIME_SEC,
   TOWER_TOTAL_FLOORS,
   TowerBattleResumeSnapshot,
@@ -52,6 +54,7 @@ import { onlineClient } from './game/onlineClient';
 import { CloudProfileSyncData, GiftCodeEntry, socialClient } from './game/socialClient';
 import { RAID_BOSS_ID } from './game/raidBoss';
 import { BOSS_DAILY_LIMIT, canFightBossToday, consumeBossAttempt, getBossAttemptsLeft, sanitizeBossDaily } from './game/bossDaily';
+import { TOWER_DAILY_LIMIT, canClimbTowerToday, consumeTowerAttempt, getTowerAttemptsLeft, sanitizeTowerDaily } from './game/towerDaily';
 import {
   RANK_BALANCE,
   TITLES_CATALOG,
@@ -60,7 +63,7 @@ import {
   getBotLossRankPoints,
   getBotWinRankPoints,
 } from './game/ranks';
-import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
+import { computeBestEquippedSkins, sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from './game/skins';
 import {
   evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
@@ -277,6 +280,7 @@ function cloudProfileToSaveData(
         }
       : { lastSpinDate: '', totalSpins: 0, history: [] },
     bossDaily: sanitizeBossDaily(cp.bossDaily),
+    towerDaily: sanitizeTowerDaily(cp.towerDaily),
     ownedSkins,
     equippedSkins,
     skinTickets: Math.max(0, Math.floor(Number(cp.skinTickets ?? 0))),
@@ -341,6 +345,8 @@ export default function App() {
     null
   );
   const [towerRun, setTowerRun] = useState<TowerRunState | null>(null);
+  const [towerEntryError, setTowerEntryError] = useState<string | null>(null);
+  const [towerPayingEntry, setTowerPayingEntry] = useState(false);
   const [savedTowerResume, setSavedTowerResume] = useState<TowerBattleResumeSnapshot | null>(() =>
     loadTowerResumeSnapshot()
   );
@@ -435,6 +441,11 @@ export default function App() {
     const remote = synced.bossDaily;
     if (local && remote && local.date === remote.date && local.count > remote.count) {
       synced.bossDaily = { date: remote.date, count: local.count };
+    }
+    const localTower = saveDataRef.current.towerDaily;
+    const remoteTower = synced.towerDaily;
+    if (localTower && remoteTower && localTower.date === remoteTower.date && localTower.count > remoteTower.count) {
+      synced.towerDaily = { date: remoteTower.date, count: localTower.count };
     }
     if (saveDataRef.current.botAntiFarm) {
       synced.botAntiFarm = saveDataRef.current.botAntiFarm;
@@ -613,11 +624,17 @@ export default function App() {
       const p1Anchor = redTeam[0];
       const p2Anchor = blueTeam[0];
 
+      const towerFloor = isTowerCoop ? Math.max(1, Math.min(TOWER_TOTAL_FLOORS, Math.floor(room.rules.towerFloor || 1))) : undefined;
+      const towerDifficulty = isTowerCoop ? (room.rules.towerDifficulty || 'normal') : undefined;
+      const isTowerBoss = Boolean(isTowerCoop && towerFloor && isTowerBossFloor(towerFloor));
+
       soundEngine.unlock();
       setOnlineNames({
         hostName: redTeam.length > 1 ? `Đội Đỏ (${redTeam.length})` : p1Anchor.name,
         guestName: isTowerCoop
-          ? 'Đội Quân Leo Tháp (28 Tướng)'
+          ? isTowerBoss
+            ? `BOSS Tầng ${towerFloor} · Hắc Đế`
+            : `Đội Quân Tháp Tầng ${towerFloor}/${TOWER_TOTAL_FLOORS}`
           : isRaidBoss
             ? 'Hắc Đế Hư Không (Raid Boss)'
             : blueTeam.length > 1
@@ -630,12 +647,17 @@ export default function App() {
         onlineTeamSize: room.rules.teamSize,
         teamFighters,
         localPlayerIndex,
-        botDifficulty: isRaidBoss ? 'expert' : 'normal',
-        towerFloor: isTowerCoop ? 1 : undefined,
-        towerDifficulty: isTowerCoop ? 'normal' : undefined,
+        botDifficulty: isRaidBoss
+          ? 'expert'
+          : isTowerCoop && towerFloor
+            ? getTowerFloorDifficulty(towerFloor, towerDifficulty)
+            : 'normal',
+        towerFloor,
+        towerDifficulty,
+        isTowerEasyBoss: isTowerBoss,
         mapId: room.rules.mapId,
         p1CharacterId: p1Anchor.characterId,
-        p2CharacterId: isRaidBoss ? RAID_BOSS_ID : p2Anchor?.characterId || 'doraemon',
+        p2CharacterId: isRaidBoss || isTowerBoss ? RAID_BOSS_ID : p2Anchor?.characterId || 'doraemon',
         p1CharacterLevel: p1Anchor.characterLevel || 1,
         p2CharacterLevel: isCoop ? 1 : p2Anchor?.characterLevel || 1,
         p1SkinId: p1Anchor.skinId || null,
@@ -730,6 +752,7 @@ export default function App() {
         redeemedCodes: next.redeemedCodes,
         dailyWheel: next.dailyWheel,
         bossDaily: next.bossDaily,
+        towerDaily: next.towerDaily,
         unlockedAchievements: next.stats.unlockedAchievements,
       })
       .finally(() => {
@@ -1073,6 +1096,10 @@ export default function App() {
 
   const handleStartTower = (characterId: string, isOnline = false) => {
     soundEngine.playSfx('click');
+    if (!canClimbTowerToday(saveDataRef.current.towerDaily)) {
+      return;
+    }
+    setTowerEntryError(null);
     setTowerRun({
       active: true,
       isOnline,
@@ -1081,21 +1108,80 @@ export default function App() {
       currentFloor: 1,
       highestClearedFloor: 0,
       hpRatio: 1,
+      rage: 0,
       pickedAccessories: [],
       phase: 'pick_map',
       accessoryChoices: [],
+      entryPaid: false,
     });
   };
 
   const handleTowerChangeDifficulty = (difficulty: TowerDifficulty) => {
+    setTowerEntryError(null);
     setTowerRun((prev) => (prev ? { ...prev, difficulty } : null));
   };
 
-  const handleTowerStartFloor = () => {
-    if (!towerRun) return;
+  const handleTowerStartFloor = async () => {
+    if (!towerRun || towerPayingEntry) return;
     const floor = towerRun.currentFloor;
-    const isBoss = isTowerBossFloor(floor);
     const curSave = saveDataRef.current;
+
+    if (floor === 1 && !towerRun.entryPaid) {
+      setTowerEntryError(null);
+      if (!canClimbTowerToday(curSave.towerDaily)) {
+        setTowerEntryError(
+          `Bạn đã hết lượt Leo Tháp hôm nay (${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT})! Hãy quay lại vào ngày mai.`
+        );
+        return;
+      }
+      if (socialClient.getState().user) {
+        setTowerPayingEntry(true);
+        try {
+          const res = await socialClient.payTowerEntry();
+          if (!res.ok) {
+            setTowerEntryError(
+              res.error ||
+                `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`
+            );
+            return;
+          }
+          if (res.cloudProfile) {
+            applyCloudProfile(res.cloudProfile);
+          } else {
+            commitSave(
+              (prev) => ({
+                ...prev,
+                coins: typeof res.coins === 'number' ? res.coins : prev.coins,
+                towerDaily: consumeTowerAttempt(prev.towerDaily),
+              }),
+              { syncCloud: false }
+            );
+          }
+        } catch {
+          setTowerEntryError('Không thể kết nối máy chủ để thu phí vào tháp.');
+          return;
+        } finally {
+          setTowerPayingEntry(false);
+        }
+      } else {
+        if (curSave.coins < TOWER_ENTRY_FEE_COINS) {
+          setTowerEntryError(
+            `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`
+          );
+          return;
+        }
+        commitSave(
+          (prev) => ({
+            ...prev,
+            coins: Math.max(0, prev.coins - TOWER_ENTRY_FEE_COINS),
+            towerDaily: consumeTowerAttempt(prev.towerDaily),
+          }),
+          { syncCloud: false }
+        );
+      }
+    }
+
+    const isBoss = isTowerBossFloor(floor);
     const pool = CHARACTERS.filter((c) => c.id !== RAID_BOSS_ID);
     const botChar = isBoss
       ? RAID_BOSS_ID
@@ -1126,13 +1212,14 @@ export default function App() {
       onlineVariant: towerRun.isOnline ? 'tower' : undefined,
       towerFloor: floor,
       startHpRatio: towerRun.hpRatio,
+      startRage: floor > 1 ? towerRun.rage : undefined,
       isTowerEasyBoss: isBoss,
     };
 
     clearTowerResumeSnapshot();
     setSavedTowerResume(null);
     setActiveTowerResumeSnap(null);
-    setTowerRun((prev) => (prev ? { ...prev, active: false } : null));
+    setTowerRun((prev) => (prev ? { ...prev, active: false, entryPaid: true } : null));
     setOnlineNames(undefined);
     setActiveMatchConfig(cfg);
     setMatchInstanceKey((k) => k + 1);
@@ -1143,6 +1230,7 @@ export default function App() {
     const snap = savedTowerResume || loadTowerResumeSnapshot();
     if (!snap) return;
     soundEngine.playSfx('click');
+    setTowerEntryError(null);
     setTowerRun({
       active: false,
       isOnline: false,
@@ -1154,6 +1242,7 @@ export default function App() {
       pickedAccessories: [...snap.run.pickedAccessories],
       phase: 'pick_map',
       accessoryChoices: [],
+      entryPaid: true,
     });
     setActiveTowerResumeSnap(snap);
     setOnlineNames(undefined);
@@ -1182,6 +1271,7 @@ export default function App() {
 
   const handleTowerCloseAndClaim = () => {
     const run = towerRun;
+    setTowerEntryError(null);
     setTowerRun(null);
     clearTowerResumeSnapshot();
     setSavedTowerResume(null);
@@ -1209,8 +1299,8 @@ export default function App() {
       return;
     }
 
-    // Intercept Tower Mode floor result cleanly
-    if (activeMatchConfig?.towerFloor) {
+    // Intercept Solo Tower Mode floor result cleanly (Online Tower is handled by the server room flow)
+    if (activeMatchConfig?.towerFloor && activeMatchConfig.onlineVariant !== 'tower') {
       clearTowerResumeSnapshot();
       setSavedTowerResume(null);
       setActiveTowerResumeSnap(null);
@@ -1219,6 +1309,10 @@ export default function App() {
       if (won) {
         const endRatio = Math.max(0.25, Math.min(0.75, 0.7 - Math.min(0.45, (result.durationSeconds || 30) * 0.004)));
         const healedRatio = Math.min(1, endRatio + TOWER_HEAL_RATIO);
+        const endRage =
+          typeof result.towerEndRage === 'number' && Number.isFinite(result.towerEndRage)
+            ? Math.max(0, Math.min(100, result.towerEndRage))
+            : 0;
         const clearedAll = floor >= TOWER_TOTAL_FLOORS;
         setTowerRun((prev) => {
           const base: TowerRunState = prev || {
@@ -1229,6 +1323,7 @@ export default function App() {
             currentFloor: floor,
             highestClearedFloor: 0,
             hpRatio: healedRatio,
+            rage: endRage,
             pickedAccessories: activeMatchConfig.p1Accessories || [],
             phase: 'pick_map',
             accessoryChoices: [],
@@ -1239,6 +1334,7 @@ export default function App() {
             highestClearedFloor: Math.max(base.highestClearedFloor, floor),
             currentFloor: clearedAll ? TOWER_TOTAL_FLOORS : floor + 1,
             hpRatio: healedRatio,
+            rage: endRage,
             phase: clearedAll ? 'victory' : 'pick_accessory',
             accessoryChoices: clearedAll ? [] : rollTowerAccessoryChoices(base.pickedAccessories),
           };
@@ -1713,6 +1809,34 @@ export default function App() {
     }
   };
 
+  const handleEquipBestSkins = (onlyCharId?: string): { changedCount: number; totalEquipped: number } => {
+    const isLoggedIn = Boolean(socialClient.getState().user);
+    const cur = saveDataRef.current;
+    const computed = computeBestEquippedSkins(
+      cur.ownedSkins || [],
+      cur.equippedSkins || {},
+      onlyCharId
+    );
+    commitSave(
+      (prev) => ({
+        ...prev,
+        equippedSkins: computeBestEquippedSkins(
+          prev.ownedSkins || [],
+          prev.equippedSkins || {},
+          onlyCharId
+        ).equipped,
+      }),
+      { syncCloud: false }
+    );
+    if (isLoggedIn) {
+      void socialClient.equipBestSkins(onlyCharId);
+    }
+    return {
+      changedCount: computed.changedCount,
+      totalEquipped: computed.totalEquipped,
+    };
+  };
+
   const handleDailyWheelSpin = (segment: WheelSegmentDef): DailyWheelOutcome => {
     const mult = x2CoinBoost ? 2 : 1;
     let ticketsAdded = 0;
@@ -1867,6 +1991,20 @@ export default function App() {
           }
           onOnlineReturnLobby={() => setScreen('online_lobby')}
           onOnlineLeave={handleOnlineLeave}
+          onTutorialComplete={(rewardCoins) => {
+            commitSave((prev) => {
+              if (prev.tutorialCompleted) return prev;
+              return {
+                ...prev,
+                coins: prev.coins + rewardCoins,
+                tutorialCompleted: true,
+                stats: {
+                  ...prev.stats,
+                  totalCoinsEarned: prev.stats.totalCoinsEarned + rewardCoins,
+                },
+              };
+            });
+          }}
           onExitMenu={(savedTowerMidMatch) => {
             setActiveTowerResumeSnap(null);
             if (savedTowerMidMatch) {
@@ -1874,7 +2012,7 @@ export default function App() {
               setScreen('menu');
               return;
             }
-            if (activeMatchConfig?.towerFloor && towerRun) {
+            if (activeMatchConfig?.towerFloor && towerRun && activeMatchConfig.onlineVariant !== 'tower') {
               setTowerRun((prev) => (prev ? { ...prev, active: true } : null));
               setScreen(towerRun.isOnline ? 'online_lobby' : 'play_setup');
               return;
@@ -1901,6 +2039,8 @@ export default function App() {
           settings={saveData.settings}
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
+          towerAttemptsLeft={getTowerAttemptsLeft(saveData.towerDaily)}
+          towerAttemptsLimit={TOWER_DAILY_LIMIT}
           favoriteCharacters={saveData.favoriteCharacters || []}
           onToggleFavorite={handleToggleFavoriteCharacter}
           initialJoinCode={initialRoomCode}
@@ -1941,6 +2081,8 @@ export default function App() {
           settings={saveData.settings}
           bossAttemptsLeft={getBossAttemptsLeft(saveData.bossDaily)}
           bossAttemptsLimit={BOSS_DAILY_LIMIT}
+          towerAttemptsLeft={getTowerAttemptsLeft(saveData.towerDaily)}
+          towerAttemptsLimit={TOWER_DAILY_LIMIT}
           favoriteCharacters={saveData.favoriteCharacters || []}
           botAntiFarm={saveData.botAntiFarm}
           onToggleFavorite={handleToggleFavoriteCharacter}
@@ -2003,6 +2145,7 @@ export default function App() {
           onToggleFavorite={handleToggleFavoriteCharacter}
           onRollSkinGacha={handleRollSkinGacha}
           onEquipSkin={handleEquipSkin}
+          onEquipBestSkins={handleEquipBestSkins}
           dailyShop={socialSnap.dailyShop}
           activeBoosts={socialSnap.cloudProfile?.activeBoosts || saveData.activeBoosts}
           onBuyDailyShopItem={(itemId) => socialClient.buyDailyShopItem(itemId)}
@@ -2160,10 +2303,47 @@ export default function App() {
         onOpenHighlights={() => setShowHighlightModal(true)}
         onOpenWhatsNew={() => setShowWhatsNew(true)}
         onOpenDailyWheel={() => setShowDailyWheel(true)}
+        onOpenTutorial={() => {
+          soundEngine.unlock();
+          const curSave = saveDataRef.current;
+          handleStartBattle({
+            mode: 'practice',
+            isTutorial: true,
+            botDifficulty: 'normal',
+            mapId: PRACTICE_MAP.id,
+            p1CharacterId: 'doraemon',
+            p2CharacterId: 'bo_chien_binh',
+            p1CharacterLevel: curSave.characterLevels?.doraemon || 1,
+            p2CharacterLevel: 1,
+            p1SkinId: curSave.equippedSkins?.doraemon || null,
+            p2SkinId: null,
+            p1Accessories: [],
+            p2Accessories: [],
+            accessoryLevels: curSave.accessoryLevels,
+            characterLevels: curSave.characterLevels,
+            roundTime: 0,
+            totalRounds: 1,
+            weather: 'sunny',
+            dynamicWeather: false,
+            rageEnabled: true,
+            weatherEffectsEnabled: false,
+          });
+        }}
+        tutorialCompleted={Boolean(saveData.tutorialCompleted)}
         onOpenOwnProfile={() => {
           if (socialSnap.user) {
             setProfileTarget({ userId: socialSnap.user.id, username: socialSnap.user.username });
           }
+        }}
+        onOpenAdminShortcut={() => {
+          void socialClient.openAdminDirect().then((res) => {
+            if (res.ok) {
+              setAdminInitialTab('overview');
+              setShowAdminModal(true);
+            } else if (res.error) {
+              socialClient.pushNotice('error', res.error);
+            }
+          });
         }}
         onToggleSound={handleToggleSound}
         onNavigate={setScreen}
@@ -2386,6 +2566,11 @@ export default function App() {
         {towerRun && towerRun.active && (
           <TowerModal
             run={towerRun}
+            coins={saveData.coins}
+            towerAttemptsLeft={getTowerAttemptsLeft(saveData.towerDaily)}
+            towerAttemptsLimit={TOWER_DAILY_LIMIT}
+            entryError={towerEntryError}
+            payingEntry={towerPayingEntry}
             onChangeDifficulty={handleTowerChangeDifficulty}
             onStartFloor={handleTowerStartFloor}
             onPickAccessory={handleTowerPickAccessory}

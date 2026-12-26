@@ -96,7 +96,9 @@ export interface Projectile {
     | 'goku_kameha'
     | 'goku_platform'
     | 'ryu_granite_beam'
-    | 'hakari_steel_ball';
+    | 'hakari_steel_ball'
+    | 'spider_web_shot'
+    | 'spider_barrage_web';
   gravity: number;
   bounces: number;
   piercing: boolean;

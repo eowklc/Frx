@@ -43,6 +43,7 @@ import { soundEngine } from '../game/audio';
 import { MobileTouchControls } from './MobileTouchControls';
 import { ComboHighlightModal } from './ComboHighlightModal';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
+import { PracticeTutorialHud } from './PracticeTutorialHud';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -53,6 +54,14 @@ import {
 import { socialClient } from '../game/socialClient';
 import { decodeSnapshotBinary } from '../game/systems/netCodec';
 import type { TowerBattleResumeSnapshot } from '../game/tower';
+import {
+  EMOTE_PALETTE,
+  QUICK_CHAT_PHRASES,
+  OnlineEmoteEvent,
+  getSuggestedEmotes,
+  recordEmoteUsage,
+} from '../game/quickChat';
+import { computeNearestGoals } from '../game/goalTracker';
 import {
   ControlAction,
   GameSettings,
@@ -82,6 +91,7 @@ interface BattleArenaProps {
   onConsumeBossAttempt?: () => void;
   onOnlineReturnLobby?: () => void;
   onOnlineLeave?: () => void;
+  onTutorialComplete?: (rewardCoins: number) => void;
   onExitMenu: (savedTowerMidMatch?: boolean) => void;
 }
 
@@ -99,6 +109,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   onConsumeBossAttempt,
   onOnlineReturnLobby,
   onOnlineLeave,
+  onTutorialComplete,
   onExitMenu,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -160,6 +171,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [unreadChat, setUnreadChat] = useState(0);
   const [liveChatToasts, setLiveChatToasts] = useState<OnlineChatMessage[]>([]);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const [suggestedEmotes, setSuggestedEmotes] = useState<string[]>(() => getSuggestedEmotes(5));
+  const [floatingEmotes, setFloatingEmotes] = useState<OnlineEmoteEvent[]>([]);
+  const emoteTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const graphicsQualityRef = useRef(settings.graphicsQuality);
   graphicsQualityRef.current = settings.graphicsQuality;
   const chatOpenRef = useRef(false);
@@ -655,6 +670,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     chatInputRef.current?.blur();
   };
 
+  useEffect(() => {
+    if (!isOnline) return;
+    const unsub = onlineClient.onEvent<OnlineEmoteEvent>('room:emote', (ev) => {
+      if (!ev || !ev.id || !ev.value) return;
+      setFloatingEmotes((prev) => [...prev.slice(-4), ev]);
+      const oldTimer = emoteTimersRef.current.get(ev.id);
+      if (oldTimer) clearTimeout(oldTimer);
+      const t = setTimeout(() => {
+        emoteTimersRef.current.delete(ev.id);
+        setFloatingEmotes((prev) => prev.filter((item) => item.id !== ev.id));
+      }, 3200);
+      emoteTimersRef.current.set(ev.id, t);
+    });
+    return () => {
+      unsub();
+      for (const t of emoteTimersRef.current.values()) {
+        clearTimeout(t);
+      }
+      emoteTimersRef.current.clear();
+    };
+  }, [isOnline]);
+
+  const handleSendEmote = (kind: 'emoji' | 'text', value: string) => {
+    soundEngine.playSfx('click');
+    if (kind === 'emoji') {
+      recordEmoteUsage(value);
+      setSuggestedEmotes(getSuggestedEmotes(5));
+    }
+    onlineClient.sendEmote(kind, value);
+    setEmoteOpen(false);
+  };
+
   const togglePause = () => {
     if (editingTouchLayout) {
       setEditingTouchLayout(false);
@@ -1110,27 +1157,48 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <Pause className={compactHud ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5'} />
                 </button>
                 {isOnline && (
-                  <button
-                    onClick={() => {
-                      soundEngine.playSfx('click');
-                      setChatOpen((prev) => !prev);
-                    }}
-                    className={`relative rounded border transition-colors flex items-center justify-center ${
-                      compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
-                    } ${
-                      chatOpen
-                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
-                        : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
-                    }`}
-                    title="Chat phòng (T)"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    {unreadChat > 0 && !chatOpen && (
-                      <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
-                        {unreadChat > 9 ? '9+' : unreadChat}
-                      </span>
-                    )}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        setEmoteOpen((prev) => !prev);
+                        setChatOpen(false);
+                      }}
+                      className={`relative rounded border transition-colors flex items-center justify-center text-sm ${
+                        compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                      } ${
+                        emoteOpen
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                          : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-200'
+                      }`}
+                      title="Emote & Chat nhanh"
+                    >
+                      <span className="leading-none">😄</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        soundEngine.playSfx('click');
+                        setChatOpen((prev) => !prev);
+                        setEmoteOpen(false);
+                      }}
+                      className={`relative rounded border transition-colors flex items-center justify-center ${
+                        compactHud ? 'w-7 h-7 sm:w-8 sm:h-8' : 'p-1.5'
+                      } ${
+                        chatOpen
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                          : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                      title="Chat phòng (T)"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {unreadChat > 0 && !chatOpen && (
+                        <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white font-mono-num text-[9px] font-extrabold flex items-center justify-center">
+                          {unreadChat > 9 ? '9+' : unreadChat}
+                        </span>
+                      )}
+                    </button>
+                  </>
                 )}
                 <button
                   onClick={() => setShowTouchControls((prev) => !prev)}
@@ -1874,7 +1942,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-amber-950/85 border border-amber-400/50 text-amber-200 font-display text-xs sm:text-sm font-bold uppercase tracking-wider shadow-lg whitespace-nowrap">
           Tháp Tầng {hud.towerFloor}/10{' '}
           {hud.towerFloor === 5 || hud.towerFloor === 10
-            ? '· BOSS EASY'
+            ? '· BOSS NORMAL'
             : hud.towerTotalMonsters
               ? `· ĐÃ HẠ ${hud.towerDefeatedCount ?? 0}/${hud.towerTotalMonsters} · TRÊN SÀN: ${hud.towerAliveCount ?? 0}`
               : ''}
@@ -2629,6 +2697,53 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </button>
             )}
 
+            {/* Nearest Goal Progress Card */}
+            {(() => {
+              const { primary, secondary } = computeNearestGoals(saveData, matchResult);
+              if (!primary) return null;
+              return (
+                <div className="bg-[#0F131F] border border-slate-700/80 rounded-xl p-3.5 sm:p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider shrink-0"
+                        style={{
+                          color: primary.accentColor,
+                          backgroundColor: `${primary.accentColor}22`,
+                          border: `1px solid ${primary.accentColor}55`,
+                        }}
+                      >
+                        {primary.badge}
+                      </span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                        Mục tiêu gần nhất
+                      </span>
+                    </div>
+                    <span className="font-mono-num text-[11px] font-semibold text-slate-300 shrink-0">
+                      {primary.detail}
+                    </span>
+                  </div>
+                  <div className="text-sm font-bold text-white leading-snug">
+                    {primary.headline}
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(4, Math.round(primary.progress * 100))}%`,
+                        backgroundColor: primary.accentColor,
+                      }}
+                    />
+                  </div>
+                  {secondary && (
+                    <div className="text-[11px] text-slate-400 pt-0.5 truncate">
+                      Tiếp theo: <span className="text-slate-200 font-semibold">{secondary.headline}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap gap-3">
               {isOnline ? (
                 <>
@@ -2699,7 +2814,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-display text-xl font-bold uppercase rounded-lg flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-600"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    {bossRematchBlocked ? 'Hết lượt Boss' : 'Rematch'}
+                    {bossRematchBlocked ? 'Hết lượt Boss' : 'Đánh tiếp ngay'}
                   </button>
                   <button
                     onClick={() => {
@@ -2844,6 +2959,106 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
+      {/* Non-blocking Floating Emote & Quick-Chat Bubbles */}
+      {isOnline && floatingEmotes.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 top-20 sm:top-24 z-30 flex flex-col items-center gap-1.5 px-3">
+          {floatingEmotes.map((ev) => {
+            const isRed = ev.senderTeam === 0;
+            const isBlue = ev.senderTeam === 1;
+            const borderCls = isRed
+              ? 'border-red-400/70 bg-red-950/75'
+              : isBlue
+                ? 'border-sky-400/70 bg-sky-950/75'
+                : 'border-violet-400/70 bg-violet-950/75';
+            return (
+              <div
+                key={ev.id}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-md shadow-xl animate-in fade-in zoom-in-95 duration-200 ${borderCls}`}
+              >
+                <span className={`text-[11px] font-bold ${isRed ? 'text-red-200' : isBlue ? 'text-sky-200' : 'text-violet-200'}`}>
+                  {ev.senderName}
+                </span>
+                {ev.kind === 'emoji' ? (
+                  <span className="text-2xl leading-none">{ev.value}</span>
+                ) : (
+                  <span className="text-xs sm:text-sm font-bold text-white">{ev.value}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Online Emote (Emoji w/ Suggested) & Quick-Chat Popover */}
+      {isOnline && emoteOpen && (
+        <div className="fixed right-3 top-20 sm:right-4 sm:top-24 z-40 w-[calc(100%-1.5rem)] max-w-xs rounded-2xl border border-amber-400/50 bg-[#101421]/95 backdrop-blur-md shadow-2xl p-3 space-y-2.5 touch-auto">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display text-base font-bold uppercase text-amber-300">
+              Emote &amp; Chat Nhanh
+            </span>
+            <button
+              type="button"
+              onClick={() => setEmoteOpen(false)}
+              className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              aria-label="Đóng bảng emote"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">
+              Đề xuất hay dùng
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {suggestedEmotes.map((emoji) => (
+                <button
+                  key={`sug_${emoji}`}
+                  type="button"
+                  onClick={() => handleSendEmote('emoji', emoji)}
+                  className="h-10 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/40 text-xl flex items-center justify-center active:scale-90 transition-transform"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Tất cả Emote
+            </div>
+            <div className="grid grid-cols-8 gap-1">
+              {EMOTE_PALETTE.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleSendEmote('emoji', emoji)}
+                  className="h-8 rounded-lg bg-[#1A2030] hover:bg-slate-700 text-lg flex items-center justify-center active:scale-90 transition-transform"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1 pt-1 border-t border-slate-800">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Câu chat nhanh
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_CHAT_PHRASES.map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  onClick={() => handleSendEmote('text', phrase)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1A2030] hover:bg-emerald-600/30 border border-slate-700 hover:border-emerald-400/60 text-xs font-semibold text-slate-100 active:scale-95 transition-all"
+                >
+                  {phrase}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Non-blocking Live Floating Chat Feed while Chat Drawer is closed */}
       {isOnline && !chatOpen && liveChatToasts.length > 0 && !matchResult && (
         <div className="pointer-events-none fixed left-3 bottom-24 sm:bottom-20 z-20 max-w-xs space-y-1">
@@ -2974,7 +3189,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
 
           <div className="px-3 pt-2 pb-1.5 border-t border-slate-800/80 flex flex-wrap gap-1.5 bg-[#101421]">
-            {['GG!', 'Hay quá!', 'Chờ chút!', 'Đấu lại nhé!'].map((phrase) => (
+            {QUICK_CHAT_PHRASES.map((phrase) => (
               <button
                 key={phrase}
                 type="button"
@@ -3006,6 +3221,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </button>
           </form>
         </div>
+      )}
+
+      {hud && config.mode === 'practice' && config.isTutorial && !matchResult && (
+        <PracticeTutorialHud
+          hud={hud}
+          settings={settings}
+          alreadyCompleted={Boolean(saveData.tutorialCompleted)}
+          onFillRage={() => engineRef.current?.fillPracticeRage()}
+          onSetDummyBehavior={(behavior) => updateTrainingOpt({ dummyBehavior: behavior })}
+          onResetPositions={() => engineRef.current?.resetPracticePositions()}
+          onComplete={(rewardCoins) => onTutorialComplete?.(rewardCoins)}
+          onExitMenu={() => onExitMenu(false)}
+        />
       )}
 
       {showHighlightModal && matchResult?.highlights && matchResult.highlights.length > 0 && (

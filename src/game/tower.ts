@@ -7,8 +7,9 @@ import type { MatchConfig, WeatherType } from './types';
 export const TOWER_TOTAL_FLOORS = 10;
 export const TOWER_BOSS_FLOORS = [5, 10] as const;
 export const TOWER_HEAL_RATIO = 0.3;
-export const TOWER_ROUND_TIME_SEC = 300;
-export const TOWER_SPAWN_INTERVAL_SEC = 15;
+export const TOWER_ROUND_TIME_SEC = 180;
+export const TOWER_ENTRY_FEE_COINS = 1999;
+export const TOWER_SPAWN_INTERVAL_SEC = 5;
 export const TOWER_COIN_MULT = 1.5;
 export const TOWER_RESUME_STORAGE_KEY = 'frx_tower_resume_v1';
 
@@ -192,7 +193,7 @@ export function getTowerWaveConfig(
 }
 
 export function getTowerFloorDifficulty(floor: number, chosen?: TowerDifficulty): TowerDifficulty {
-  if (isTowerBossFloor(floor)) return 'easy'; // Boss Hắc Đế Hư Không mode Easy per spec!
+  if (isTowerBossFloor(floor)) return 'normal'; // Boss Hắc Đế Hư Không mode Normal per spec!
   if (chosen) return chosen;
   if (floor <= 3) return 'easy';
   if (floor <= 6) return 'normal';
@@ -208,7 +209,7 @@ export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty =
     return {
       floor: safeFloor,
       coins: Math.round(1200 * TOWER_COIN_MULT * mult),
-      skinTickets: Math.max(1, Math.round(5 * mult)),
+      skinTickets: 10,
       rankPoints: Math.round(60 * mult),
       isBoss: true,
     };
@@ -217,7 +218,7 @@ export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty =
     return {
       floor: safeFloor,
       coins: Math.round(500 * TOWER_COIN_MULT * mult),
-      skinTickets: Math.max(1, Math.round(2 * mult)),
+      skinTickets: 5,
       rankPoints: Math.round(25 * mult),
       isBoss: true,
     };
@@ -225,7 +226,7 @@ export function getTowerFloorReward(floor: number, difficulty: TowerDifficulty =
   return {
     floor: safeFloor,
     coins: Math.round((90 + safeFloor * 35) * TOWER_COIN_MULT * mult),
-    skinTickets: safeFloor >= 7 ? 1 : 0,
+    skinTickets: safeFloor,
     rankPoints: Math.round((6 + safeFloor * 2) * mult),
     isBoss,
   };

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket, Play } from 'lucide-react';
+import { Swords, Users, ShoppingBag, Settings, BarChart3, Info, Coins, Volume2, VolumeX, ClipboardCheck, Globe, Film, Sparkles, Gift, UserCircle2, MessageSquare, Trophy, Ticket, Play, ShieldCheck, GraduationCap, Timer } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CHARACTERS } from '../game/characters';
 import { MenuBattleShowcase } from '../game/menuShowcase';
@@ -41,6 +41,11 @@ interface MainMenuProps {
   onOpenWhatsNew?: () => void;
   onOpenDailyWheel?: () => void;
   onOpenOwnProfile?: () => void;
+  onOpenAdminShortcut?: () => void;
+  onOpenTutorial?: () => void;
+  tutorialCompleted?: boolean;
+  onOpenWeeklyChallenge?: () => void;
+  weeklyChallengeWeekKey?: string;
   onToggleSound: () => void;
   onNavigate: (screen: ScreenName) => void;
 }
@@ -64,6 +69,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenWhatsNew,
   onOpenDailyWheel,
   onOpenOwnProfile,
+  onOpenAdminShortcut,
+  onOpenTutorial,
+  tutorialCompleted = false,
+  onOpenWeeklyChallenge,
+  weeklyChallengeWeekKey,
   onToggleSound,
   onNavigate,
 }) => {
@@ -160,6 +170,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </button>
             );
           })()}
+
+          {social.user?.isSoleAdmin && onOpenAdminShortcut && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenAdminShortcut();
+              }}
+              className="flex items-center gap-1.5 px-3 min-h-[44px] bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 rounded-lg text-amber-200 text-xs sm:text-sm font-bold transition-all active:scale-95"
+              title="Mở nhanh Menu Quản Trị Admin"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Admin</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -320,6 +346,61 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               TOP RANK
             </span>
           </button>
+
+          {onOpenWeeklyChallenge && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenWeeklyChallenge();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-gradient-to-r from-[#142033] to-[#1A2030] hover:from-[#1A2A42] hover:to-[#222A3E] border border-cyan-500/45 hover:border-cyan-400 rounded-lg transition-all active:scale-[0.98] text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Timer className="w-5 h-5 text-cyan-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm sm:text-base text-white truncate">
+                    Thử Thách Tuần
+                  </div>
+                  <div className="text-[10px] text-cyan-300/80 truncate">
+                    Cùng tướng · Cùng map · Đua tốc độ BXH
+                  </div>
+                </div>
+              </div>
+              <span className="font-mono-num text-[11px] font-extrabold px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 shrink-0 ml-2">
+                {weeklyChallengeWeekKey || 'TUẦN NÀY'}
+              </span>
+            </button>
+          )}
+
+          {onOpenTutorial && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playSfx('click');
+                onOpenTutorial();
+              }}
+              className="w-full flex items-center justify-between px-3.5 sm:px-4 py-3 sm:py-3.5 min-h-[48px] bg-[#1A2030] hover:bg-[#222A3E] border border-sky-500/35 hover:border-sky-400 rounded-lg transition-all active:scale-[0.98] text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <GraduationCap className="w-5 h-5 text-sky-400 shrink-0" />
+                <div className="font-semibold text-sm sm:text-base text-white truncate">
+                  Hướng Dẫn Tân Thủ
+                </div>
+              </div>
+              {tutorialCompleted ? (
+                <span className="font-mono-num text-xs font-bold text-emerald-400 shrink-0 ml-2">
+                  ĐÃ HỌC
+                </span>
+              ) : (
+                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0 ml-2">
+                  +300 XU
+                </span>
+              )}
+            </button>
+          )}
 
           {onOpenDailyWheel && (
             <button

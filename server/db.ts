@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { sanitizeBossDaily } from '../src/game/bossDaily';
+import { sanitizeTowerDaily } from '../src/game/towerDaily';
 import { CHARACTERS } from '../src/game/characters';
 import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from '../src/game/cosmetics';
 import { createInitialMissionState, syncMissionPeriods } from '../src/game/missions';
@@ -15,6 +16,11 @@ import {
 } from '../src/game/ranks';
 import type { RankThresholdsConfig } from '../src/game/ranks';
 import { getDailyPeriodKey } from '../src/game/missions';
+import {
+  getCurrentWeeklyChallenge,
+  WEEKLY_CHALLENGE_MAX_CLEAR_MS,
+  WEEKLY_CHALLENGE_MIN_CLEAR_MS,
+} from '../src/game/weeklyChallenge';
 import { sanitizeEquippedSkins, sanitizeOwnedSkins, sanitizeShowcaseSkins } from '../src/game/skins';
 import {
   ACCESSORIES,
@@ -31,6 +37,7 @@ import type {
   CharacterUpgradeProgress,
   ComboHighlightClip,
   BossDailyState,
+  TowerDailyState,
   DailyShopItemId,
   DailyShopItemState,
   DailyShopState,
@@ -46,6 +53,8 @@ import type {
   RecentMatchSummary,
   WhatsNewGiftCodeEntry,
   WhatsNewPayload,
+  WeeklyChallengeEntry,
+  WeeklyChallengePublicState,
 } from '../src/game/types';
 
 export interface DbPeriodBucket {
@@ -112,6 +121,7 @@ export interface DbUser {
   redeemedCodes: string[];
   dailyWheel: DailyWheelState;
   bossDaily: BossDailyState;
+  towerDaily?: TowerDailyState;
   charStats: Record<string, CharacterMatchSummary>;
   recentMatches: RecentMatchSummary[];
   periodStats: DbUserPeriodStats;
@@ -173,6 +183,17 @@ interface DbFile {
   adminUserId?: string | null;
   rankThresholds?: RankThresholdsConfig;
   dailyShop?: DailyShopState;
+  weeklyChallenges?: Record<
+    string,
+    {
+      entries: Array<{
+        userId: string;
+        clearTimeMs: number;
+        achievedAt: number;
+      }>;
+      rewardedUserIds: string[];
+    }
+  >;
 }
 
 export const DEFAULT_WHATS_NEW_GIFTCODES: WhatsNewGiftCodeEntry[] = [
@@ -375,6 +396,7 @@ function serializeGlobalPart(): string {
       adminUserId: dbState.adminUserId || null,
       rankThresholds: dbState.rankThresholds ?? getRankThresholds(),
       dailyShop: dbState.dailyShop ?? ensureDailyShopFresh(undefined),
+      weeklyChallenges: dbState.weeklyChallenges ?? {},
     },
     null,
     2
@@ -814,6 +836,7 @@ function rebuildIndexes(): void {
         : [],
       dailyWheel: sanitizeDailyWheel(rawUser.dailyWheel),
       bossDaily: sanitizeBossDaily(rawUser.bossDaily),
+      towerDaily: sanitizeTowerDaily(rawUser.towerDaily),
       charStats: cleanCharStats,
       recentMatches: cleanRecentMatches,
       periodStats: {
@@ -1020,6 +1043,10 @@ function rebuildIndexes(): void {
         : null,
     rankThresholds: applyRankThresholds(dbState.rankThresholds ?? DEFAULT_RANK_THRESHOLDS),
     dailyShop: ensureDailyShopFresh(dbState.dailyShop),
+    weeklyChallenges:
+      dbState.weeklyChallenges && typeof dbState.weeklyChallenges === 'object'
+        ? dbState.weeklyChallenges
+        : {},
   };
 }
 
@@ -1085,6 +1112,10 @@ function parseDbPayload(raw: string): DbFile | null {
         : null,
     rankThresholds: sanitizeRankThresholds(parsed.rankThresholds),
     dailyShop: parsed.dailyShop && typeof parsed.dailyShop === 'object' ? parsed.dailyShop : undefined,
+    weeklyChallenges:
+      parsed.weeklyChallenges && typeof parsed.weeklyChallenges === 'object'
+        ? parsed.weeklyChallenges
+        : {},
   };
 }
 
@@ -1178,6 +1209,10 @@ function loadFromSplitFiles(): DbFile | null {
         : null,
     rankThresholds: sanitizeRankThresholds(g.rankThresholds),
     dailyShop: g.dailyShop && typeof g.dailyShop === 'object' ? g.dailyShop : undefined,
+    weeklyChallenges:
+      g.weeklyChallenges && typeof g.weeklyChallenges === 'object'
+        ? g.weeklyChallenges
+        : {},
   };
 }
 
@@ -1510,6 +1545,7 @@ export async function createUser(username: string, password: string): Promise<Db
     redeemedCodes: [],
     dailyWheel: { lastSpinDate: '', totalSpins: 0, history: [] },
     bossDaily: { date: '', count: 0 },
+    towerDaily: { date: '', count: 0 },
     charStats: {},
     recentMatches: [],
     periodStats: {
@@ -1664,8 +1700,17 @@ export function getAdminUserId(): string | null {
     : null;
 }
 
+export function isSoleAdminLocked(): boolean {
+  return getAdminUserId() !== null;
+}
+
 export function setAdminUserId(userId: string | null): string | null {
+  const existing = getAdminUserId();
+  if (existing) {
+    return existing;
+  }
   const clean = typeof userId === 'string' && userId.trim() ? userId.trim().slice(0, 80) : null;
+  if (!clean) return null;
   dbState.adminUserId = clean;
   writePermanentAdminId(clean);
   dirty = true;
@@ -2579,6 +2624,20 @@ export function resolveOnlineBountyAfterMatch(
   return { claimedBounty, winnerAutoBounty };
 }
 
+export function chargeTowerEntryFee(
+  user: DbUser,
+  fee = 1999
+): { ok: boolean; coins: number } {
+  const safeFee = Math.max(0, Math.floor(fee));
+  const currentCoins = Math.floor(Number(user.coins) || 0);
+  if (currentCoins < safeFee) {
+    return { ok: false, coins: currentCoins };
+  }
+  user.coins = currentCoins - safeFee;
+  if (safeFee > 0) scheduleSave();
+  return { ok: true, coins: user.coins };
+}
+
 export function grantTowerClearedReward(
   user: DbUser,
   highestClearedFloor: number,
@@ -2598,17 +2657,15 @@ export function grantTowerClearedReward(
   let rankPoints = 0;
   const TOWER_COIN_MULT = 1.5;
   for (let f = 1; f <= maxFloor; f++) {
+    skinTickets += f;
     if (f === 10) {
       coins += Math.round(1200 * TOWER_COIN_MULT * mult);
-      skinTickets += Math.max(1, Math.round(5 * mult));
       rankPoints += Math.round(60 * mult);
     } else if (f === 5) {
       coins += Math.round(500 * TOWER_COIN_MULT * mult);
-      skinTickets += Math.max(1, Math.round(2 * mult));
       rankPoints += Math.round(25 * mult);
     } else {
       coins += Math.round((90 + f * 35) * TOWER_COIN_MULT * mult);
-      skinTickets += f >= 7 ? 1 : 0;
       rankPoints += Math.round((6 + f * 2) * mult);
     }
   }
@@ -2619,6 +2676,157 @@ export function grantTowerClearedReward(
     scheduleSave();
   }
   return { coins, skinTickets, rankPoints };
+}
+
+function getOrCreateWeeklyBucket(weekKey: string) {
+  if (!dbState.weeklyChallenges || typeof dbState.weeklyChallenges !== 'object') {
+    dbState.weeklyChallenges = {};
+  }
+  const safeKey = /^\d{4}-W\d{2}$/.test(weekKey) ? weekKey : getCurrentWeeklyChallenge().weekKey;
+  if (!Object.prototype.hasOwnProperty.call(dbState.weeklyChallenges, safeKey)) {
+    dbState.weeklyChallenges[safeKey] = { entries: [], rewardedUserIds: [] };
+    // Prune oldest weeks so DB stays compact (keep latest 12 weeks)
+    const keys = Object.keys(dbState.weeklyChallenges).sort();
+    while (keys.length > 12) {
+      const oldest = keys.shift();
+      if (oldest) delete dbState.weeklyChallenges[oldest];
+    }
+  }
+  const bucket = dbState.weeklyChallenges[safeKey];
+  if (!Array.isArray(bucket.entries)) bucket.entries = [];
+  if (!Array.isArray(bucket.rewardedUserIds)) bucket.rewardedUserIds = [];
+  return { safeKey, bucket };
+}
+
+export function getWeeklyChallengeState(requesterUserId?: string): WeeklyChallengePublicState {
+  const { weekKey } = getCurrentWeeklyChallenge();
+  const { bucket } = getOrCreateWeeklyBucket(weekKey);
+  const sorted = [...bucket.entries]
+    .filter(
+      (e) =>
+        e &&
+        typeof e.userId === 'string' &&
+        typeof e.clearTimeMs === 'number' &&
+        Number.isFinite(e.clearTimeMs) &&
+        e.clearTimeMs >= WEEKLY_CHALLENGE_MIN_CLEAR_MS
+    )
+    .sort((a, b) => a.clearTimeMs - b.clearTimeMs || a.achievedAt - b.achievedAt);
+
+  const entries: WeeklyChallengeEntry[] = [];
+  let myBestMs: number | null = null;
+  let myRank: number | null = null;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const raw = sorted[i];
+    const user = getUserById(raw.userId);
+    if (!user || user.isBanned) continue;
+    const rank = entries.length + 1;
+    if (requesterUserId && user.id === requesterUserId) {
+      myBestMs = Math.floor(raw.clearTimeMs);
+      myRank = rank;
+    }
+    if (entries.length < 50) {
+      entries.push({
+        userId: user.id,
+        username: user.username,
+        clearTimeMs: Math.floor(raw.clearTimeMs),
+        achievedAt: raw.achievedAt,
+        rankPoints: Math.floor(Number(user.rankPoints) || 0),
+        equippedProfileFrame: user.equippedProfileFrame ?? null,
+        equippedNameplate: user.equippedNameplate ?? null,
+        equippedTitle: user.equippedTitle || 'tan_binh',
+      });
+    }
+  }
+
+  return {
+    weekKey,
+    entries,
+    myBestMs,
+    myRank,
+    rewardClaimed: Boolean(requesterUserId && bucket.rewardedUserIds.includes(requesterUserId)),
+  };
+}
+
+export function submitWeeklyChallengeRun(
+  user: DbUser,
+  payload: {
+    weekKey: string;
+    challengeId: string;
+    charId: string;
+    mapId: string;
+    clearTimeMs: number;
+  }
+):
+  | {
+      ok: true;
+      state: WeeklyChallengePublicState;
+      isNewBest: boolean;
+      isNewTop1: boolean;
+      rewardGranted: boolean;
+      reward: { coins: number; skinTickets: number };
+    }
+  | { ok: false; error: string } {
+  const { weekKey: activeWeekKey, challenge } = getCurrentWeeklyChallenge();
+  if (payload.weekKey !== activeWeekKey || payload.challengeId !== challenge.id) {
+    return { ok: false, error: 'Đề Thử thách tuần đã đổi mới! Hãy tải lại bảng thử thách.' };
+  }
+  if (payload.charId !== challenge.playerCharId || payload.mapId !== challenge.mapId) {
+    return { ok: false, error: 'Tướng hoặc bản đồ không khớp với luật Thử thách tuần.' };
+  }
+  const clearMs = Math.floor(Number(payload.clearTimeMs));
+  if (
+    !Number.isFinite(clearMs) ||
+    clearMs < WEEKLY_CHALLENGE_MIN_CLEAR_MS ||
+    clearMs > WEEKLY_CHALLENGE_MAX_CLEAR_MS
+  ) {
+    return { ok: false, error: 'Thời gian hoàn thành không hợp lệ.' };
+  }
+
+  const { bucket } = getOrCreateWeeklyBucket(activeWeekKey);
+  const prevTop = [...bucket.entries].sort(
+    (a, b) => a.clearTimeMs - b.clearTimeMs || a.achievedAt - b.achievedAt
+  )[0];
+  const existing = bucket.entries.find((e) => e.userId === user.id);
+  let isNewBest = false;
+  if (!existing) {
+    bucket.entries.push({
+      userId: user.id,
+      clearTimeMs: clearMs,
+      achievedAt: Date.now(),
+    });
+    isNewBest = true;
+  } else if (clearMs < existing.clearTimeMs) {
+    existing.clearTimeMs = clearMs;
+    existing.achievedAt = Date.now();
+    isNewBest = true;
+  }
+
+  let rewardGranted = false;
+  const reward = { coins: 0, skinTickets: 0 };
+  if (!bucket.rewardedUserIds.includes(user.id)) {
+    bucket.rewardedUserIds.push(user.id);
+    reward.coins = challenge.rewardCoins;
+    reward.skinTickets = challenge.rewardTickets;
+    user.coins = Math.floor((Number(user.coins) || 0) + reward.coins);
+    user.skinTickets = Math.floor((Number(user.skinTickets) || 0) + reward.skinTickets);
+    user.stats.totalCoinsEarned = Math.floor((Number(user.stats.totalCoinsEarned) || 0) + reward.coins);
+    rewardGranted = true;
+  }
+
+  if (isNewBest || rewardGranted) {
+    scheduleSave();
+  }
+
+  const isNewTop1 = Boolean(isNewBest && (!prevTop || clearMs < prevTop.clearTimeMs));
+  return {
+    ok: true,
+    state: getWeeklyChallengeState(user.id),
+    isNewBest,
+    isNewTop1,
+    rewardGranted,
+    reward,
+  };
 }
 
 

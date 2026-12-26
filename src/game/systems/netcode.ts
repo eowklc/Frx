@@ -14,7 +14,8 @@ export type PredictedActionKind =
   | 'block'
   | 'skill1'
   | 'skill2'
-  | 'skill3';
+  | 'skill3'
+  | 'burst';
 
 export interface PredictedActionEntry {
   actionId: number;
@@ -45,7 +46,7 @@ export interface VisualCorrectionOffset {
 
 export interface PredictedActionFeedback {
   kind: PredictedActionKind;
-  sfx: 'punch' | 'dash' | 'click' | 'skill';
+  sfx: 'punch' | 'dash' | 'click' | 'skill' | 'explosion';
 }
 
 /**
@@ -77,8 +78,8 @@ export class RollbackNetcode {
   // Snapshot arrival telemetry for adaptive jitter buffer & packet loss
   private lastSnapTick = -1;
   private lastSnapArrivalPerf = 0;
-  private expectedSnapIntervalSec = 1 / 45;
-  private snapIntervalEmaSec = 1 / 45;
+  private expectedSnapIntervalSec = 1 / 60;
+  private snapIntervalEmaSec = 1 / 60;
   private jitterEmaSec = 0;
   private tickGapWindow: { received: number; expected: number }[] = [];
 
@@ -95,7 +96,7 @@ export class RollbackNetcode {
     this.actionRollbackBlendTimer = 0;
     this.lastSnapTick = -1;
     this.lastSnapArrivalPerf = 0;
-    this.snapIntervalEmaSec = 1 / 45;
+    this.snapIntervalEmaSec = 1 / 60;
     this.jitterEmaSec = 0;
     this.tickGapWindow.length = 0;
   }
@@ -148,8 +149,8 @@ export class RollbackNetcode {
    */
   public getInterpDelaySec(): number {
     const base = Math.max(this.expectedSnapIntervalSec, this.snapIntervalEmaSec) * 1.65;
-    const jitterPad = this.jitterEmaSec * 2.4;
-    return Math.min(0.135, Math.max(0.044, base + jitterPad));
+    const jitterPad = this.jitterEmaSec * 2.2;
+    return Math.min(0.135, Math.max(0.028, base + jitterPad));
   }
 
   public getMaxExtrapSec(): number {
@@ -203,9 +204,30 @@ export class RollbackNetcode {
     flags: RemoteInputFlags,
     doubleTapDashDir: -1 | 0 | 1
   ): PredictedActionFeedback | null {
-    if (!canFighterAct(f) || f.rollingTimer > 0) return null;
-
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Burst prediction (breaks stun/freeze/root/sleep; server stays authoritative for dmg/stun/rage)
+    if (
+      justPressed.burst &&
+      f.hp > 0 &&
+      (f.isRageActive ? f.rage >= 25 : f.rage >= 50) &&
+      f.def.id !== 'boss_void_emperor'
+    ) {
+      f.burstFxTimer = 0.55;
+      f.squashX = 1.28;
+      f.squashY = 0.78;
+      this.activePredictedAction = {
+        actionId: this.nextActionId++,
+        kind: 'burst',
+        seq,
+        startedAt: now,
+        predictedAnim: f.animState,
+        confirmed: false,
+        rolledBack: false,
+      };
+      return { kind: 'burst', sfx: 'explosion' };
+    }
+
+    if (!canFighterAct(f) || f.rollingTimer > 0) return null;
     // Dash prediction (highest priority for instant dodge feel)
     const wantDash = Boolean(justPressed.dash || doubleTapDashDir !== 0);
     if (wantDash && f.dashCooldown <= 0 && (f.actionLockTimer <= 0 || f.canCancelToSkill)) {
@@ -316,7 +338,8 @@ export class RollbackNetcode {
     serverDashCooldown: number,
     serverSkillCooldowns: [number, number, number],
     serverActionLockTimer: number,
-    serverStunOrFrozen: boolean
+    serverStunOrFrozen: boolean,
+    serverBurstFxTimer = 0
   ): { keepLocalAnim: boolean; rolledBack: boolean; activeKind: PredictedActionKind | null } {
     const act = this.activePredictedAction;
     if (!act) {
@@ -326,8 +349,8 @@ export class RollbackNetcode {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const ageMs = now - act.startedAt;
 
-    // Immediate interrupt/rollback if server stunned/froze the fighter
-    if (serverStunOrFrozen) {
+    // Immediate interrupt/rollback if server stunned/froze the fighter (except burst, which breaks CC)
+    if (serverStunOrFrozen && act.kind !== 'burst') {
       this.activePredictedAction = null;
       this.actionRollbacksCount += 1;
       this.actionRollbackBlendTimer = 0.08;
@@ -336,6 +359,7 @@ export class RollbackNetcode {
 
     // Check confirmation signals from server
     const serverConfirmed =
+      (act.kind === 'burst' && serverBurstFxTimer > 0.05) ||
       (act.kind === 'dash' && (serverDashCooldown > 0.05 || serverAnimState === 'dash')) ||
       (act.kind === 'block' && serverIsBlocking) ||
       (act.kind === 'attack' &&
@@ -562,4 +586,5 @@ type ControlActionKey =
   | 'skill3'
   | 'block'
   | 'dash'
-  | 'rage';
+  | 'rage'
+  | 'burst';

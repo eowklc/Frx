@@ -1772,6 +1772,76 @@ export const CHARACTERS: CharacterDef[] = [
       },
     ],
   },
+  {
+    id: 'spiderman',
+    name: 'Spider Man',
+    title: 'Người Nhện Thân Thiện',
+    archetype: 'Siêu Linh Hoạt · Khống Chế Tơ',
+    category: 'shop',
+    price: 900,
+    primaryColor: '#DC2626',
+    secondaryColor: '#1D4ED8',
+    accentColor: '#F8FAFC',
+    stats: {
+      hp: 1360,
+      damage: 48,
+      defense: 18,
+      speed: 405,
+      critRate: 0.22,
+      jumpForce: 775,
+      weight: 0.9,
+    },
+    passiveName: 'Giác Quan Nhện & Phục Hồi',
+    passiveDesc:
+      'Tốc độ, phản xạ và thăng bằng vượt trội (giảm hồi lướt, giảm 28% khống chế, giảm đẩy lùi, 10% phản xạ né đòn) và hồi phục nhanh 10 HP/s.',
+    rageName: 'Bản Năng Nhện Tối Thượng',
+    rageDesc:
+      'Biến đổi hoàn toàn bộ chiêu Nộ: [C1 Cường Hóa 14 HP/s, +Tốc, +Sức mạnh 4s] · [C2 Đập Vỡ & Ném Platform] · [C3 Lưới Tơ Liên Hoàn - Maximum Spider].',
+    skills: [
+      {
+        id: 'spider_web_trap',
+        slot: 0,
+        name: 'Màng Tơ Trói Buộc',
+        rageName: 'Cường Hóa Nhện (4s)',
+        cooldown: 5.2,
+        damage: 66,
+        element: 'physical',
+        description:
+          'Bắn tơ vào đối thủ tạo ra 1 màng tơ quấn quanh gây Choáng và Bị Kẹt (1.85s).',
+        rageDescription:
+          'Tăng hồi phục lên 14 HP/s, +32% Tốc độ và +28% Sức mạnh trong 4 giây.',
+        color: '#F8FAFC',
+      },
+      {
+        id: 'spider_web_swing',
+        slot: 1,
+        name: 'Đu Tơ Xung Kích',
+        rageName: 'Đập Vỡ & Ném Platform',
+        cooldown: 4.6,
+        damage: 54,
+        element: 'physical',
+        description:
+          'Bắn tơ neo lên cao rồi đu tơ lao vọt theo hướng đang di chuyển với tốc độ cực nhanh.',
+        rageDescription:
+          'Đập vỡ 1 Platform gần đó và cầm ném thẳng vào đối thủ gây nổ, phá Block & Choáng!',
+        color: '#3B82F6',
+      },
+      {
+        id: 'spider_web_pin',
+        slot: 2,
+        name: 'Loạt Tơ Ép Tường',
+        rageName: 'Lưới Tơ Liên Hoàn',
+        cooldown: 6.8,
+        damage: 92,
+        element: 'physical',
+        description:
+          'Bắn ra 1 loạt tơ đẩy lùi đối thủ và ép dính vào tường (PHÁ BLOCK, Choáng & Kẹt tường).',
+        rageDescription:
+          'Maximum Spider: Lao xuyên lưới tơ liên hoàn 5 nhịp rồi dập nổ mạng nhện khổng lồ, phá Block & Choáng 1.5s!',
+        color: '#EF4444',
+      },
+    ],
+  },
 ];
 
 export { RAID_BOSS_DEF, RAID_BOSS_ID };

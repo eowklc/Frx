@@ -199,6 +199,39 @@ export const ACCESSORIES: AccessoryDef[] = [
     color: '#FBBF24',
     bonuses: { startingRage: 17, rageGainPct: 0.12, statusResistPct: -0.10 },
   },
+  {
+    id: 'acc_revive_charm',
+    name: 'Bùa Hộ Mệnh',
+    category: 'relic',
+    price: 450,
+    description: 'Cho bạn thêm 1 mạng trong mỗi round! Mạng thứ 2 hồi sinh ngay với 30% máu tối đa và bất tử ngắn.',
+    strength: 'Có 2 mạng / round (Hồi sinh 30% HP tối đa + 1.15s bất tử)',
+    weakness: '-4% Sát thương tổng thể',
+    color: '#FDE047',
+    bonuses: { reviveChargesPerRound: 1, reviveHpRatio: 0.30, damagePct: -0.04 },
+  },
+  {
+    id: 'acc_breaker_belt',
+    name: 'Đai Phá Thế',
+    category: 'charm',
+    price: 390,
+    description: 'Giúp bạn thoát combo thường xuyên hơn nhờ Burst tốn ít Nộ, đổi lại sát thương giảm nhẹ.',
+    strength: 'Burst tốn ít hơn 35% Nộ (chỉ 32 Nộ / 16 Nộ khi bật Nộ)',
+    weakness: '-10% Sát thương tổng thể (Burst giảm ST tương ứng)',
+    color: '#38BDF8',
+    bonuses: { burstCostReductionPct: 0.35, damagePct: -0.10 },
+  },
+  {
+    id: 'acc_synergy_bond',
+    name: 'Cặp Tuyệt Thế',
+    category: 'ring',
+    price: 420,
+    description: 'Khuyến khích phối đồ sáng tạo! Đeo kèm 1 phụ kiện bất kỳ sẽ kích hoạt hiệu ứng cộng hưởng mạnh theo món còn lại.',
+    strength: 'Cộng hưởng mạnh với món thứ 2 (Công / Thủ / Tốc / Hồi sinh / Phá thế)',
+    weakness: 'Đeo 1 mình chỉ +4% HP & +4% Sát thương',
+    color: '#C084FC',
+    bonuses: { hpPct: 0.04, damagePct: 0.04, synergyBoost: 1 },
+  },
 ];
 
 export const ACHIEVEMENTS: AchievementDef[] = [
@@ -577,7 +610,95 @@ export function formatAccessoryBonuses(acc: AccessoryDef, level: number): string
     const val = Math.min(40, Math.round(eff(acc.bonuses.startingRage)));
     parts.push(`+${val} Nộ đầu Round`);
   }
+  if (acc.bonuses.reviveChargesPerRound) {
+    parts.push(`+${acc.bonuses.reviveChargesPerRound} mạng/round (${Math.round((acc.bonuses.reviveHpRatio || 0.3) * 100)}% HP)`);
+  }
+  if (acc.bonuses.burstCostReductionPct) {
+    const val = Math.min(0.55, eff(acc.bonuses.burstCostReductionPct));
+    parts.push(`-${Math.round(val * 100)}% Nộ Burst`);
+  }
+  if (acc.bonuses.synergyBoost) {
+    parts.push(`Cộng hưởng khi đeo kèm món khác`);
+  }
   return parts.join(' · ');
+}
+
+export interface AccessorySynergyResult {
+  id: string;
+  label: string;
+  detail: string;
+  color: string;
+  damagePct?: number;
+  defensePct?: number;
+  hpPct?: number;
+  speedPct?: number;
+  critRatePct?: number;
+  cooldownReductionPct?: number;
+  hpRegenPerSec?: number;
+  statusResistPct?: number;
+  reviveHpBonus?: number;
+  burstCostExtraPct?: number;
+  negateDmgPenalty?: number;
+}
+
+/** Resolve active pair synergy when Cặp Tuyệt Thế (or matching pairs) are equipped together. */
+export function resolveAccessorySynergy(accessoryIds: string[]): AccessorySynergyResult | null {
+  if (!Array.isArray(accessoryIds) || accessoryIds.length < 2) return null;
+  const hasBond = accessoryIds.includes('acc_synergy_bond');
+  const other = accessoryIds.find((id) => id !== 'acc_synergy_bond');
+  if (hasBond && other) {
+    if (other === 'acc_revive_charm') {
+      return {
+        id: 'bond_revive',
+        label: 'Cặp Bất Tử',
+        detail: 'Hồi sinh +10% HP (40%) & +8% Giáp',
+        color: '#FDE047',
+        reviveHpBonus: 0.1,
+        defensePct: 0.08,
+      };
+    }
+    if (other === 'acc_breaker_belt') {
+      return {
+        id: 'bond_breaker',
+        label: 'Cặp Phá Thế',
+        detail: 'Burst giảm thêm 10% Nộ & +10% Sát thương bù trừ',
+        color: '#38BDF8',
+        burstCostExtraPct: 0.1,
+        damagePct: 0.1,
+      };
+    }
+    const otherDef = ACCESSORIES.find((a) => a.id === other);
+    if (otherDef?.category === 'weapon' || otherDef?.category === 'ring') {
+      return {
+        id: 'bond_offense',
+        label: 'Cặp Cuồng Công',
+        detail: '+10% Sát thương & +6% Chí mạng',
+        color: '#F97316',
+        damagePct: 0.1,
+        critRatePct: 0.06,
+      };
+    }
+    if (otherDef?.category === 'armor' || otherDef?.category === 'relic') {
+      return {
+        id: 'bond_defense',
+        label: 'Cặp Bất Hoại',
+        detail: '+10% HP · +10% Giáp · +3 HP/s',
+        color: '#22C55E',
+        hpPct: 0.1,
+        defensePct: 0.1,
+        hpRegenPerSec: 3,
+      };
+    }
+    return {
+      id: 'bond_agile',
+      label: 'Cặp Thần Tốc',
+      detail: '+10% Tốc độ & -10% Hồi chiêu',
+      color: '#C084FC',
+      speedPct: 0.1,
+      cooldownReductionPct: 0.1,
+    };
+  }
+  return null;
 }
 
 export function getAccessoryById(id: string): AccessoryDef | undefined {

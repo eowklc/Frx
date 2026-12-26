@@ -7,6 +7,7 @@ import type {
   CharacterSkinDef,
   ComboHighlightClip,
   BossDailyState,
+  TowerDailyState,
   DailyShopItemId,
   DailyShopState,
   DailyWheelState,
@@ -23,6 +24,7 @@ import type {
   SeasonPublicState,
   ServerAlertPayload,
   WhatsNewPayload,
+  WeeklyChallengePublicState,
 } from './types';
 
 export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing';
@@ -30,6 +32,7 @@ export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing'
 export interface AuthUser {
   id: string;
   username: string;
+  isSoleAdmin?: boolean;
 }
 
 export interface FriendEntry {
@@ -207,6 +210,7 @@ export interface CloudProfileSyncData {
   redeemedCodes: string[];
   dailyWheel: DailyWheelState;
   bossDaily?: BossDailyState;
+  towerDaily?: TowerDailyState;
   charStats: Record<string, { matches: number; wins: number }>;
   recentMatches: RecentMatchSummary[];
 }
@@ -262,6 +266,7 @@ export interface SocialAck {
   skinTickets?: number;
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
+  changedCount?: number;
   rankDelta?: number;
   matchId?: string;
   comboClip?: ComboHighlightClip | null;
@@ -373,7 +378,14 @@ class SocialClientService {
       giftCodes: [...this.adminState.giftCodes],
       events: { ...this.adminState.events },
       whatsNew: this.adminState.whatsNew ? { ...this.adminState.whatsNew } : undefined,
+      adminWhatsNewDraft: this.adminState.adminWhatsNewDraft
+        ? { ...this.adminState.adminWhatsNewDraft }
+        : undefined,
+      storageInfo: this.adminState.storageInfo ? { ...this.adminState.storageInfo } : undefined,
+      rooms: this.adminState.rooms ? [...this.adminState.rooms] : [],
+      auditLogs: this.adminState.auditLogs ? [...this.adminState.auditLogs] : [],
       season: this.adminState.season ? { ...this.adminState.season } : undefined,
+      adminUserId: this.adminState.adminUserId ?? null,
       rankThresholds: this.adminState.rankThresholds ? { ...this.adminState.rankThresholds } : undefined,
       dailyShop: this.adminState.dailyShop ? { ...this.adminState.dailyShop } : undefined,
     };
@@ -584,6 +596,13 @@ class SocialClientService {
       }
     });
 
+    socket.on('admin:role_update', (payload: { isSoleAdmin?: boolean }) => {
+      if (this.state.user && typeof payload?.isSoleAdmin === 'boolean') {
+        this.state.user = { ...this.state.user, isSoleAdmin: payload.isSoleAdmin };
+        this.emit();
+      }
+    });
+
     socket.on('admin:state', (payload: AdminSnapshot) => {
       if (!payload || typeof payload !== 'object') return;
       this.adminState = {
@@ -596,6 +615,10 @@ class SocialClientService {
         rooms: Array.isArray(payload.rooms) ? payload.rooms : (this.adminState?.rooms ?? []),
         auditLogs: Array.isArray(payload.auditLogs) ? payload.auditLogs : (this.adminState?.auditLogs ?? []),
         season: payload.season || this.adminState?.season || this.state.season || undefined,
+        adminUserId:
+          payload.adminUserId !== undefined
+            ? payload.adminUserId
+            : (this.adminState?.adminUserId ?? null),
         rankThresholds: payload.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
         dailyShop: payload.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
@@ -915,6 +938,7 @@ class SocialClientService {
     redeemedCodes?: string[];
     dailyWheel?: DailyWheelState;
     bossDaily?: BossDailyState;
+    towerDaily?: TowerDailyState;
   }): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('profile:sync_push', payload);
@@ -998,6 +1022,11 @@ class SocialClientService {
   public async equipSkin(charId: string, skinId: string | null): Promise<SocialAck> {
     if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
     return this.emitWithAck('skin:equip', { charId, skinId });
+  }
+
+  public async equipBestSkins(charId?: string): Promise<SocialAck> {
+    if (!this.state.user) return { ok: false, error: 'Chưa đăng nhập.' };
+    return this.emitWithAck('skin:equip_best', charId ? { charId } : {});
   }
 
   public async issueMatchToken(): Promise<SocialAck> {
@@ -1155,11 +1184,41 @@ class SocialClientService {
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
         season: res.season,
-        adminUserId: res.adminUserId ?? null,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
       if (res.season) this.state.season = res.season;
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
+      this.emit();
+      this.emitAdmin();
+    }
+    return res;
+  }
+
+  public async openAdminDirect(): Promise<SocialAck & Partial<AdminSnapshot>> {
+    const res = await this.emitWithAck<SocialAck & Partial<AdminSnapshot>>('admin:open_direct', {});
+    if (res.ok && res.users && res.giftCodes && res.events) {
+      this.adminState = {
+        users: res.users,
+        giftCodes: res.giftCodes,
+        events: res.events,
+        whatsNew: res.whatsNew,
+        adminWhatsNewDraft: res.adminWhatsNewDraft,
+        storageInfo: res.storageInfo,
+        rooms: res.rooms ?? [],
+        auditLogs: res.auditLogs ?? [],
+        season: res.season,
+        adminUserId: res.adminUserId ?? null,
+        rankThresholds: res.rankThresholds,
+        dailyShop: res.dailyShop,
+      };
+      if (res.season) this.state.season = res.season;
+      this.state.events = { ...res.events };
+      if (res.whatsNew) this.state.whatsNew = res.whatsNew;
+      if (res.rankThresholds) this.state.rankThresholds = applyRankThresholds(res.rankThresholds);
+      if (res.dailyShop) this.state.dailyShop = res.dailyShop;
       this.emit();
       this.emitAdmin();
     }
@@ -1182,7 +1241,11 @@ class SocialClientService {
         auditLogs: res.auditLogs ?? [],
         season: res.season,
         adminUserId: res.adminUserId ?? null,
+        rankThresholds: res.rankThresholds,
+        dailyShop: res.dailyShop,
       };
+      if (res.rankThresholds) this.state.rankThresholds = applyRankThresholds(res.rankThresholds);
+      if (res.dailyShop) this.state.dailyShop = res.dailyShop;
       if (res.season) this.state.season = res.season;
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -1207,7 +1270,9 @@ class SocialClientService {
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
         season: res.season,
-        adminUserId: res.adminUserId ?? null,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
       this.emitAdmin();
     }
@@ -1227,8 +1292,12 @@ class SocialClientService {
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
         season: res.season,
-        adminUserId: res.adminUserId ?? null,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
+      if (res.rankThresholds) this.state.rankThresholds = applyRankThresholds(res.rankThresholds);
+      if (res.dailyShop) this.state.dailyShop = res.dailyShop;
       if (res.season) this.state.season = res.season;
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -1363,6 +1432,10 @@ class SocialClientService {
         storageInfo: res.storageInfo,
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
+        season: res.season || this.adminState?.season || this.state.season || undefined,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
       this.state.events = { ...res.events };
       if (res.whatsNew) this.state.whatsNew = res.whatsNew;
@@ -1390,6 +1463,10 @@ class SocialClientService {
         storageInfo: res.storageInfo,
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
+        season: res.season || this.adminState?.season || this.state.season || undefined,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
       this.emitAdmin();
     }
@@ -1435,6 +1512,7 @@ class SocialClientService {
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
         season: res.season || this.adminState?.season,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
         rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
         dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
@@ -1490,6 +1568,10 @@ class SocialClientService {
         storageInfo: res.storageInfo,
         rooms: res.rooms ?? [],
         auditLogs: res.auditLogs ?? [],
+        season: res.season || this.adminState?.season || this.state.season || undefined,
+        adminUserId: res.adminUserId !== undefined ? res.adminUserId : (this.adminState?.adminUserId ?? null),
+        rankThresholds: res.rankThresholds || this.adminState?.rankThresholds || this.state.rankThresholds,
+        dailyShop: res.dailyShop || this.adminState?.dailyShop || this.state.dailyShop || undefined,
       };
       this.emitAdmin();
     }
@@ -1616,6 +1698,37 @@ class SocialClientService {
       SocialAck & { reward?: { coins: number; skinTickets: number; rankPoints: number } }
     >('tower:claim_reward', { highestClearedFloor, difficulty });
     return res;
+  }
+
+  public async payTowerEntry(): Promise<SocialAck & { coins?: number }> {
+    const res = await this.emitWithAck<SocialAck & { coins?: number }>('tower:pay_entry', {});
+    return res;
+  }
+
+  public async getWeeklyChallenge(): Promise<WeeklyChallengePublicState | null> {
+    const res = await this.emitWithAck<SocialAck & { state?: WeeklyChallengePublicState }>(
+      'weekly_challenge:get',
+      {}
+    );
+    return res.ok && res.state ? res.state : null;
+  }
+
+  public async submitWeeklyChallenge(payload: {
+    weekKey: string;
+    challengeId: string;
+    charId: string;
+    mapId: string;
+    clearTimeMs: number;
+  }): Promise<
+    SocialAck & {
+      state?: WeeklyChallengePublicState;
+      isNewBest?: boolean;
+      isNewTop1?: boolean;
+      rewardGranted?: boolean;
+      reward?: { coins: number; skinTickets: number };
+    }
+  > {
+    return this.emitWithAck('weekly_challenge:submit', payload);
   }
 }
 

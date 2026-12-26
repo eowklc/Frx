@@ -144,6 +144,10 @@ export interface AccessoryDef {
     executeDmgPct?: number;
     skillDmgPct?: number;
     startingRage?: number;
+    reviveChargesPerRound?: number;
+    reviveHpRatio?: number;
+    burstCostReductionPct?: number;
+    synergyBoost?: number;
   };
 }
 
@@ -298,8 +302,19 @@ export interface MatchConfig {
   towerDifficulty?: BotDifficulty;
   /** Tower Mode: carry-over HP ratio for team 0 (0.05..1) */
   startHpRatio?: number;
+  /** Tower Mode: carry-over Rage (0..100) for player 1 / team 0 */
+  startRage?: number;
+  /** Tower Mode Online: carry-over Rage (0..100) per team 0 fighter index */
+  startRageByTeamIndex?: number[];
   /** Tower Mode: Floors 5 & 10 spawn Raid Boss in Easy mode */
   isTowerEasyBoss?: boolean;
+  /** Interactive 5-lesson tutorial running inside Practice Mode with Doraemon */
+  isTutorial?: boolean;
+  /** Weekly Challenge fixed rules identifier (e.g. "2026-W52") */
+  weeklyChallengeKey?: string;
+  weeklyChallengeId?: string;
+  /** Weekly Challenge fairness: force Lv.1 base stats and disable accessories */
+  weeklyChallengeFairRules?: boolean;
 }
 
 export type OnlineQueueMode = 'unranked' | 'ranked';
@@ -359,6 +374,11 @@ export interface SeasonRewardTier {
   skinTickets: number;
 }
 
+export interface SeasonPodiumReward {
+  coins: number;
+  skinTickets: number;
+}
+
 export interface SeasonConfig {
   enabled: boolean;
   seasonNumber: number;
@@ -372,6 +392,8 @@ export interface SeasonConfig {
   baseResetPoints: number;
   autoReset: boolean;
   rewards: SeasonRewardTier[];
+  /** Thưởng đặc biệt cộng thêm cho Top 1, Top 2, Top 3 mùa giải */
+  podiumRewards?: [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
 }
 
 export interface SeasonHistoryEntry {
@@ -399,6 +421,8 @@ export interface SeasonPublicState {
   baseResetPoints: number;
   autoReset: boolean;
   rewards: SeasonRewardTier[];
+  /** Thưởng đặc biệt cộng thêm cho Top 1, Top 2, Top 3 mùa giải */
+  podiumRewards?: [SeasonPodiumReward, SeasonPodiumReward, SeasonPodiumReward];
   history: SeasonHistoryEntry[];
 }
 
@@ -448,6 +472,10 @@ export interface FighterHudSnapshot {
   counterStatus?: 'advantage' | 'disadvantage' | 'neutral';
   counterReason?: string;
   burstUsedThisRound?: boolean;
+  burstActive?: boolean;
+  isBlocking?: boolean;
+  x?: number;
+  y?: number;
   juggleHitsTaken?: number;
   canBurst?: boolean;
 }
@@ -518,6 +546,8 @@ export interface HudSnapshot {
   isMatchOver: boolean;
   frameData?: TrainingFrameDataSnapshot | null;
   netcodeStats?: NetcodeStats | null;
+  isWeeklyChallenge?: boolean;
+  matchElapsed?: number;
 }
 
 export interface MatchResult {
@@ -568,6 +598,10 @@ export interface MatchResult {
   bossNoHpLost?: boolean;
   raidNoDeaths?: boolean;
   raidClearTimeMs?: number;
+  /** Tower Mode: ending Rage (0..100) of P1 to carry over to the next floor */
+  towerEndRage?: number;
+  /** Tower Mode Online: ending Rage (0..100) per team 0 fighter index */
+  towerEndRageByTeamIndex?: number[];
   raidContributions?: RaidContributionEntry[];
   hadAccessories?: boolean;
   mapId?: string;
@@ -583,6 +617,27 @@ export interface MatchResult {
   botRageActive?: boolean;
   /** Number of unlocked characters at the end of match (optional helper) */
   damageBlocked?: number;
+  weeklyChallengeKey?: string;
+  weeklyChallengeClearMs?: number;
+}
+
+export interface WeeklyChallengeEntry {
+  userId: string;
+  username: string;
+  clearTimeMs: number;
+  achievedAt: number;
+  rankPoints: number;
+  equippedProfileFrame?: string | null;
+  equippedNameplate?: string | null;
+  equippedTitle?: string;
+}
+
+export interface WeeklyChallengePublicState {
+  weekKey: string;
+  entries: WeeklyChallengeEntry[];
+  myBestMs: number | null;
+  myRank: number | null;
+  rewardClaimed: boolean;
 }
 
 export interface ReplayFrame {
@@ -858,6 +913,11 @@ export interface BossDailyState {
   count: number; // số lượt đánh Boss đã dùng trong ngày (thắng/thua đều tính)
 }
 
+export interface TowerDailyState {
+  date: string; // YYYY-MM-DD (giờ máy người chơi)
+  count: number; // số lượt Leo Tháp đã dùng trong ngày (tối đa 2/ngày)
+}
+
 export interface SaveData {
   coins: number;
   unlockedCharacters: string[];
@@ -892,6 +952,8 @@ export interface SaveData {
   redeemedCodes?: string[];
   dailyWheel?: DailyWheelState;
   bossDaily?: BossDailyState;
+  tutorialCompleted?: boolean;
+  towerDaily?: TowerDailyState;
   favoriteCharacters?: string[];
   showcaseSkins?: string[];
   activeBoosts?: ActiveBoostsState;
@@ -1117,6 +1179,14 @@ export interface NetFighterState {
   jbVineTargetY?: number;
   jbTreeTimer?: number;
   jbCounterTimer?: number;
+  spiderWebTrapTimer?: number;
+  spiderWallPinTimer?: number;
+  spiderSwingTimer?: number;
+  spiderSwingAnchorX?: number;
+  spiderSwingAnchorY?: number;
+  spiderBarrageTimer?: number;
+  spiderBuffTimer?: number;
+  spiderMaxTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -1345,6 +1415,8 @@ export interface OnlineRoomRules {
   dynamicWeather: boolean;
   rageEnabled: boolean;
   weatherEffectsEnabled: boolean;
+  towerFloor?: number;
+  towerDifficulty?: BotDifficulty;
 }
 
 export interface OnlineRoomState {

@@ -30,6 +30,7 @@ import { MAPS } from '../game/maps';
 import { RAID_BALANCE, RAID_BOSS_DEF } from '../game/raidBoss';
 import { ACCESSORIES, DEFAULT_ACCESSORY_SLOTS, sanitizeAccessorySlots } from '../game/shopData';
 import { formatSkinBuffSummary, getSkinById } from '../game/skins';
+import { TOWER_ENTRY_FEE_COINS, TOWER_ROUND_TIME_SEC } from '../game/tower';
 import { WEATHER_CATALOG } from '../game/weather';
 import { soundEngine } from '../game/audio';
 import {
@@ -64,6 +65,8 @@ interface OnlineLobbyProps {
   settings: GameSettings;
   bossAttemptsLeft?: number;
   bossAttemptsLimit?: number;
+  towerAttemptsLeft?: number;
+  towerAttemptsLimit?: number;
   favoriteCharacters?: string[];
   onToggleFavorite?: (charId: string) => void;
   initialJoinCode?: string | null;
@@ -102,6 +105,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   settings,
   bossAttemptsLeft = 3,
   bossAttemptsLimit = 3,
+  towerAttemptsLeft = 2,
+  towerAttemptsLimit = 2,
   favoriteCharacters = [],
   onToggleFavorite,
   initialJoinCode,
@@ -268,6 +273,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       });
       return;
     }
+    if (createVariant === 'tower' && towerAttemptsLeft <= 0) {
+      setNotice({
+        type: 'error',
+        text: `Bạn đã hết ${towerAttemptsLimit} lượt Leo Tháp hôm nay. Hãy quay lại vào ngày mai!`,
+      });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     const effectiveTeamSize: OnlineTeamSize =
@@ -289,12 +301,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         queueMode: createVariant === 'raid_boss' ? 'unranked' : createQueueMode,
         teamSize: effectiveTeamSize,
         mapId: MAPS[0].id,
-        roundTime: createVariant === 'tower' ? 300 : createVariant === 'raid_boss' ? 0 : 90,
+        roundTime: createVariant === 'tower' ? TOWER_ROUND_TIME_SEC : createVariant === 'raid_boss' ? 0 : 90,
         totalRounds: createVariant === 'raid_boss' ? 1 : 3,
         weather: 'random',
         dynamicWeather: true,
         rageEnabled: settings.rageEnabled,
         weatherEffectsEnabled: settings.weatherEffectsEnabled,
+        ...(createVariant === 'tower' ? { towerFloor: 1, towerDifficulty: 'normal' as const } : {}),
       },
     });
     setBusy(false);
@@ -996,10 +1009,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       ? `${window.location.origin}${window.location.pathname}?room=${room.code}`
       : `?room=${room.code}`;
   const raidBossOutOfAttempts = isRaidBossRoom && bossAttemptsLeft <= 0 && me?.team === 0;
+  const towerOutOfAttempts =
+    isTowerRoom && (room.rules.towerFloor || 1) === 1 && towerAttemptsLeft <= 0 && me?.team === 0;
   const canStart = isCoopRoom
     ? isHost &&
       !hasDuplicateNamesInRoom &&
       (!isRaidBossRoom || bossAttemptsLeft > 0) &&
+      (!isTowerRoom || (room.rules.towerFloor || 1) > 1 || towerAttemptsLeft > 0) &&
       teamRed.length >= 2 &&
       teamRed.length <= 4 &&
       teamRed.every((p) => p.connected && (p.id === room.host.id || p.ready)) &&
@@ -1424,19 +1440,30 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                     LEO THÁP 10 TẦNG (CO-OP)
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
-                  CẦN 2–4 NGƯỜI CHƠI
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold ${
+                      towerAttemptsLeft > 0
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                        : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                    }`}
+                  >
+                    Lượt hôm nay: {towerAttemptsLeft}/{towerAttemptsLimit}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
+                    CẦN 2–4 NGƯỜI CHƠI
+                  </span>
+                </div>
               </div>
               <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
                 <p>
-                  • Tất cả người chơi cùng hợp lực tại <strong className="text-red-300">Đội Đỏ</strong> để đánh bại <strong className="text-amber-300">10–20 tướng ngẫu nhiên</strong> (trong 28 nhân vật) spawn dần trên sàn đấu.
+                  • Tất cả người chơi cùng hợp lực tại <strong className="text-red-300">Đội Đỏ</strong> để đánh bại <strong className="text-amber-300">10–20 tướng ngẫu nhiên</strong> (trong 28 nhân vật) spawn dần trên sàn đấu · <strong className="text-white">{TOWER_ROUND_TIME_SEC}s/tầng</strong>.
                 </p>
                 <p>
-                  • Mỗi quái tướng có <strong className="text-white">1/2 máu &amp; 1/2 chỉ số</strong>, trình độ &amp; bộ kỹ năng giống hệt Bot thật.
+                  • Mỗi quái tướng có <strong className="text-white">1/2 máu &amp; 1/2 chỉ số</strong>, thưởng vé tăng theo tầng: <strong className="text-emerald-300">T1 = 1 vé ... T5 = 5 vé (Boss) ... T10 = 10 vé (Boss)</strong>.
                 </p>
                 <p>
-                  • Bản đồ bắt buộc <strong className="text-cyan-300">RANDOM</strong>. Cần ít nhất <strong className="text-emerald-300">2 người</strong> trong Đội Đỏ để bắt đầu!
+                  • Phí tham gia <strong className="text-amber-300">{TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu</strong> khi bắt đầu Tầng 1 (lên tầng 2–10 <strong className="text-emerald-300">miễn phí</strong>). Giới hạn <strong className="text-rose-300">{towerAttemptsLimit} lượt/ngày</strong>. Bản đồ bắt buộc <strong className="text-cyan-300">RANDOM</strong>.
                 </p>
               </div>
             </div>
@@ -2080,7 +2107,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         updateRule({
                           variant: v.id,
                           ...(v.id === 'tower'
-                            ? { teamSize: 4, roundTime: 300, totalRounds: 1 }
+                            ? {
+                                teamSize: 4,
+                                roundTime: TOWER_ROUND_TIME_SEC,
+                                totalRounds: 1,
+                                towerFloor: room.rules.towerFloor || 1,
+                                towerDifficulty: room.rules.towerDifficulty || 'normal',
+                              }
                             : v.id === 'raid_boss'
                               ? { teamSize: 4, roundTime: 0, totalRounds: 1 }
                               : {}),
@@ -2098,6 +2131,44 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 })}
               </div>
             </div>
+
+            {room.rules.variant === 'tower' && (
+              <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-950/20 p-2.5">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-amber-300 uppercase">Tiến độ Leo Tháp</span>
+                  <span className="font-mono-num text-white">
+                    Tầng {room.rules.towerFloor || 1}/10
+                    {(room.rules.towerFloor || 1) === 5 || (room.rules.towerFloor || 1) === 10
+                      ? ' · BOSS'
+                      : ''}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'easy', label: 'Dễ' },
+                      { id: 'normal', label: 'Thường' },
+                      { id: 'hard', label: 'Khó' },
+                      { id: 'expert', label: 'Chuyên gia' },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => updateRule({ towerDifficulty: d.id })}
+                      className={`py-1.5 px-1.5 rounded-lg border text-[11px] font-semibold ${
+                        (room.rules.towerDifficulty || 'normal') === d.id
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                          : 'bg-[#0F131F] border-slate-800 text-slate-400'
+                      } disabled:opacity-45 disabled:cursor-default`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {room.rules.variant === 'standard' && (
               <div>
@@ -2308,7 +2379,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto sm:ml-auto">
           {isGuest && me && (
             <button
-              disabled={raidBossOutOfAttempts || hasDuplicateNamesInRoom}
+              disabled={raidBossOutOfAttempts || towerOutOfAttempts || hasDuplicateNamesInRoom}
               onClick={() => {
                 soundEngine.playSfx('click');
                 onlineClient.setReady(!me.ready);
@@ -2320,7 +2391,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               }`}
             >
               <CheckCircle2 className="w-5 h-5" />
-              {raidBossOutOfAttempts ? 'Hết Lượt Boss' : me.ready ? 'Hủy Sẵn Sàng' : 'Sẵn Sàng'}
+              {raidBossOutOfAttempts
+                ? 'Hết Lượt Boss'
+                : towerOutOfAttempts
+                  ? 'Hết Lượt Tháp'
+                  : me.ready
+                    ? 'Hủy Sẵn Sàng'
+                    : 'Sẵn Sàng'}
             </button>
           )}
 

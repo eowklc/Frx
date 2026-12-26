@@ -226,6 +226,16 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
   }
   if (nf.jbTreeTimer) out.jbTreeTimer = nf.jbTreeTimer;
   if (nf.jbCounterTimer) out.jbCounterTimer = nf.jbCounterTimer;
+  if (nf.spiderWebTrapTimer) out.spiderWebTrapTimer = nf.spiderWebTrapTimer;
+  if (nf.spiderWallPinTimer) out.spiderWallPinTimer = nf.spiderWallPinTimer;
+  if (nf.spiderSwingTimer) {
+    out.spiderSwingTimer = nf.spiderSwingTimer;
+    out.spiderSwingAnchorX = nf.spiderSwingAnchorX;
+    out.spiderSwingAnchorY = nf.spiderSwingAnchorY;
+  }
+  if (nf.spiderBarrageTimer) out.spiderBarrageTimer = nf.spiderBarrageTimer;
+  if (nf.spiderBuffTimer) out.spiderBuffTimer = nf.spiderBuffTimer;
+  if (nf.spiderMaxTimer) out.spiderMaxTimer = nf.spiderMaxTimer;
   if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
   if (nf.activeBeam) out.activeBeam = nf.activeBeam;
   if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;

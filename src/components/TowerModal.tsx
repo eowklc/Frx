@@ -2,6 +2,7 @@ import React from 'react';
 import { Award, Check, Flame, Heart, Shield, Shuffle, Skull, Sparkles, Swords, Trophy, X } from 'lucide-react';
 import {
   TOWER_DIFFICULTIES,
+  TOWER_ENTRY_FEE_COINS,
   TOWER_ROUND_TIME_SEC,
   TOWER_SPAWN_INTERVAL_SEC,
   TOWER_TOTAL_FLOORS,
@@ -24,14 +25,21 @@ export interface TowerRunState {
   currentFloor: number; // 1..10 (next floor to play)
   highestClearedFloor: number;
   hpRatio: number; // 0.1..1
+  rage?: number; // 0..100 carried over from previous floor
   pickedAccessories: string[];
   phase: 'pick_map' | 'pick_accessory' | 'victory' | 'defeat';
   accessoryChoices: TowerAccessoryOffer[];
   rewardsClaimed?: boolean;
+  entryPaid?: boolean;
 }
 
 interface TowerModalProps {
   run: TowerRunState;
+  coins?: number;
+  towerAttemptsLeft?: number;
+  towerAttemptsLimit?: number;
+  entryError?: string | null;
+  payingEntry?: boolean;
   onChangeDifficulty: (diff: TowerDifficulty) => void;
   onStartFloor: () => void;
   onPickAccessory: (accId: string) => void;
@@ -40,6 +48,11 @@ interface TowerModalProps {
 
 export const TowerModal: React.FC<TowerModalProps> = ({
   run,
+  coins,
+  towerAttemptsLeft = 2,
+  towerAttemptsLimit = 2,
+  entryError,
+  payingEntry = false,
   onChangeDifficulty,
   onStartFloor,
   onPickAccessory,
@@ -52,6 +65,10 @@ export const TowerModal: React.FC<TowerModalProps> = ({
   const isNextBoss = isTowerBossFloor(run.currentFloor);
   const waveCfg = getTowerWaveConfig(run.currentFloor, run.difficulty);
   const canPickDifficulty = run.highestClearedFloor === 0 && run.currentFloor === 1;
+  const needsEntryFee = run.currentFloor === 1 && !run.entryPaid;
+  const outOfDailyAttempts = needsEntryFee && towerAttemptsLeft <= 0;
+  const notEnoughCoins =
+    needsEntryFee && typeof coins === 'number' && coins < TOWER_ENTRY_FEE_COINS;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
@@ -67,7 +84,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                 Leo Tháp 10 Tầng {run.isOnline ? '· Online' : '· Single'}
               </h2>
               <p className="text-xs text-slate-300 truncate">
-                Tướng: <span className="font-semibold text-white">{charDef.name}</span> · Đánh quái theo đợt · Bản đồ RANDOM · T5 & T10 Boss Easy
+                Tướng: <span className="font-semibold text-white">{charDef.name}</span> · Đánh quái theo đợt · Bản đồ RANDOM · T5 & T10 Boss Normal
               </p>
             </div>
           </div>
@@ -114,12 +131,15 @@ export const TowerModal: React.FC<TowerModalProps> = ({
 
           {/* Status Row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+            <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <Heart className="w-4 h-4 text-rose-400" />
-                <span>HP hiện tại</span>
+                <span>HP / Nộ giữ lại</span>
               </div>
-              <span className="font-mono text-sm font-bold text-rose-300">{Math.round(run.hpRatio * 100)}%</span>
+              <span className="font-mono text-xs sm:text-sm font-bold text-rose-300">
+                {Math.round(run.hpRatio * 100)}% <span className="text-slate-600">·</span>{' '}
+                <span className="text-amber-300">{Math.round(run.rage ?? 0)}%</span>
+              </span>
             </div>
             <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs text-slate-300">
@@ -237,17 +257,24 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                     Tầng {run.currentFloor}/{TOWER_TOTAL_FLOORS} — Bản đồ RANDOM bắt buộc
                     {isNextBoss && (
                       <span className="px-2 py-0.5 rounded bg-rose-600/30 border border-rose-400/60 text-rose-200 text-xs flex items-center gap-1">
-                        <Flame className="w-3.5 h-3.5" /> Boss Easy
+                        <Flame className="w-3.5 h-3.5" /> Boss Normal
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-300">
                     {isNextBoss
-                      ? `Khiêu chiến Boss Hắc Đế Hư Không (chế độ Easy) · Thời gian: ${TOWER_ROUND_TIME_SEC}s.`
-                      : `${waveCfg.totalMonsters} tướng (28 nhân vật, 1/2 HP & chỉ số) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (5:00).`}
+                      ? `Khiêu chiến Boss Hắc Đế Hư Không (chế độ Easy) · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`
+                      : `${waveCfg.totalMonsters} tướng (28 nhân vật, 1/2 HP & chỉ số) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`}
                   </p>
                   <p className="text-[11px] font-semibold text-emerald-300">
                     Buff độ khó của bạn: {diffPreset.playerBuff.label}
+                  </p>
+                  <p className={`text-[11px] font-semibold ${needsEntryFee ? (outOfDailyAttempts ? 'text-rose-300' : 'text-amber-300') : 'text-cyan-300'}`}>
+                    {needsEntryFee
+                      ? `Phí tham gia: ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu (lên tầng 2–10 miễn phí) · Lượt hôm nay: ${towerAttemptsLeft}/${towerAttemptsLimit}${
+                          typeof coins === 'number' ? ` · Bạn có: ${coins.toLocaleString()} Xu` : ''
+                        }`
+                      : `Phí vào tầng: Miễn phí (đã đóng phí vào tháp) · Lượt hôm nay: ${towerAttemptsLeft}/${towerAttemptsLimit}`}
                   </p>
                 </div>
                 <div className="text-right text-xs">
@@ -261,6 +288,15 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                 </div>
               </div>
 
+              {(entryError || outOfDailyAttempts || notEnoughCoins) && (
+                <div className="rounded-lg bg-rose-950/60 border border-rose-500/50 px-3 py-2 text-xs font-semibold text-rose-200">
+                  {entryError ||
+                    (outOfDailyAttempts
+                      ? `Bạn đã hết lượt Leo Tháp hôm nay (${towerAttemptsLimit}/${towerAttemptsLimit})! Hãy quay lại vào ngày mai.`
+                      : `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu để tham gia Leo Tháp! (Hiện có: ${(coins ?? 0).toLocaleString()} Xu)`)}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
                 <button
                   type="button"
@@ -271,11 +307,18 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={payingEntry || outOfDailyAttempts || notEnoughCoins}
                   onClick={onStartFloor}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-display text-lg font-extrabold uppercase tracking-wide shadow-lg shadow-amber-500/25 active:scale-95"
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-lg font-extrabold uppercase tracking-wide shadow-lg shadow-amber-500/25 active:scale-95"
                 >
                   <Swords className="w-5 h-5" />
-                  Đánh Tầng {run.currentFloor} (Map Random)
+                  {payingEntry
+                    ? 'Đang trừ phí...'
+                    : outOfDailyAttempts
+                      ? 'Hết Lượt Hôm Nay'
+                      : needsEntryFee
+                        ? `Trả ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu & Đánh Tầng 1`
+                        : `Đánh Tầng ${run.currentFloor} (Map Random)`}
                 </button>
               </div>
             </div>

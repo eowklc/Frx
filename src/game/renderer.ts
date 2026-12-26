@@ -2327,6 +2327,50 @@ export class GameRenderer {
       ctx.lineTo(-wSlab * 0.05, hSlab * 0.2);
       ctx.lineTo(wSlab * 0.16, -hSlab * 0.1);
       ctx.stroke();
+    } else if (pr.kind === 'spider_web_shot') {
+      const r = pr.radius;
+      const isSymbiote = pr.color === '#1E1B4B' || pr.color === '#A855F7';
+      ctx.strokeStyle = isSymbiote ? '#0F172A' : '#E2E8F0';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-Math.sign(pr.vx || 1) * r * 1.9, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.fillStyle = isSymbiote ? '#09090B' : '#FFFFFF';
+      ctx.strokeStyle = isSymbiote ? '#C084FC' : '#94A3B8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = isSymbiote ? '#A855F7' : '#CBD5E1';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6 + time * 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05);
+        ctx.stroke();
+      }
+    } else if (pr.kind === 'spider_barrage_web') {
+      const r = pr.radius;
+      const isSymbiote = pr.color === '#1E1B4B' || pr.color === '#A855F7';
+      ctx.rotate(Math.atan2(pr.vy, pr.vx));
+      ctx.strokeStyle = isSymbiote ? '#A855F7' : '#F8FAFC';
+      ctx.lineWidth = r * 0.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.2, 0);
+      ctx.lineTo(r * 1.2, 0);
+      ctx.stroke();
+      ctx.strokeStyle = isSymbiote ? '#09090B' : '#94A3B8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.0, -3);
+      ctx.lineTo(r * 0.8, 3);
+      ctx.stroke();
+      ctx.setLineDash([]);
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -2543,6 +2587,14 @@ export class GameRenderer {
     ctx.scale(f.facing * f.squashX * gokuScale * bossDrawScale, f.squashY * gokuScale * bossDrawScale);
     if (f.attachedVineId) {
       ctx.rotate(-f.facing * f.vineAngle * 0.45);
+    }
+    let spiderSwingTilt = 0;
+    if (f.def.id === 'spiderman' && f.spiderSwingTimer > 0 && !f.grounded && Math.abs(f.vx) > 200) {
+      const p = 1 - Math.min(1, f.spiderSwingTimer / 0.52);
+      spiderSwingTilt = Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.54 + 0.16;
+      ctx.translate(0, -48);
+      ctx.rotate(spiderSwingTilt);
+      ctx.translate(0, 48);
     }
 
     // Death / Downed tilt
@@ -2908,6 +2960,244 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.arc(0, -46, 28 + p * 160, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      }
+
+      // Spider-Man active VFX
+      if (f.def.id === 'spiderman') {
+        const isVenomSkin = f.skinDef?.id === 'skin_spiderman_venom';
+        if (f.spiderBuffTimer > 0) {
+          const pulse = 0.65 + Math.sin(time * 16) * 0.25;
+          ctx.save();
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(168, 85, 247, ${pulse})`
+            : `rgba(239, 68, 68, ${pulse})`;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, -48, 48 + Math.sin(time * 12) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(248, 250, 252, ${pulse * 0.55})`
+            : `rgba(59, 130, 246, ${pulse * 0.7})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.arc(0, -48, 54, -time * 5, -time * 5 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (f.spiderSwingTimer > 0) {
+          ctx.save();
+          const p = 1 - Math.min(1, f.spiderSwingTimer / 0.52);
+          const fade = Math.min(1, f.spiderSwingTimer / 0.16);
+          const isTrueSwing = !f.grounded && Math.abs(f.vx) > 200;
+
+          // Trailing wind streaks & curved swoosh arc in tilted swing direction
+          if (isTrueSwing && !isMinimalFx) {
+            ctx.save();
+            ctx.globalAlpha = fade * 0.85;
+            // Curved aerodynamic swoosh arc behind body
+            const arcGrad = ctx.createLinearGradient(-115, -48, 22, -48);
+            if (isVenomSkin) {
+              arcGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+              arcGrad.addColorStop(0.55, 'rgba(192, 132, 252, 0.55)');
+              arcGrad.addColorStop(1, 'rgba(248, 250, 252, 0.92)');
+            } else {
+              arcGrad.addColorStop(0, 'rgba(59, 130, 246, 0)');
+              arcGrad.addColorStop(0.45, 'rgba(59, 130, 246, 0.48)');
+              arcGrad.addColorStop(0.8, 'rgba(239, 68, 68, 0.65)');
+              arcGrad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+            }
+            ctx.strokeStyle = arcGrad;
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-108, -14);
+            ctx.quadraticCurveTo(-56, -72, 24, -64);
+            ctx.stroke();
+
+            // Crisp wind speed streaks
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = isVenomSkin ? 'rgba(216, 180, 254, 0.72)' : 'rgba(224, 242, 254, 0.82)';
+            for (let i = 0; i < 4; i++) {
+              const sy = -78 + i * 19;
+              const sx = -26 - ((i * 19 + time * 260) % 44);
+              const slen = 34 + (i % 2) * 20;
+              ctx.beginPath();
+              ctx.moveTo(sx, sy);
+              ctx.lineTo(sx - slen, sy + 7);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Compute exact wrist position in un-rotated local coordinates
+          const wx0 = 16;
+          const wy0 = -8;
+          const cosT = Math.cos(spiderSwingTilt);
+          const sinT = Math.sin(spiderSwingTilt);
+          const handX = wx0 * cosT - wy0 * sinT;
+          const handY = -48 + wx0 * sinT + wy0 * cosT;
+
+          // Undo body tilt so anchor line locks onto the real world anchor point
+          if (spiderSwingTilt !== 0) {
+            ctx.translate(0, -48);
+            ctx.rotate(-spiderSwingTilt);
+            ctx.translate(0, 48);
+          }
+
+          const ax = (f.spiderSwingAnchorX - f.x) * f.facing;
+          const ay = f.spiderSwingAnchorY - f.y;
+          const vx = ax - handX;
+          const vy = ay - handY;
+          const len = Math.max(1, Math.hypot(vx, vy));
+          const nx = -vy / len;
+          const ny = vx / len;
+          // Whip curve snaps taut quickly after launch
+          const sag = (1 - Math.min(1, p * 2.4)) * 20 * Math.sin(time * 28 + p * 6);
+          const cpx = (handX + ax) * 0.5 + nx * sag;
+          const cpy = (handY + ay) * 0.5 + ny * sag;
+
+          // Outer glow around web cable
+          ctx.globalAlpha = fade;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = isVenomSkin ? 'rgba(168, 85, 247, 0.45)' : 'rgba(226, 232, 240, 0.42)';
+          ctx.lineWidth = isVenomSkin ? 9 : 7;
+          ctx.beginPath();
+          ctx.moveTo(handX, handY);
+          ctx.quadraticCurveTo(cpx, cpy, ax, ay);
+          ctx.stroke();
+
+          // Primary taut silk line
+          ctx.strokeStyle = isVenomSkin ? '#09090B' : '#FFFFFF';
+          ctx.lineWidth = isVenomSkin ? 4.8 : 3.2;
+          ctx.beginPath();
+          ctx.moveTo(handX, handY);
+          ctx.quadraticCurveTo(cpx, cpy, ax, ay);
+          ctx.stroke();
+
+          // Intertwined braided helix silk strand (or Venom symbiote tendril)
+          const segs = isMinimalFx ? 6 : 14;
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : 'rgba(224, 242, 254, 0.92)';
+          ctx.lineWidth = isVenomSkin ? 1.8 : 1.35;
+          ctx.beginPath();
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const omt = 1 - t;
+            const bx = omt * omt * handX + 2 * omt * t * cpx + t * t * ax;
+            const by = omt * omt * handY + 2 * omt * t * cpy + t * t * ay;
+            const env = Math.sin(t * Math.PI);
+            const wave = isVenomSkin
+              ? Math.sin(t * 20 - time * 26) * 5.2 * env
+              : Math.sin(t * 16 - time * 22) * 3.1 * env;
+            const px = bx + nx * wave;
+            const py = by + ny * wave;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          // Anchor spider-web rosette locked at (ax, ay)
+          ctx.save();
+          ctx.translate(ax, ay);
+          const webR = 13 + Math.sin(time * 18) * 1.5;
+          ctx.fillStyle = isVenomSkin ? 'rgba(192, 132, 252, 0.5)' : 'rgba(255, 255, 255, 0.55)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : '#FFFFFF';
+          ctx.lineWidth = 1.6;
+          for (let s = 0; s < 6; s++) {
+            const a = s * (Math.PI / 3) + 0.2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * webR, Math.sin(a) * webR);
+            ctx.stroke();
+          }
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, webR * 0.62, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Web-shooter launch puff ring near wrist
+          if (p < 0.45) {
+            const rp = p / 0.45;
+            ctx.strokeStyle = isVenomSkin
+              ? `rgba(192, 132, 252, ${1 - rp})`
+              : `rgba(255, 255, 255, ${1 - rp})`;
+            ctx.lineWidth = 2.4 * (1 - rp * 0.5);
+            ctx.beginPath();
+            ctx.arc(handX, handY, 6 + rp * 20, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Bright web-shooter glint at wrist
+          ctx.fillStyle = isVenomSkin ? '#E9D5FF' : '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(handX, handY, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.restore();
+        }
+        if (f.spiderBarrageTimer > 0) {
+          ctx.save();
+          const p = f.spiderBarrageTimer / 0.42;
+          ctx.strokeStyle = isVenomSkin
+            ? `rgba(192, 132, 252, ${p})`
+            : `rgba(248, 250, 252, ${p})`;
+          ctx.lineWidth = 2.5;
+          for (let i = -2; i <= 2; i++) {
+            ctx.beginPath();
+            ctx.moveTo(20, -48);
+            ctx.lineTo(118 + Math.random() * 14, -48 + i * 18);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (f.spiderMaxTimer > 0) {
+          ctx.save();
+          ctx.strokeStyle = isVenomSkin ? '#C084FC' : '#EF4444';
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.85;
+          for (let i = 0; i < 6; i++) {
+            const ang = time * 14 + i * 1.05;
+            const len = 70 + (i % 2) * 28;
+            ctx.beginPath();
+            ctx.moveTo(-Math.cos(ang) * len, -48 - Math.sin(ang) * len);
+            ctx.lineTo(Math.cos(ang) * len, -48 + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Victim Web Cocoon / Wall-Pin Overlays
+      if (f.spiderWebTrapTimer > 0 || f.spiderWallPinTimer > 0) {
+        ctx.save();
+        const isWallPin = f.spiderWallPinTimer > 0;
+        const rad = isWallPin ? 52 : 34;
+        ctx.fillStyle = isWallPin
+          ? 'rgba(248, 250, 252, 0.28)'
+          : 'rgba(248, 250, 252, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(0, -46, rad * (isWallPin ? 1.05 : 0.88), rad * 1.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 2.2;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(0, -46);
+          ctx.lineTo(Math.cos(a) * rad * 1.15, -46 + Math.sin(a) * rad * 1.25);
+          ctx.stroke();
+        }
+        for (const ring of [0.42, 0.72, 1.0]) {
+          ctx.beginPath();
+          ctx.ellipse(0, -46, rad * ring, rad * 1.1 * ring, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -5523,6 +5813,238 @@ export class GameRenderer {
         break;
       }
 
+      case 'spiderman': {
+        const isVenom = skinDef?.id === 'skin_spiderman_venom';
+        if (isVenom) {
+          // VENOM SYMBIOTE MODEL: bulky obsidian-black alien beast, writhing tendrils, jagged white eyes, fanged grin & white chest spider!
+          const symBody = '#09090B';
+          const symHighlight = '#1E1B4B';
+          // Writhing symbiote tendrils behind shoulders
+          ctx.strokeStyle = '#09090B';
+          ctx.lineWidth = 4.5;
+          ctx.lineCap = 'round';
+          for (let i = -1; i <= 1; i++) {
+            const wave = Math.sin(t * 7 + i * 2.1) * 7;
+            ctx.beginPath();
+            ctx.moveTo(-10 + i * 6, -62 + bob);
+            ctx.quadraticCurveTo(-28 - i * 6, -78 + wave + bob, -38 - Math.abs(i) * 8, -94 + wave * 1.4 + bob);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.strokeStyle = '#09090B';
+            ctx.lineWidth = 4.5;
+          }
+          drawLegs(symBody, symHighlight);
+          // Bulky muscular torso
+          drawTorso(42, 44, symBody);
+          // Glossy purple-blue symbiote highlight along chest rim
+          ctx.fillStyle = 'rgba(147, 51, 234, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(-6, -54 + bob, 9, 14, -0.35, 0, Math.PI * 2);
+          ctx.fill();
+          // Jagged iconic white Venom spider emblem on chest
+          ctx.fillStyle = '#F8FAFC';
+          ctx.beginPath();
+          ctx.moveTo(0, -56 + bob);
+          ctx.lineTo(5, -48 + bob);
+          ctx.lineTo(3, -38 + bob);
+          ctx.lineTo(0, -34 + bob);
+          ctx.lineTo(-3, -38 + bob);
+          ctx.lineTo(-5, -48 + bob);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#F8FAFC';
+          ctx.lineWidth = 2.2;
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 4, -50 + bob);
+            ctx.lineTo(side * 15, -59 + bob);
+            ctx.moveTo(side * 5, -46 + bob);
+            ctx.lineTo(side * 17, -48 + bob);
+            ctx.moveTo(side * 4, -42 + bob);
+            ctx.lineTo(side * 15, -35 + bob);
+            ctx.stroke();
+          }
+          // Oversized Venom Head (center: 0, -71 + bob, r = 17)
+          const venomCy = -71 + bob;
+          const venomR = 17;
+          drawHead(venomR, symBody, -3);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, venomCy, venomR - 1.2, 0, Math.PI * 2);
+          ctx.clip();
+          // Symmetric aggressive sweeping white symbiote eyes
+          for (const side of [-1, 1]) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(side * 2, venomCy - 1);
+            ctx.lineTo(side * 13.5, venomCy - 9);
+            ctx.quadraticCurveTo(side * 14, venomCy - 1, side * 9.5, venomCy + 1.5);
+            ctx.quadraticCurveTo(side * 5, venomCy + 2.5, side * 2, venomCy - 1);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Wide symmetric fanged grin
+          ctx.fillStyle = '#7F1D1D';
+          ctx.beginPath();
+          ctx.moveTo(-12, venomCy + 5);
+          ctx.quadraticCurveTo(0, venomCy + 13.5, 12, venomCy + 5);
+          ctx.lineTo(10.5, venomCy + 11);
+          ctx.quadraticCurveTo(0, venomCy + 16, -10.5, venomCy + 11);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          for (let i = -3; i <= 3; i++) {
+            const tx = i * 3.1;
+            ctx.beginPath();
+            ctx.moveTo(tx - 1.2, venomCy + 6.8 + Math.abs(i) * -0.45);
+            ctx.lineTo(tx, venomCy + 10.6 - Math.abs(i) * 0.3);
+            ctx.lineTo(tx + 1.2, venomCy + 6.8 + Math.abs(i) * -0.45);
+            ctx.fill();
+          }
+          ctx.restore();
+          // Whipping Venom tongue
+          ctx.strokeStyle = '#EF4444';
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(2, venomCy + 9.5);
+          ctx.quadraticCurveTo(16, venomCy + 16 + Math.sin(t * 14) * 4, 24, venomCy + 6 + Math.cos(t * 14) * 5);
+          ctx.stroke();
+          // Massive clawed arm
+          drawArm(symBody, symHighlight);
+          ctx.strokeStyle = '#F8FAFC';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(22, -48 + bob);
+          ctx.lineTo(31, -50 + bob);
+          ctx.moveTo(22, -44 + bob);
+          ctx.lineTo(32, -44 + bob);
+          ctx.moveTo(22, -40 + bob);
+          ctx.lineTo(30, -37 + bob);
+          ctx.stroke();
+        } else {
+          // CLASSIC SPIDER-MAN SUIT (never changes color across Tobey / Andrew / Tom Holland / Prime!)
+          const suitRed = '#DC2626';
+          const suitBlue = '#1D4ED8';
+          const suitDark = '#0F172A';
+          drawLegs(suitBlue, suitRed);
+          // Red & Blue classic Spider-Man torso
+          drawTorso(33, 38, suitRed);
+          // Classic blue side panels
+          ctx.fillStyle = suitBlue;
+          ctx.fillRect(-16, -54 + bob, 7, 25);
+          ctx.fillRect(9, -54 + bob, 7, 25);
+          // Red belt stripe
+          ctx.fillStyle = suitRed;
+          ctx.fillRect(-16, -32 + bob, 32, 6);
+          // Symmetric chest web grid lines
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          for (const wy of [-59, -51, -43, -36]) {
+            ctx.moveTo(-9, wy + bob);
+            ctx.lineTo(9, wy + bob);
+          }
+          for (const wx of [-4.5, 0, 4.5]) {
+            ctx.moveTo(wx, -63 + bob);
+            ctx.lineTo(wx, -32 + bob);
+          }
+          ctx.stroke();
+          // Crisp black spider emblem on chest
+          ctx.fillStyle = suitDark;
+          ctx.beginPath();
+          ctx.ellipse(0, -49 + bob, 2.8, 4.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = suitDark;
+          ctx.lineWidth = 1.4;
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(side * 2, -52 + bob);
+            ctx.lineTo(side * 8, -56 + bob);
+            ctx.moveTo(side * 2, -50 + bob);
+            ctx.lineTo(side * 9, -50 + bob);
+            ctx.moveTo(side * 2, -47 + bob);
+            ctx.lineTo(side * 8, -42 + bob);
+            ctx.stroke();
+          }
+          // Classic red Spider-Man mask (true center: hx = 0, hy = -70 + bob, r = 14.5)
+          const headCy = -70 + bob;
+          const headR = 14.5;
+          drawHead(headR, suitRed, -2);
+          // Symmetric black web-line grid clipped tightly inside mask circle
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR - 1.2, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+          ctx.lineWidth = 0.85;
+          // Radial web spokes perfectly centered at (0, headCy)
+          ctx.beginPath();
+          for (let i = 0; i < 12; i++) {
+            const ang = (i * Math.PI) / 6;
+            ctx.moveTo(0, headCy);
+            ctx.lineTo(Math.cos(ang) * headR, headCy + Math.sin(ang) * headR);
+          }
+          ctx.stroke();
+          // Concentric subtle web rings
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR * 0.42, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, headCy, headR * 0.78, 0, Math.PI * 2);
+          ctx.stroke();
+          // Subtle mask highlight on forehead for 3D depth
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.beginPath();
+          ctx.ellipse(0, headCy - 7.5, 6.5, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          // Perfectly mirrored, crisp, expressive Spider-Man lenses (identical left & right!)
+          for (const side of [-1, 1]) {
+            // Bold black lens frame
+            ctx.fillStyle = suitDark;
+            ctx.beginPath();
+            ctx.moveTo(side * 1.6, headCy + 0.2);
+            ctx.quadraticCurveTo(side * 5.2, headCy - 5.2, side * 11.4, headCy - 5.4);
+            ctx.quadraticCurveTo(side * 12.2, headCy + 2.2, side * 7.6, headCy + 4.3);
+            ctx.quadraticCurveTo(side * 3.8, headCy + 4.2, side * 1.6, headCy + 0.2);
+            ctx.closePath();
+            ctx.fill();
+            // Bright white expressive inner lens
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(side * 3.0, headCy + 0.3);
+            ctx.quadraticCurveTo(side * 5.8, headCy - 3.6, side * 10.0, headCy - 3.7);
+            ctx.quadraticCurveTo(side * 10.5, headCy + 1.5, side * 7.2, headCy + 3.0);
+            ctx.quadraticCurveTo(side * 4.4, headCy + 2.9, side * 3.0, headCy + 0.3);
+            ctx.closePath();
+            ctx.fill();
+            // Subtle cool silver shine inside lower corner
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
+            ctx.beginPath();
+            ctx.moveTo(side * 4.2, headCy + 1.1);
+            ctx.quadraticCurveTo(side * 7.2, headCy + 2.3, side * 9.2, headCy + 0.8);
+            ctx.quadraticCurveTo(side * 7.5, headCy + 3.0, side * 4.2, headCy + 1.1);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Agile arm with red glove + web-shooter cuff
+          drawArm(suitBlue, suitRed);
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillRect(19, -47 + bob, 4, 4);
+          if (isRage) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, -52 + bob, 42 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -6591,6 +7113,54 @@ export class GameRenderer {
         ctx.moveTo(0, -48);
         ctx.lineTo(0, 48);
         ctx.stroke();
+        break;
+      }
+
+      case 'spiderman': {
+        // Radial web backdrop + sharp spider silhouette emblem
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 92, Math.sin(a) * 92);
+          ctx.stroke();
+        }
+        for (const r of [30, 56, 82]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 18, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -22, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#F8FAFC';
+        ctx.lineWidth = 5;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(side * 12, -16);
+          ctx.lineTo(side * 44, -42);
+          ctx.lineTo(side * 66, -18);
+          ctx.moveTo(side * 16, -2);
+          ctx.lineTo(side * 58, -16);
+          ctx.lineTo(side * 76, 12);
+          ctx.moveTo(side * 16, 14);
+          ctx.lineTo(side * 54, 24);
+          ctx.lineTo(side * 66, 56);
+          ctx.moveTo(side * 10, 26);
+          ctx.lineTo(side * 34, 52);
+          ctx.lineTo(side * 28, 76);
+          ctx.stroke();
+        }
         break;
       }
 

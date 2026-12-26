@@ -152,6 +152,11 @@ export const COUNTER_GRAPH: Record<string, CounterTarget[]> = {
     { targetId: 'ryu', reason: 'Counter Nộ phản thẳng tia Granite Blast và lao chém áp sát ngắt tích lực.' },
     { targetId: 'kensei', reason: 'Tại Rừng Ma Thuật & Đỉnh Tuyết tăng +10% toàn chỉ số vượt trội giao tranh tay đôi.' },
   ],
+  spiderman: [
+    { targetId: 'steve', reason: 'Đu tơ vượt tháp Block và Nộ C2 đập vỡ ném thẳng Platform nghiền nát phòng tuyến.' },
+    { targetId: 'boomer', reason: 'Giác Quan Nhện, tốc độ cao và đu tơ né hoàn toàn bom nổ từ xa.' },
+    { targetId: 'doraemon', reason: 'Màng tơ trói buộc và Loạt Tơ Ép Tường phá Block khóa chặt khả năng chạy trốn.' },
+  ],
 };
 
 export function getCounterRelation(attackerId: string, defenderId: string): CounterRelation {

@@ -1,4 +1,5 @@
 import { sanitizeBossDaily } from './bossDaily';
+import { sanitizeTowerDaily } from './towerDaily';
 import { createInitialMissionState, syncMissionPeriods } from './missions';
 import { RANK_BALANCE, TITLES_CATALOG } from './ranks';
 import { sanitizeEquippedCosmetic, sanitizeOwnedCosmetics } from './cosmetics';
@@ -156,6 +157,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     history: [],
   },
   bossDaily: { date: '', count: 0 },
+  towerDaily: { date: '', count: 0 },
   ownedSkins: [],
   equippedSkins: {},
   skinTickets: 1,
@@ -174,6 +176,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   recentMatches: [],
   favoriteCharacters: [],
   showcaseSkins: [],
+  tutorialCompleted: false,
 };
 
 export function sanitizeGameSettings(rawSettings: Partial<GameSettings> | undefined): GameSettings {
@@ -435,6 +438,7 @@ export function loadSaveData(): SaveData {
         return { lastSpinDate, totalSpins, history };
       })(),
       bossDaily: sanitizeBossDaily(parsed.bossDaily),
+      towerDaily: sanitizeTowerDaily(parsed.towerDaily),
       ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
       equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
@@ -527,6 +531,7 @@ export function loadSaveData(): SaveData {
         parsed.showcaseSkins,
         sanitizeOwnedSkins(parsed.ownedSkins)
       ),
+      tutorialCompleted: Boolean(parsed.tutorialCompleted),
     };
   } catch {
     return structuredClone(DEFAULT_SAVE_DATA);

@@ -6,6 +6,14 @@ import {
   evaluateOnlineAchievements,
 } from '../src/game/achievementEvaluator';
 import { mergeBossDaily, sanitizeBossDaily } from '../src/game/bossDaily';
+import {
+  canClimbTowerToday,
+  consumeTowerAttempt,
+  mergeTowerDaily,
+  sanitizeTowerDaily,
+  TOWER_DAILY_LIMIT,
+} from '../src/game/towerDaily';
+import { formatClearTimeMs } from '../src/game/weeklyChallenge';
 import { CHARACTERS } from '../src/game/characters';
 import { trimClipToNearKo } from '../src/game/comboHighlight';
 import {
@@ -33,6 +41,7 @@ import {
 } from '../src/game/shopData';
 import {
   clampSkinBuffValue,
+  computeBestEquippedSkins,
   getDuplicateRefundCoins,
   getGachaCoinCost,
   getResolvedSkinBuffs,
@@ -43,11 +52,13 @@ import {
   SKIN_BY_ID,
 } from '../src/game/skins';
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
+import { TOWER_ENTRY_FEE_COINS } from '../src/game/tower';
 import type {
   ActiveBoostsState,
   CharacterSkinDef,
   ComboHighlightClip,
   BossDailyState,
+  TowerDailyState,
   DailyShopItemId,
   DailyShopState,
   DailyWheelState,
@@ -129,7 +140,10 @@ import {
   verifyPassword,
   getBountyEntries,
   placeBountyOnUser,
+  chargeTowerEntryFee,
   grantTowerClearedReward,
+  getWeeklyChallengeState,
+  submitWeeklyChallengeRun,
 } from './db';
 
 export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing';
@@ -251,6 +265,7 @@ export interface CloudProfileSyncData {
   redeemedCodes: string[];
   dailyWheel: DailyWheelState;
   bossDaily: BossDailyState;
+  towerDaily: TowerDailyState;
   charStats: Record<string, { matches: number; wins: number }>;
   recentMatches: DbUser['recentMatches'];
 }
@@ -287,6 +302,7 @@ interface AckResult {
   skinTickets?: number;
   ownedSkins?: string[];
   equippedSkins?: Record<string, string>;
+  changedCount?: number;
   rankDelta?: number;
   matchId?: string;
   comboClip?: ComboHighlightClip | null;
@@ -473,6 +489,7 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     redeemedCodes: [...user.redeemedCodes],
     dailyWheel: sanitizeDailyWheel(user.dailyWheel),
     bossDaily: sanitizeBossDaily(user.bossDaily),
+    towerDaily: sanitizeTowerDaily(user.towerDaily),
     charStats: { ...user.charStats },
     recentMatches: [...user.recentMatches],
   };
@@ -932,8 +949,13 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       }
     };
 
+    const soleAdminId = getAdminUserId();
     socket.emit('auth:state', {
-      user: { id: user.id, username: user.username },
+      user: {
+        id: user.id,
+        username: user.username,
+        isSoleAdmin: Boolean(soleAdminId && soleAdminId === user.id),
+      },
       cloudProfile: toCloudProfileSyncData(user),
     });
     socket.emit('social:state', buildSocialState(user));
@@ -1774,28 +1796,40 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       });
     });
 
+    socket.on('admin:open_direct', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      const configuredAdminId = getAdminUserId();
+      const socketUid = socketToUserId.get(socket.id);
+      if (!configuredAdminId || !socketUid || socketUid !== configuredAdminId) {
+        ack?.({
+          ok: false,
+          error: 'Chỉ tài khoản Admin duy nhất đã đăng nhập mới có thể mở nhanh menu Admin.',
+        });
+        return;
+      }
+      adminSockets.add(socket.id);
+      ack?.({
+        ok: true,
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
     socket.on('admin:set_admin_user', (payload: unknown, ack?: (res: AckResult) => void) => {
       if (!adminSockets.has(socket.id)) {
         ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
         return;
       }
       const currentAdminId = getAdminUserId();
-      const callerUid = socketToUserId.get(socket.id);
-      if (currentAdminId && callerUid !== currentAdminId) {
-        ack?.({ ok: false, error: 'Chỉ Admin duy nhất hiện tại mới được thay đổi quyền Admin.' });
+      if (currentAdminId) {
+        ack?.({
+          ok: false,
+          error: 'Admin duy nhất đã được khóa vĩnh viễn và không thể thay đổi hoặc gỡ bỏ.',
+        });
         return;
       }
       const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       const nextRaw = typeof p.userId === 'string' ? p.userId.trim() : '';
       if (!nextRaw) {
-        setAdminUserId(null);
-        pushAdminAudit('set_admin', 'none', 'Đã gỡ quyền Admin duy nhất');
-        emitAdminStateToAdmins();
-        ack?.({
-          ok: true,
-          message: 'Đã gỡ chỉ định Admin duy nhất.',
-          ...buildAdminSnapshotPayload(),
-        });
+        ack?.({ ok: false, error: 'Vui lòng chọn một tài khoản hợp lệ để khóa làm Admin duy nhất.' });
         return;
       }
       const targetUser = getUserById(nextRaw);
@@ -1810,11 +1844,15 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           adminSockets.delete(sid);
         }
       }
-      pushAdminAudit('set_admin', targetUser.username, `Chỉ định Admin duy nhất (${targetUser.id})`);
+      // Notify connected sockets immediately so the sole admin shortcut button appears right away.
+      for (const [sid, uid] of socketToUserId.entries()) {
+        io.to(sid).emit('admin:role_update', { isSoleAdmin: uid === targetUser.id });
+      }
+      pushAdminAudit('set_admin', targetUser.username, `Khóa vĩnh viễn Admin duy nhất (${targetUser.id})`);
       emitAdminStateToAdmins();
       ack?.({
         ok: true,
-        message: `Đã thiết lập ${targetUser.username} (${targetUser.id}) làm Admin duy nhất!`,
+        message: `Đã khóa vĩnh viễn ${targetUser.username} (${targetUser.id}) làm Admin duy nhất!`,
         ...buildAdminSnapshotPayload(),
       });
     });
@@ -2823,6 +2861,10 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         // Không cho client hồi lại lượt Boss trong cùng ngày: giữ số lớn hơn.
         me.bossDaily = mergeBossDaily(me.bossDaily, p.bossDaily as Partial<BossDailyState>);
       }
+      if (p.towerDaily && typeof p.towerDaily === 'object') {
+        // Không cho client hồi lại lượt Leo Tháp trong cùng ngày: giữ số lớn hơn.
+        me.towerDaily = mergeTowerDaily(me.towerDaily, p.towerDaily as Partial<TowerDailyState>);
+      }
       if (p.stats && typeof p.stats === 'object') {
         const incomingStats = sanitizeUserStats(
           p.stats as Partial<PlayerStats>,
@@ -3028,6 +3070,92 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         rawDiff === 'easy' || rawDiff === 'hard' || rawDiff === 'expert' ? rawDiff : 'normal';
       const reward = grantTowerClearedReward(me, floor, diff);
       ack?.({ ok: true, reward, cloudProfile: toCloudProfileSyncData(me) });
+    });
+
+    socket.on('tower:pay_entry', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Cần đăng nhập.' });
+        return;
+      }
+      if (!checkSlidingLimit(`tower_pay:${me.id}`, 8, 60000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh, vui lòng thử lại sau.' });
+        return;
+      }
+      if (!canClimbTowerToday(me.towerDaily)) {
+        ack?.({
+          ok: false,
+          error: `Bạn đã hết lượt Leo Tháp hôm nay (${TOWER_DAILY_LIMIT}/${TOWER_DAILY_LIMIT})! Hãy quay lại vào ngày mai.`,
+        });
+        return;
+      }
+      const res = chargeTowerEntryFee(me, TOWER_ENTRY_FEE_COINS);
+      if (!res.ok) {
+        ack?.({
+          ok: false,
+          error: `Bạn không đủ ${TOWER_ENTRY_FEE_COINS.toLocaleString()} Xu phí tham gia Leo Tháp!`,
+        });
+        return;
+      }
+      me.towerDaily = consumeTowerAttempt(me.towerDaily);
+      scheduleSave();
+      ack?.({ ok: true, coins: res.coins, cloudProfile: toCloudProfileSyncData(me) });
+    });
+
+    socket.on('weekly_challenge:get', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!checkSlidingLimit(`weekly_get:${socket.id}`, 35, 60000)) {
+        ack?.({ ok: false, error: 'Tải bảng thử thách tuần quá nhanh.' });
+        return;
+      }
+      const me = getAuthedUser(socket);
+      ack?.({
+        ok: true,
+        state: getWeeklyChallengeState(me?.id),
+      });
+    });
+
+    socket.on('weekly_challenge:submit', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Đăng nhập để lưu kỷ lục lên bảng xếp hạng Thử thách tuần!' });
+        return;
+      }
+      if (!checkSlidingLimit(`weekly_submit:${me.id}`, 10, 60000)) {
+        ack?.({ ok: false, error: 'Gửi kết quả quá nhanh, vui lòng chờ một chút.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const weekKey = typeof p.weekKey === 'string' ? p.weekKey.slice(0, 16) : '';
+      const challengeId = typeof p.challengeId === 'string' ? p.challengeId.slice(0, 48) : '';
+      const charId = typeof p.charId === 'string' ? p.charId.slice(0, 48) : '';
+      const mapId = typeof p.mapId === 'string' ? p.mapId.slice(0, 48) : '';
+      const clearTimeMs = Number(p.clearTimeMs ?? 0);
+      const res = submitWeeklyChallengeRun(me, {
+        weekKey,
+        challengeId,
+        charId,
+        mapId,
+        clearTimeMs,
+      });
+      if (!res.ok) {
+        ack?.({ ok: false, error: res.error });
+        return;
+      }
+      if (res.isNewTop1) {
+        io.emit('social:notice', {
+          type: 'success',
+          text: `${me.username} vừa lập KỶ LỤC MỚI TOP 1 Thử Thách Tuần (${formatClearTimeMs(clearTimeMs)})!`,
+        });
+      }
+      ack?.({
+        ok: true,
+        state: res.state,
+        isNewBest: res.isNewBest,
+        isNewTop1: res.isNewTop1,
+        rewardGranted: res.rewardGranted,
+        reward: res.reward,
+        cloudProfile: toCloudProfileSyncData(me),
+      });
     });
 
     // Mission Vé Gacha Grant + Server-authoritative Skin Gacha & Equip (clamped 1-8%, non-stackable)
@@ -3252,6 +3380,29 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       me.equippedSkins = sanitizeEquippedSkins(me.equippedSkins, me.ownedSkins);
       scheduleSave();
       ack?.({ ok: true, equippedSkins: { ...me.equippedSkins }, cloudProfile: toCloudProfileSyncData(me) });
+    });
+
+    socket.on('skin:equip_best', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Cần đăng nhập để đồng bộ trang bị Skin.' });
+        return;
+      }
+      if (!checkSlidingLimit(`skin_equip:${me.id}`, 30, 60000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const onlyCharId = typeof p.charId === 'string' && p.charId.trim() ? p.charId.trim() : undefined;
+      const result = computeBestEquippedSkins(me.ownedSkins, me.equippedSkins, onlyCharId);
+      me.equippedSkins = result.equipped;
+      scheduleSave();
+      ack?.({
+        ok: true,
+        equippedSkins: { ...me.equippedSkins },
+        changedCount: result.changedCount,
+        cloudProfile: toCloudProfileSyncData(me),
+      });
     });
 
     // Match Verification Token & Validated Solo Bot/Boss/Expert Result Submission

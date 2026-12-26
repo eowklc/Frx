@@ -27,7 +27,7 @@ import {
   computeSlipFactor,
   SharedPhysicsEnv,
 } from './systems/physics';
-import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale } from './shopData';
+import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale, resolveAccessorySynergy } from './shopData';
 import { ComboHighlightRecorder } from './comboHighlight';
 import {
   TOWER_ROUND_TIME_SEC,
@@ -197,6 +197,10 @@ export class GameEngine {
     receivedAt: number;
     grounded: boolean;
   }[] = [];
+  private guestMinionTargets = new Map<
+    string,
+    { x: number; y: number; vx: number; vy: number; receivedAt: number }
+  >();
 
   private fighters: FighterEntity[];
   private zones: GroundZone[] = [];
@@ -308,6 +312,8 @@ export class GameEngine {
   private rafId: number | null = null;
   private destroyed = false;
   private lastTimestamp = 0;
+  private simAccum = 0;
+  private avgFrameDt = 1 / 60;
   private hudEmitAccum = 0;
 
   private comboRecorder = new ComboHighlightRecorder();
@@ -607,7 +613,7 @@ export class GameEngine {
     this.resetStageHazards();
     const isAnyTowerFloor = Boolean((this.config.towerFloor || this.isTowerCoopOnline) && !this.isDemo);
     if (isAnyTowerFloor) {
-      // Every Tower floor lasts 300s (5 minutes)
+      // Every Tower floor lasts 180s (3 minutes)
       this.timeRemaining = TOWER_ROUND_TIME_SEC;
       if (!this.isOnlineGuest) {
         const diffPreset = getTowerDifficultyPreset(
@@ -827,6 +833,10 @@ export class GameEngine {
     let executeDmgPct = 0;
     let skillDmgPct = 0;
     let startingRage = 0;
+    let reviveChargesPerRound = 0;
+    let reviveHpRatio = 0.3;
+    let burstCostReductionPct = 0;
+    let burstDmgMult = 1;
 
     // Resolve single non-stackable character skin & clamp primary buff [1%..15%]
     let resolvedSkin: CharacterSkinDef | null = null;
@@ -842,7 +852,7 @@ export class GameEngine {
         }
       }
     }
-    if (resolvedSkin) {
+    if (resolvedSkin && !this.config.weeklyChallengeFairRules) {
       for (const entry of getResolvedSkinBuffs(resolvedSkin)) {
         const buffVal = entry.value;
         switch (entry.stat) {
@@ -882,7 +892,8 @@ export class GameEngine {
       this.config.accessoryLevels ||
       this.saveData.accessoryLevels ||
       {};
-    for (const accId of accessoryIds) {
+    const effectiveAccessoryIds = this.config.weeklyChallengeFairRules ? [] : accessoryIds;
+    for (const accId of effectiveAccessoryIds) {
       const acc = getAccessoryById(accId);
       if (!acc) continue;
       const lvl = Math.max(1, Math.min(10, Math.floor(Number(levelsMap[accId]) || 1)));
@@ -908,7 +919,33 @@ export class GameEngine {
       if (acc.bonuses.executeDmgPct) executeDmgPct += val(acc.bonuses.executeDmgPct);
       if (acc.bonuses.skillDmgPct) skillDmgPct += val(acc.bonuses.skillDmgPct);
       if (acc.bonuses.startingRage) startingRage += val(acc.bonuses.startingRage);
+      if (acc.bonuses.reviveChargesPerRound) {
+        reviveChargesPerRound += Math.max(1, Math.floor(acc.bonuses.reviveChargesPerRound));
+        reviveHpRatio = Math.max(reviveHpRatio, acc.bonuses.reviveHpRatio || 0.3);
+      }
+      if (acc.bonuses.burstCostReductionPct) {
+        burstCostReductionPct += Math.min(0.55, val(acc.bonuses.burstCostReductionPct));
+        burstDmgMult = Math.min(burstDmgMult, 0.72);
+      }
     }
+    const pairSynergy = resolveAccessorySynergy(effectiveAccessoryIds);
+    if (pairSynergy) {
+      if (pairSynergy.damagePct) dmgMult += pairSynergy.damagePct;
+      if (pairSynergy.defensePct) defMult += pairSynergy.defensePct;
+      if (pairSynergy.hpPct) hpMult += pairSynergy.hpPct;
+      if (pairSynergy.speedPct) spdMult += pairSynergy.speedPct;
+      if (pairSynergy.critRatePct) critAdd += pairSynergy.critRatePct;
+      if (pairSynergy.cooldownReductionPct) cdr -= pairSynergy.cooldownReductionPct;
+      if (pairSynergy.hpRegenPerSec) hpRegenPerSec += pairSynergy.hpRegenPerSec;
+      if (pairSynergy.statusResistPct) resist -= pairSynergy.statusResistPct;
+      if (pairSynergy.reviveHpBonus) reviveHpRatio += pairSynergy.reviveHpBonus;
+      if (pairSynergy.burstCostExtraPct) {
+        burstCostReductionPct = Math.min(0.6, burstCostReductionPct + pairSynergy.burstCostExtraPct);
+        burstDmgMult = Math.max(burstDmgMult, 0.9);
+      }
+    }
+    const burstCostMult = Math.max(0.4, 1 - burstCostReductionPct);
+    reviveHpRatio = Math.max(0.25, Math.min(0.6, reviveHpRatio));
     hpMult = Math.max(0.4, hpMult);
     dmgMult = Math.max(0.4, dmgMult);
     defMult = Math.max(0.3, defMult);
@@ -916,11 +953,12 @@ export class GameEngine {
     jumpMult = Math.max(0.65, jumpMult);
     rageMult = Math.max(0.3, rageMult);
 
-    const rawLevel =
-      this.config.teamFighters?.[index]?.characterLevel ??
-      (index === 0 ? this.config.p1CharacterLevel : this.config.p2CharacterLevel) ??
-      (index === 0 ? this.config.characterLevels?.[def.id] : undefined) ??
-      1;
+    const rawLevel = this.config.weeklyChallengeFairRules
+      ? 1
+      : this.config.teamFighters?.[index]?.characterLevel ??
+        (index === 0 ? this.config.p1CharacterLevel : this.config.p2CharacterLevel) ??
+        (index === 0 ? this.config.characterLevels?.[def.id] : undefined) ??
+        1;
     const charScale = getCharacterLevelScale(rawLevel);
     hpMult *= charScale.hpMult;
     dmgMult *= charScale.dmgMult;
@@ -954,13 +992,19 @@ export class GameEngine {
       critAdd += def.stats.critRate * 0.1;
     }
 
-    // Tower Mode Easy Raid Boss (Floors 5 & 10)
+    // Spider-Man Passive: speed, reflex & balance (lower dash CD, stronger CC resistance)
+    if (def.id === 'spiderman') {
+      dashCdr *= 0.8;
+      resist *= 0.72;
+    }
+
+    // Tower Mode Normal Raid Boss (Floors 5 & 10)
     if (isBossChar && this.config.isTowerEasyBoss) {
-      hpMult *= 0.42;
-      dmgMult *= 0.58;
-      spdMult *= 0.85;
-      cdr *= 1.25;
-      resist = Math.max(resist, 0.9);
+      if (this.config.mode !== 'boss') {
+        hpMult *= RAID_BALANCE.OFFLINE_HP_BY_DIFFICULTY.normal / def.stats.hp;
+        dmgMult *= RAID_BALANCE.OFFLINE_DMG_BY_DIFFICULTY.normal;
+        cdr *= RAID_BALANCE.OFFLINE_CD_BY_DIFFICULTY.normal;
+      }
     }
 
     if (isBossPlayer) {
@@ -1064,6 +1108,18 @@ export class GameEngine {
         ];
     if (isBossChar) rageMult = 0;
     const clampedStartRage = this.config.rageEnabled && !isBossChar ? Math.min(40, Math.round(startingRage)) : 0;
+    const carryRageRaw =
+      team === 0 && (this.config.towerFloor || this.isTowerCoopOnline)
+        ? typeof this.config.startRageByTeamIndex?.[index] === 'number'
+          ? this.config.startRageByTeamIndex[index]
+          : typeof this.config.startRage === 'number'
+            ? this.config.startRage
+            : undefined
+        : undefined;
+    const initRage =
+      this.config.rageEnabled && !isBossChar && typeof carryRageRaw === 'number' && Number.isFinite(carryRageRaw)
+        ? Math.max(clampedStartRage, Math.min(100, Math.round(carryRageRaw * 10) / 10))
+        : clampedStartRage;
 
       const startRatio =
         team === 0 && typeof this.config.startHpRatio === 'number' && Number.isFinite(this.config.startHpRatio)
@@ -1110,7 +1166,7 @@ export class GameEngine {
       executeDmgPct: Math.min(0.45, executeDmgPct),
       skillDmgPct: Math.min(0.35, skillDmgPct),
       startingRage: clampedStartRage,
-      rage: clampedStartRage,
+      rage: initRage,
       isRageActive: false,
       rageRemaining: 0,
       animState: 'idle',
@@ -1332,6 +1388,11 @@ export class GameEngine {
       aceBreathCastId: 0,
       burstUsedThisRound: false,
       burstFxTimer: 0,
+      reviveChargesPerRound,
+      reviveChargesLeft: reviveChargesPerRound,
+      reviveHpRatio,
+      burstCostMult,
+      burstDmgMult,
       jbSlashTimer: 0,
       jbSlamTimer: 0,
       jbSlamTicks: 0,
@@ -1347,6 +1408,17 @@ export class GameEngine {
       jbCounterTimer: 0,
       jbBleedTimer: 0,
       jbBleedDps: 0,
+      spiderWebTrapTimer: 0,
+      spiderWallPinTimer: 0,
+      spiderSwingTimer: 0,
+      spiderSwingAnchorX: 0,
+      spiderSwingAnchorY: 0,
+      spiderBarrageTimer: 0,
+      spiderBuffTimer: 0,
+      spiderMaxTimer: 0,
+      spiderMaxStep: 0,
+      spiderMaxTargetIdx: -1,
+      spiderMaxCastId: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -1373,11 +1445,21 @@ export class GameEngine {
   }
 
   public start(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.serverTickTimer !== null) {
+      clearTimeout(this.serverTickTimer);
+      this.serverTickTimer = null;
+    }
     this.destroyed = false;
+    this.simAccum = 0;
     if (this.isHeadless) {
       this.lastTimestamp = performance.now();
-      // Drift-corrected tick loop: aims at absolute 60Hz deadlines so ticks (and therefore
-      // snapshots) are evenly spaced instead of wobbling like a bare setInterval(16).
+      // Fixed 60Hz tick loop with NO catch-up bursts and NO min-dt inflation,
+      // keeping simulation locked strictly at 1.0x real-time even under heavy Tower load.
+      const FIXED_DT = 1 / 60;
       const TICK_MS = 1000 / 60;
       let nextDeadline = performance.now() + TICK_MS;
       const tick = () => {
@@ -1385,26 +1467,33 @@ export class GameEngine {
         const now = performance.now();
         const rawDt = (now - this.lastTimestamp) / 1000;
         this.lastTimestamp = now;
-        const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0.005, rawDt)) : 0.016;
+        const clampedDt = Number.isFinite(rawDt) ? Math.min(0.033, Math.max(0, rawDt)) : FIXED_DT;
         try {
           if (!this.paused) {
-            this.update(dt);
-            if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
-              this.hostSnapshotAccum += dt;
-              if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
-                this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
-                this.onHostSnapshot(this.exportNetSnapshot());
-              }
+            this.simAccum += clampedDt;
+            let stepped = false;
+            // Strictly max 1 fixed step per server tick so hitches never emit 2x speed bursts
+            if (this.simAccum >= FIXED_DT) {
+              this.update(FIXED_DT);
+              this.simAccum = Math.min(Math.max(0, this.simAccum - FIXED_DT), FIXED_DT * 0.5);
+              stepped = true;
+            }
+            if (stepped && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
+              this.hostSnapshotAccum = 0;
+              this.onHostSnapshot(this.exportNetSnapshot());
             }
           }
         } catch (err) {
           console.error('Server GameEngine tick recovered:', err);
         }
         if (this.destroyed) return;
-        nextDeadline += TICK_MS;
         const after = performance.now();
-        if (nextDeadline < after - TICK_MS * 3) nextDeadline = after + TICK_MS; // fell far behind: resync
-        this.serverTickTimer = setTimeout(tick, Math.max(1, nextDeadline - after));
+        nextDeadline += TICK_MS;
+        if (nextDeadline <= after + 2) {
+          // Never schedule 1ms burst catch-up ticks that make the game feel fast-forwarded
+          nextDeadline = after + TICK_MS;
+        }
+        this.serverTickTimer = setTimeout(tick, Math.max(2, nextDeadline - after));
       };
       this.serverTickTimer = setTimeout(tick, TICK_MS);
       return;
@@ -1417,7 +1506,8 @@ export class GameEngine {
       soundEngine.playMusic(this.isBossFight ? 'boss' : 'battle');
     }
     this.emitHud();
-    this.lastTimestamp = performance.now();
+    this.lastTimestamp = 0;
+    this.avgFrameDt = 1 / 60;
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -1938,7 +2028,12 @@ export class GameEngine {
 
   public setPaused(p: boolean): void {
     this.paused = p;
-    if (p) this.input.clearKeys();
+    if (p) {
+      this.input.clearKeys();
+    } else {
+      this.lastTimestamp = 0;
+      this.simAccum = 0;
+    }
   }
 
   public updateSettings(newSettings: GameSettings): void {
@@ -2130,21 +2225,49 @@ export class GameEngine {
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
     if (document.hidden) {
+      this.lastTimestamp = 0;
+      this.simAccum = 0;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+    if (this.lastTimestamp <= 0) {
       this.lastTimestamp = timestamp;
+      this.simAccum = 0;
       this.rafId = requestAnimationFrame(this.loop);
       return;
     }
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
-    const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0.001, rawDt)) : 0.016;
+    if (!Number.isFinite(rawDt) || rawDt < 0 || rawDt > 0.25) {
+      this.simAccum = 0;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+    const FIXED_DT = 1 / 60;
+    this.avgFrameDt = this.avgFrameDt * 0.9 + Math.min(0.05, Math.max(0.004, rawDt)) * 0.1;
 
     try {
       if (!this.paused) {
-        this.update(dt);
-        if (this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
-          this.hostSnapshotAccum += dt;
-          if (this.pendingNetEvents.length > 0 || this.hostSnapshotAccum >= 0.021) {
-            this.hostSnapshotAccum = Math.max(0, this.hostSnapshotAccum - 1 / 45);
+        if (this.isOnlineGuest) {
+          const dt = Math.min(0.025, Math.max(0.001, rawDt));
+          this.update(dt);
+        } else {
+          // Fixed 60Hz timestep: only step twice on genuine steady ~30fps displays,
+          // never burst 2x speed on momentary hitches at 60Hz+!
+          const maxSteps = this.avgFrameDt > 0.026 ? 2 : 1;
+          const clampedDt = Math.min(maxSteps === 2 ? 0.04 : 0.025, rawDt);
+          this.simAccum += clampedDt;
+          let steps = 0;
+          while (this.simAccum >= FIXED_DT && steps < maxSteps) {
+            this.update(FIXED_DT);
+            this.simAccum -= FIXED_DT;
+            steps += 1;
+          }
+          if (this.simAccum > FIXED_DT) {
+            this.simAccum = maxSteps === 1 ? 0 : FIXED_DT * 0.25;
+          }
+          if (steps > 0 && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
+            this.hostSnapshotAccum = 0;
             this.onHostSnapshot(this.exportNetSnapshot());
           }
         }
@@ -2393,6 +2516,14 @@ export class GameEngine {
         jbVineTargetY: Math.round(f.jbVineTargetY),
         jbTreeTimer: r2(f.jbTreeTimer),
         jbCounterTimer: r2(f.jbCounterTimer),
+        spiderWebTrapTimer: r2(f.spiderWebTrapTimer),
+        spiderWallPinTimer: r2(f.spiderWallPinTimer),
+        spiderSwingTimer: r2(f.spiderSwingTimer),
+        spiderSwingAnchorX: Math.round(f.spiderSwingAnchorX),
+        spiderSwingAnchorY: Math.round(f.spiderSwingAnchorY),
+        spiderBarrageTimer: r2(f.spiderBarrageTimer),
+        spiderBuffTimer: r2(f.spiderBuffTimer),
+        spiderMaxTimer: r2(f.spiderMaxTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2634,6 +2765,16 @@ export class GameEngine {
     if (nf.jbVineTargetY !== undefined) out.jbVineTargetY = nf.jbVineTargetY;
     if (nf.jbTreeTimer) out.jbTreeTimer = nf.jbTreeTimer;
     if (nf.jbCounterTimer) out.jbCounterTimer = nf.jbCounterTimer;
+    if (nf.spiderWebTrapTimer) out.spiderWebTrapTimer = nf.spiderWebTrapTimer;
+    if (nf.spiderWallPinTimer) out.spiderWallPinTimer = nf.spiderWallPinTimer;
+    if (nf.spiderSwingTimer) {
+      out.spiderSwingTimer = nf.spiderSwingTimer;
+      out.spiderSwingAnchorX = nf.spiderSwingAnchorX;
+      out.spiderSwingAnchorY = nf.spiderSwingAnchorY;
+    }
+    if (nf.spiderBarrageTimer) out.spiderBarrageTimer = nf.spiderBarrageTimer;
+    if (nf.spiderBuffTimer) out.spiderBuffTimer = nf.spiderBuffTimer;
+    if (nf.spiderMaxTimer) out.spiderMaxTimer = nf.spiderMaxTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -2749,9 +2890,13 @@ export class GameEngine {
         this.clockOff = null;
       }
       const off = nowPerf / 1000 - snapshot.globalTime;
-      if (this.clockOff === null) this.clockOff = off;
-      else if (off < this.clockOff) this.clockOff += (off - this.clockOff) * 0.3;
-      else this.clockOff += (off - this.clockOff) * 0.02;
+      if (this.clockOff === null || Math.abs(off - this.clockOff) > 0.35) {
+        this.clockOff = off;
+      } else if (off < this.clockOff) {
+        this.clockOff += (off - this.clockOff) * 0.025;
+      } else {
+        this.clockOff += (off - this.clockOff) * 0.012;
+      }
       this.snapBuf.push({
         t: snapshot.globalTime,
         fs: snapshot.fighters.map((n) => ({
@@ -2867,7 +3012,8 @@ export class GameEngine {
           nf.dashCooldown,
           nf.skillCooldowns,
           nf.actionLockTimer,
-          serverStunOrFrozen
+          serverStunOrFrozen,
+          nf.burstFxTimer ?? 0
         );
         keepPredictedActionAnim = actionRec.keepLocalAnim;
 
@@ -2903,6 +3049,11 @@ export class GameEngine {
         } else {
           f.x = reconciled.x;
           f.y = reconciled.y;
+          f.grounded = reconciled.grounded;
+          if (Math.hypot(reconciled.vx - f.vx, reconciled.vy - f.vy) > 65) {
+            f.vx = reconciled.vx;
+            f.vy = reconciled.vy;
+          }
         }
       } else if (dist > 150) {
         f.x = nf.x;
@@ -2926,8 +3077,11 @@ export class GameEngine {
       }
       if (!keepPredictedActionAnim) {
         f.facing = nf.facing;
+        const animChanged = f.animState !== nf.animState;
         f.animState = nf.animState;
-        f.animTime = nf.animTime;
+        if (animChanged || Math.abs(f.animTime - nf.animTime) > 0.12) {
+          f.animTime = nf.animTime;
+        }
         f.actionLockTimer = nf.actionLockTimer;
         f.squashX = nf.squashX;
         f.squashY = nf.squashY;
@@ -3046,6 +3200,14 @@ export class GameEngine {
       f.jbVineTargetY = nf.jbVineTargetY ?? 0;
       f.jbTreeTimer = nf.jbTreeTimer ?? 0;
       f.jbCounterTimer = nf.jbCounterTimer ?? 0;
+      f.spiderWebTrapTimer = nf.spiderWebTrapTimer ?? 0;
+      f.spiderWallPinTimer = nf.spiderWallPinTimer ?? 0;
+      f.spiderSwingTimer = nf.spiderSwingTimer ?? 0;
+      f.spiderSwingAnchorX = nf.spiderSwingAnchorX ?? 0;
+      f.spiderSwingAnchorY = nf.spiderSwingAnchorY ?? 0;
+      f.spiderBarrageTimer = nf.spiderBarrageTimer ?? 0;
+      f.spiderBuffTimer = nf.spiderBuffTimer ?? 0;
+      f.spiderMaxTimer = nf.spiderMaxTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -3138,27 +3300,51 @@ export class GameEngine {
       isUltimate: nz.isUltimate,
     }));
 
-    // Reconstruct minions smoothly
+    // Reconstruct minions smoothly and track velocity for frame-by-frame interpolation
+    const minionNowPerf = performance.now();
     const prevMinionPos = new Map<string, { x: number; y: number }>();
     for (const pm of this.minions) {
       prevMinionPos.set(pm.id, { x: pm.x, y: pm.y });
     }
+    const activeMinionIds = new Set<string>();
     this.minions = snapshot.minions.map((nm) => {
+      activeMinionIds.add(nm.id);
+      const prevTgt = this.guestMinionTargets.get(nm.id);
       const prevM = prevMinionPos.get(nm.id);
-      const mx = prevM && Math.hypot(nm.x - prevM.x, nm.y - prevM.y) < 60
-        ? prevM.x + (nm.x - prevM.x) * 0.65
-        : nm.x;
-      const my = prevM && Math.hypot(nm.x - prevM.x, nm.y - prevM.y) < 60
-        ? prevM.y + (nm.y - prevM.y) * 0.65
-        : nm.y;
+      let mvx = 0;
+      let mvy = 0;
+      if (prevTgt) {
+        const dtSec = Math.max(0.012, Math.min(0.25, (minionNowPerf - prevTgt.receivedAt) / 1000));
+        const dx = nm.x - prevTgt.x;
+        const dy = nm.y - prevTgt.y;
+        if (Math.hypot(dx, dy) < 120) {
+          mvx = dx / dtSec;
+          mvy = dy / dtSec;
+        }
+      }
+      this.guestMinionTargets.set(nm.id, {
+        x: nm.x,
+        y: nm.y,
+        vx: mvx,
+        vy: mvy,
+        receivedAt: minionNowPerf,
+      });
+      const mx =
+        prevM && Math.hypot(nm.x - prevM.x, nm.y - prevM.y) < 90
+          ? prevM.x
+          : nm.x;
+      const my =
+        prevM && Math.hypot(nm.x - prevM.x, nm.y - prevM.y) < 90
+          ? prevM.y
+          : nm.y;
       return {
         id: nm.id,
         ownerIndex: nm.ownerIndex,
         kind: nm.kind,
         x: mx,
         y: my,
-        vx: 0,
-        vy: 0,
+        vx: mvx,
+        vy: mvy,
         hp: nm.hp,
         maxHp: nm.maxHp,
         damage: 0,
@@ -3177,6 +3363,11 @@ export class GameEngine {
         squashY: nm.squashY ?? 1,
       };
     });
+    for (const id of this.guestMinionTargets.keys()) {
+      if (!activeMinionIds.has(id)) {
+        this.guestMinionTargets.delete(id);
+      }
+    }
 
     if (Array.isArray(snapshot.brokenPlatforms) && snapshot.brokenPlatforms.length > 0) {
       this.platformBrokenTimers = snapshot.brokenPlatforms.map((t) => (t > 0.01 ? t : 0));
@@ -3427,7 +3618,11 @@ export class GameEngine {
         if (actionFeedback.sfx === 'dash') soundEngine.playSfx('dash');
         else if (actionFeedback.sfx === 'punch') soundEngine.playSfx('punch');
         else if (actionFeedback.sfx === 'click') soundEngine.playSfx('click');
-        else soundEngine.playSfx('slash');
+        else if (actionFeedback.sfx === 'explosion') {
+          soundEngine.playSfx('explosion');
+          if (this.settings.screenFlash) this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.25);
+          if (this.settings.cameraShake) this.camera.addShake(8);
+        } else soundEngine.playSfx('slash');
       }
 
       // Phase 1: Shared deterministic physics prediction (buffs, weather slip, gravityScale, platforms, vines, walls, fly, rolling)
@@ -3440,7 +3635,7 @@ export class GameEngine {
       );
     }
 
-    const posAlpha = 1 - Math.exp(-38 * dt);
+    const posAlpha = 1 - Math.exp(-44 * dt);
     const maxExtrap = this.netcode.getMaxExtrapSec();
     // Adaptive jitter buffer delay based on actual arrival interval & jitter
     const interpDelay = this.netcode.getInterpDelaySec();
@@ -3468,7 +3663,7 @@ export class GameEngine {
         }
       }
     }
-    const smoothA = 1 - Math.exp(-36 * dt);
+    const smoothA = 1 - Math.exp(-44 * dt);
     // Exponentially damped extrapolation factor avoids overshoot/snap when buffer briefly dries up
     const dampedExtrapT = beyondLast > 0 ? (1 - Math.exp(-8.5 * beyondLast)) / 8.5 : 0;
     for (let i = 0; i < this.fighters.length; i++) {
@@ -3567,6 +3762,19 @@ export class GameEngine {
     }
 
     for (const m of this.minions) {
+      const mTgt = this.guestMinionTargets.get(m.id);
+      if (mTgt) {
+        const mExtrap = Math.min(0.05, Math.max(0, (nowPerf - mTgt.receivedAt) / 1000));
+        const tx = Math.max(24, Math.min(this.map.worldWidth - 24, mTgt.x + mTgt.vx * mExtrap));
+        const ty = Math.min(this.map.groundY, mTgt.y + mTgt.vy * mExtrap);
+        if (Math.hypot(tx - m.x, ty - m.y) > 95) {
+          m.x = tx;
+          m.y = ty;
+        } else {
+          m.x += (tx - m.x) * posAlpha;
+          m.y += (ty - m.y) * posAlpha;
+        }
+      }
       m.hitFlashTimer = Math.max(0, (m.hitFlashTimer ?? 0) - dt);
       const sqX = m.squashX ?? 1;
       const sqY = m.squashY ?? 1;
@@ -3775,7 +3983,7 @@ export class GameEngine {
       this.updateFighter(dt, f, targetOpp, inp);
     }
 
-    // Tower Monster spawning: spawn next batch ONLY when all living monsters are cleared OR after 15 seconds
+    // Tower Monster spawning: spawn next batch ONLY when all living monsters are cleared OR after 5 seconds
     if (this.isTowerMonsterFloor && !this.isOnlineGuest && !this.isMatchOver && this.roundEndTimer <= 0 && this.roundIntroTimer <= 0) {
       const aliveMonsters = this.getTeamAliveCount(1);
       if (this.towerSpawnedCount < this.towerTotalMonsters) {
@@ -4247,14 +4455,16 @@ export class GameEngine {
       }
     }
 
-    // Universal Passive Regen (30 HP/s for players in Boss/Raid fights, 15 HP/s for Boss, 1 HP/s otherwise, + hpRegenPerSec)
+    // Universal Passive Regen: 6 HP/s for all playable characters (Spider-Man 10 HP/s, Rage C1 14 HP/s; Raid Boss 15 HP/s)
     if (f.hp > 0 && !f.isDowned && f.hp < f.maxHp && f.timeStopTimer <= 0) {
       const baseRegen =
         f.def.id === RAID_BOSS_ID
           ? 15
-          : this.isBossFight && f.team === 0
-            ? 30
-            : 1;
+          : f.def.id === 'spiderman'
+            ? f.spiderBuffTimer > 0
+              ? 14
+              : 10
+            : 6;
       this.applyHeal(f, dt * (baseRegen + f.hpRegenPerSec) * (f.regenBoostMult || 1));
     }
 
@@ -5051,6 +5261,105 @@ export class GameEngine {
     if (f.jbSlashTimer > 0) f.jbSlashTimer = Math.max(0, f.jbSlashTimer - dt);
     if (f.jbVineTimer > 0) f.jbVineTimer = Math.max(0, f.jbVineTimer - dt);
     if (f.jbCounterTimer > 0) f.jbCounterTimer = Math.max(0, f.jbCounterTimer - dt);
+    if (f.spiderWebTrapTimer > 0) f.spiderWebTrapTimer = Math.max(0, f.spiderWebTrapTimer - dt);
+    if (f.spiderWallPinTimer > 0) {
+      f.spiderWallPinTimer = Math.max(0, f.spiderWallPinTimer - dt);
+      // Keep victim pinned tightly against nearest arena wall while webbed!
+      const pinWallX = f.x < this.map.worldWidth * 0.5 ? 58 : this.map.worldWidth - 58;
+      f.x = pinWallX;
+      f.vx = 0;
+      f.vy = Math.min(f.vy, 0);
+    }
+    if (f.spiderSwingTimer > 0) {
+      f.spiderSwingTimer = Math.max(0, f.spiderSwingTimer - dt);
+      // Graceful pendulum lift & silk trail during active C2 web swing
+      if (f.def.id === 'spiderman' && !f.grounded && Math.abs(f.vx) > 350 && f.spiderSwingTimer > 0.1) {
+        f.vy -= 520 * dt;
+        if (this.settings.combatEffects && Math.random() < 0.55) {
+          const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+          this.pool.spawnParticle(
+            f.x - f.facing * 12 + (Math.random() - 0.5) * 14,
+            f.y - 46 + (Math.random() - 0.5) * 18,
+            -f.vx * 0.12,
+            (Math.random() - 0.5) * 40,
+            isVenom ? 4.5 : 3.2,
+            isVenom ? '#C084FC' : '#F8FAFC',
+            0.22,
+            'spark',
+            0
+          );
+        }
+      }
+    }
+    if (f.spiderBarrageTimer > 0) f.spiderBarrageTimer = Math.max(0, f.spiderBarrageTimer - dt);
+    if (f.spiderBuffTimer > 0) f.spiderBuffTimer = Math.max(0, f.spiderBuffTimer - dt);
+
+    // Spider-Man Rage C3: Lưới Tơ Liên Hoàn (Maximum Spider) 5-hit web-dash blitz + slam explosion!
+    if (f.spiderMaxTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.spiderMaxTimer = Math.max(0, f.spiderMaxTimer - dt);
+      const target = this.fighters[f.spiderMaxTargetIdx] || this.getNearestEnemy(f);
+      const elapsed = 1.05 - f.spiderMaxTimer;
+      const step = Math.min(5, Math.floor(elapsed / 0.17) + 1);
+      if (step > f.spiderMaxStep) {
+        f.spiderMaxStep = step;
+        const dmgScale = f.baseDamage / 48;
+        const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+        const fxCol = isVenom ? '#C084FC' : '#EF4444';
+        if (target && target.hp > 0) {
+          const isFinal = step === 5;
+          const side = step % 2 === 0 ? 1 : -1;
+          f.x = Math.max(58, Math.min(this.map.worldWidth - 58, target.x + side * (isFinal ? 48 : 58)));
+          f.y = isFinal ? target.y : Math.max(120, target.y - (step % 3) * 32);
+          f.facing = target.x >= f.x ? 1 : -1;
+          this.playSfx(isFinal ? 'explosion' : 'slash');
+          this.triggerShake(isFinal ? 13 : 5, isFinal ? 0.28 : 0.12);
+          this.pool.spawnBurst(
+            target.x,
+            target.y - 46,
+            isFinal ? 26 : 9,
+            isFinal ? fxCol : '#F8FAFC',
+            80,
+            isFinal ? 310 : 200,
+            3,
+            isFinal ? 8 : 6,
+            isFinal ? 0.45 : 0.24,
+            this.settings.graphicsQuality,
+            isFinal ? 'shard' : 'spark',
+            120
+          );
+          this.applyDamage(
+            f,
+            target,
+            (isFinal ? 52 : 24) * dmgScale,
+            'spider_web_pin',
+            'physical',
+            f.facing * (isFinal ? 360 : 60),
+            isFinal ? -280 : -60,
+            isFinal,
+            isFinal ? 1.5 : 0.35,
+            true,
+            isFinal,
+            f.spiderMaxCastId || ++this.skillCastSeq
+          );
+          if (isFinal) {
+            target.spiderWebTrapTimer = Math.max(target.spiderWebTrapTimer, 1.5);
+            target.slowTimer = Math.max(target.slowTimer, 2.0);
+            this.pool.spawnFloatingText(
+              target.x,
+              target.y - 122,
+              isVenom ? 'VENOM MAX! PHÁ BLOCK!' : 'MAXIMUM SPIDER! CHOÁNG 1.5s!',
+              fxCol,
+              true,
+              1.28
+            );
+          }
+        }
+      }
+      if (f.spiderMaxTimer <= 0) {
+        f.spiderMaxStep = 0;
+        f.spiderMaxTargetIdx = -1;
+      }
+    }
     if (f.jbBleedTimer > 0 && f.hp > 0) {
       f.jbBleedTimer = Math.max(0, f.jbBleedTimer - dt);
       f.hp = Math.max(1, f.hp - f.jbBleedDps * dt);
@@ -5399,18 +5708,23 @@ export class GameEngine {
     // BảoC Rolling Attack
     if (f.rollingTimer > 0) {
       f.rollingTimer -= dt;
-      f.vx = f.facing * (f.isRageActive ? 740 : 610);
+      const isTowerMonsterRoll = this.isTowerMonsterFloor && f.team === 1;
+      f.vx = f.facing * (f.isRageActive ? 740 : 610) * (isTowerMonsterRoll ? 0.5 : 1);
       if (Math.random() < 0.5 && this.settings.combatEffects) {
         this.pool.spawnParticle(f.x, f.y - 16, -f.vx * 0.2, -40, 8, f.isRageActive ? '#EF4444' : '#F97316', 0.3, 'smoke');
       }
     }
 
-    // Burst (custom keybind 'burst' for P1 & P2 & Online — unlimited uses for 50% Rage, 100 dmg + 3s stun!)
+    // Burst (custom keybind 'burst' for P1 & P2 & Online — reduced cost with Đai Phá Thế!)
+    const burstRageCost = f.isRageActive
+      ? Math.max(10, Math.round(25 * (f.burstCostMult || 1)))
+      : Math.max(15, Math.round(50 * (f.burstCostMult || 1)));
+    const canAffordBurst = f.rage >= burstRageCost;
     if (
       f.hp > 0 &&
       f.def.id !== RAID_BOSS_ID &&
       !(this.isTowerMonsterFloor && f.team === 1) &&
-      f.rage >= 50 &&
+      canAffordBurst &&
       inp.justPressed.burst
     ) {
       this.triggerBurst(f);
@@ -6368,9 +6682,10 @@ export class GameEngine {
       f.actionLockTimer = 0;
       f.milkCharge = 0;
       f.activeHitbox.active = false;
+      const isTowerMonsterDash = this.isTowerMonsterFloor && f.team === 1;
       const isExpertBossDash =
         f.def.id === RAID_BOSS_ID && !this.isRaidCoop && this.config.botDifficulty === 'expert';
-      f.vx = f.facing * 760 * (isExpertBossDash ? RAID_BALANCE.EXPERT_BOSS_BUFF_MULT : 1);
+      f.vx = f.facing * (isTowerMonsterDash ? 380 : 760) * (isExpertBossDash ? RAID_BALANCE.EXPERT_BOSS_BUFF_MULT : 1);
       f.vy = Math.min(f.vy, 0);
       f.squashX = 1.25;
       f.squashY = 0.82;
@@ -6407,6 +6722,8 @@ export class GameEngine {
       !f.isBlocking &&
       f.rollingTimer <= 0;
     if (canCastSkill) {
+      const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      let castSkill = false;
       if (
         f.def.id !== 'bo_chien_binh' &&
         f.def.id !== 'ryu' &&
@@ -6415,7 +6732,8 @@ export class GameEngine {
         inp.justPressed.skill1 &&
         f.skillCooldowns[0] <= 0
       ) {
-        this.executeSkill(f, opp, 0);
+        this.executeSkill(f, opp, 0, moveDir);
+        castSkill = true;
       } else if (
         !bananaGreenLocked &&
         !bananaRageC2Locked &&
@@ -6423,9 +6741,14 @@ export class GameEngine {
         inp.justPressed.skill2 &&
         f.skillCooldowns[1] <= 0
       ) {
-        this.executeSkill(f, opp, 1);
+        this.executeSkill(f, opp, 1, moveDir);
+        castSkill = true;
       } else if (!ryuLocks[2] && !hakariLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
-        this.executeSkill(f, opp, 2);
+        this.executeSkill(f, opp, 2, moveDir);
+        castSkill = true;
+      }
+      if (castSkill && this.isTowerMonsterFloor && f.team === 1 && Math.abs(f.vx) > 260) {
+        f.vx *= 0.5;
       }
     }
 
@@ -6526,6 +6849,18 @@ export class GameEngine {
           break;
         }
       }
+    }
+
+    // Cap Tower monster self-movement horizontal bursts (never cap player knockback!)
+    if (
+      this.isTowerMonsterFloor &&
+      f.team === 1 &&
+      f.stunTimer <= 0 &&
+      f.hitFlashTimer <= 0 &&
+      f.juggleHitsTaken === 0 &&
+      Math.abs(f.vx) > 380
+    ) {
+      f.vx = Math.sign(f.vx) * 380;
     }
 
     const prevY = f.y;
@@ -6949,7 +7284,7 @@ export class GameEngine {
     this.pool.spawnFloatingText(f.x, f.y - 110, 'BEAM SỮA! (KHÓA 3 CHIÊU 5s)', '#38BDF8', true, 1.25);
   }
 
-  private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2): void {
+  private executeSkill(f: FighterEntity, opp: FighterEntity, slot: 0 | 1 | 2, moveDir = 0): void {
     if (f.def.id === 'gojo' && f.isRageActive && f.rageRemaining > 5.0) {
       return;
     }
@@ -7012,7 +7347,7 @@ export class GameEngine {
 
     f.skillCooldowns[slot] = f.skillMaxCooldowns[slot];
     f.skillsUsed += 1;
-    this.dispatchCharacterSkill(f, opp, f.def.id, slot, 1.0, ++this.skillCastSeq);
+    this.dispatchCharacterSkill(f, opp, f.def.id, slot, 1.0, ++this.skillCastSeq, moveDir);
   }
 
   private dispatchCharacterSkill(
@@ -7021,13 +7356,17 @@ export class GameEngine {
     charId: string,
     slot: 0 | 1 | 2,
     extraMult: number,
-    castId: number
+    castId: number,
+    moveDir = 0
   ): void {
     const rage = f.isRageActive;
     const skill = getCharacterById(charId).skills[slot];
     const dmg = skill.damage * extraMult * (rage ? 1.25 : 1.0) * (f.baseDamage / 45);
+    const inputFacing: 1 | -1 =
+      moveDir !== 0 ? (moveDir > 0 ? 1 : -1) : Math.abs(f.vx) > 25 ? (f.vx >= 0 ? 1 : -1) : f.facing;
     const dirToOpp: 1 | -1 = opp.x >= f.x ? 1 : -1;
-    f.facing = dirToOpp;
+    const keepMoveFacing = charId === 'spiderman' && slot === 1 && !rage;
+    f.facing = keepMoveFacing ? inputFacing : dirToOpp;
 
     // Play a unique synthesized sound signature for every single skill cast (and sync online).
     this.playSfx(`skill:${skill.id}:${skill.element}:${rage ? '1' : '0'}`);
@@ -10386,6 +10725,249 @@ export class GameEngine {
         }
         break;
       }
+
+      case 'spiderman': {
+        const isRage = f.isRageActive;
+        const isVenom = f.skinDef?.id === 'skin_spiderman_venom';
+        const webColor = isVenom ? '#A855F7' : '#F8FAFC';
+        const dmgScale = f.baseDamage / 48;
+        const castId = ++this.skillCastSeq;
+        const nearestEnemy = this.getNearestEnemy(f);
+        if (!(slot === 1 && !isRage) && nearestEnemy && nearestEnemy.hp > 0) {
+          f.facing = nearestEnemy.x >= f.x ? 1 : -1;
+        }
+        if (slot === 0) {
+          if (isRage) {
+            // Rage C1: 4s buff — 14 HP/s regen, +32% speed, +28% damage!
+            f.skillCooldowns[0] = 7.5 * f.cdrFactor;
+            f.spiderBuffTimer = 4.0;
+            f.actionLockTimer = 0.16;
+            this.playSfx('rage');
+            this.triggerShake(6, 0.18);
+            this.pool.spawnBurst(
+              f.x,
+              f.y - 48,
+              18,
+              isVenom ? '#A855F7' : '#EF4444',
+              80,
+              250,
+              4,
+              8,
+              0.42,
+              this.settings.graphicsQuality,
+              'spark',
+              -30
+            );
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 118,
+              'CƯỜNG HÓA NHỆN (14 HP/s · +TỐC · +SỨC MẠNH · 4s)!',
+              isVenom ? '#C084FC' : '#F87171',
+              true,
+              1.18
+            );
+          } else {
+            // Normal C1: Shoot web glob that creates a web cocoon around enemy (stun + rooted!)
+            f.skillCooldowns[0] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.24;
+            this.playSfx('dash');
+            const dir = nearestEnemy ? Math.atan2(nearestEnemy.y - 44 - (f.y - 50), nearestEnemy.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+            const spd = 880;
+            this.pool.spawnProjectile({
+              id: this.nextUid('sp_web'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'physical',
+              x: f.x + f.facing * 24,
+              y: f.y - 50,
+              vx: Math.cos(dir) * spd,
+              vy: Math.sin(dir) * spd,
+              radius: 17,
+              damage: skill.damage * dmgScale,
+              knockbackX: f.facing * 90,
+              knockbackY: -60,
+              life: 1.2,
+              maxLife: 1.2,
+              color: webColor,
+              kind: 'spider_web_shot',
+              gravity: 35,
+              bounces: 0,
+              piercing: false,
+              stunDuration: 1.85,
+              angle: 0,
+            });
+            this.pool.spawnFloatingText(f.x, f.y - 104, 'MÀNG TƠ TRÓI BUỘC!', webColor, true, 1.08);
+          }
+        } else if (slot === 1) {
+          if (isRage) {
+            // Rage C2: Smash nearest platform & hurl it into enemy!
+            f.skillCooldowns[1] = 7.0 * f.cdrFactor;
+            f.actionLockTimer = 0.34;
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let pi = 0; pi < this.map.platforms.length; pi++) {
+              if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+              const plat = this.map.platforms[pi];
+              const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+              const d = Math.hypot(px - f.x, plat.y - (f.y - 80));
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = pi;
+              }
+            }
+            if (bestIdx >= 0) {
+              const plat = this.map.platforms[bestIdx];
+              const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+              this.platformBrokenTimers[bestIdx] = 10;
+              f.platformsBroken += 1;
+              f.spiderSwingTimer = 0.28;
+              f.spiderSwingAnchorX = px;
+              f.spiderSwingAnchorY = plat.y;
+              this.pool.spawnBurst(px, plat.y, 16, '#94A3B8', 80, 260, 4, 8, 0.4, this.settings.graphicsQuality, 'smoke', 120);
+            }
+            const throwX = f.x + f.facing * 44;
+            const throwY = f.y - 120;
+            const tx = nearestEnemy ? nearestEnemy.x : f.x + f.facing * 320;
+            const ty = nearestEnemy ? nearestEnemy.y - 46 : f.y - 46;
+            const dx = tx - throwX;
+            const dy = ty - throwY;
+            const dist = Math.max(16, Math.hypot(dx, dy));
+            const spd = 880;
+            this.playSfx('heavy');
+            this.triggerShake(9, 0.22);
+            this.pool.spawnProjectile({
+              id: this.nextUid('sp_plat'),
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'physical',
+              x: throwX,
+              y: throwY,
+              vx: (dx / dist) * spd,
+              vy: (dy / dist) * spd - 55,
+              radius: 44,
+              damage: 128 * dmgScale,
+              knockbackX: Math.sign(dx || f.facing) * 480,
+              knockbackY: -310,
+              life: 1.6,
+              maxLife: 1.6,
+              color: isVenom ? '#A855F7' : '#DC2626',
+              kind: 'goku_platform',
+              gravity: 210,
+              bounces: 0,
+              piercing: false,
+              guardBreak: true,
+              stunDuration: 1.15,
+              explodeRadius: 125,
+              breaksPlatforms: true,
+              angle: 0,
+            });
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 122,
+              bestIdx >= 0 ? 'ĐẬP VỠ & NÉM PLATFORM!' : 'NÉM ĐÁ TƠ NHỆN!',
+              isVenom ? '#C084FC' : '#F87171',
+              true,
+              1.22
+            );
+          } else {
+            // Normal C2: Web swing in the exact direction Spider-Man is moving/facing!
+            f.skillCooldowns[1] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.2;
+            const swingDir: 1 | -1 = inputFacing;
+            f.facing = swingDir;
+            f.spiderSwingTimer = 0.52;
+            f.spiderSwingAnchorX = Math.max(80, Math.min(this.map.worldWidth - 80, f.x + swingDir * 280));
+            f.spiderSwingAnchorY = Math.max(48, f.y - 290);
+            f.vx = swingDir * 860;
+            f.vy = -440;
+            f.grounded = false;
+            f.invulnTimer = Math.max(f.invulnTimer, 0.26);
+            this.playSfx('dash');
+            f.activeHitbox = {
+              active: true,
+              offsetX: swingDir * 36,
+              offsetY: -44,
+              w: 96,
+              h: 82,
+              damage: skill.damage * dmgScale,
+              knockbackX: swingDir * 240,
+              knockbackY: -180,
+              isLauncher: false,
+              isHeavy: false,
+              skillId: skill.id,
+              element: 'physical',
+              hitDelivered: false,
+              stunDuration: 0.45,
+              guardBreak: false,
+              castId,
+            };
+            this.pool.spawnBurst(f.x, f.y - 44, 10, webColor, 60, 180, 3, 6, 0.28, this.settings.graphicsQuality, 'spark', 0);
+            this.pool.spawnFloatingText(f.x, f.y - 108, 'ĐU TƠ XUNG KÍCH!', '#60A5FA', true, 1.12);
+          }
+        } else {
+          if (isRage) {
+            // Rage C3: Maximum Spider — 5-hit zig-zag web barrage + slam explosion!
+            f.skillCooldowns[2] = 8.5 * f.cdrFactor;
+            f.spiderMaxTimer = 1.05;
+            f.spiderMaxStep = 0;
+            f.spiderMaxTargetIdx = nearestEnemy ? nearestEnemy.index : -1;
+            f.spiderMaxCastId = castId;
+            f.actionLockTimer = 1.05;
+            f.invulnTimer = Math.max(f.invulnTimer, 1.05);
+            this.playSfx('rage');
+            this.triggerShake(8, 0.2);
+            this.pool.spawnFloatingText(
+              f.x,
+              f.y - 122,
+              isVenom ? 'LƯỚI CỘNG SINH LIÊN HOÀN!' : 'LƯỚI TƠ LIÊN HOÀN!',
+              isVenom ? '#C084FC' : '#EF4444',
+              true,
+              1.26
+            );
+          } else {
+            // Normal C3: Volley of webs that knocks enemy back and pins them to the wall (guard break + stun!)
+            f.skillCooldowns[2] = skill.cooldown * f.cdrFactor;
+            f.actionLockTimer = 0.32;
+            f.spiderBarrageTimer = 0.42;
+            this.playSfx('heavy');
+            this.triggerShake(7, 0.16);
+            const baseAngle = nearestEnemy ? Math.atan2(nearestEnemy.y - 44 - (f.y - 48), nearestEnemy.x - f.x) : f.facing === 1 ? 0 : Math.PI;
+            for (let i = -2; i <= 2; i++) {
+              const ang = baseAngle + i * 0.08;
+              const spd = 940;
+              this.pool.spawnProjectile({
+                id: this.nextUid('sp_bar'),
+                ownerIndex: f.index,
+                skillId: skill.id,
+                castId,
+                element: 'physical',
+                x: f.x + f.facing * 26,
+                y: f.y - 48 + i * 6,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                radius: 14,
+                damage: (skill.damage * dmgScale) / 2.6,
+                knockbackX: f.facing * 860,
+                knockbackY: -120,
+                life: 1.0,
+                maxLife: 1.0,
+                color: webColor,
+                kind: 'spider_barrage_web',
+                gravity: 0,
+                bounces: 0,
+                piercing: false,
+                guardBreak: true,
+                stunDuration: 1.75,
+                angle: ang,
+              });
+            }
+            this.pool.spawnFloatingText(f.x, f.y - 114, 'LOẠT TƠ ÉP TƯỜNG! (PHÁ BLOCK)', '#EF4444', true, 1.16);
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -10645,7 +11227,30 @@ export class GameEngine {
   }
 
   private triggerBurst(f: FighterEntity): void {
-    f.rage = Math.max(0, f.rage - 50);
+    const costMult = f.burstCostMult || 1;
+    const burstDmg = Math.max(30, Math.round(100 * (f.burstDmgMult || 1)));
+    if (f.isRageActive) {
+      const maxRageDur = f.def.id === 'sukuna' ? 8.5 : 10;
+      f.rageRemaining = Math.max(0, f.rageRemaining - maxRageDur * 0.25 * costMult);
+      f.rage = Math.max(0, (f.rageRemaining / maxRageDur) * 100);
+      if (f.rageRemaining <= 0) {
+        f.isRageActive = false;
+        f.rage = 0;
+        f.bananaBunchActive = false;
+        f.bananaBunchDepleted = false;
+        f.bananaPeelArmorTimer = 0;
+        if (f.def.id === 'gojo') {
+          for (const enemy of this.getEnemies(f, false)) {
+            if (enemy.def.id !== 'steve') enemy.stunTimer = 0;
+          }
+          for (const m of this.minions) {
+            if (this.isEnemyMinion(f, m)) m.stunTimer = 0;
+          }
+        }
+      }
+    } else {
+      f.rage = Math.max(0, f.rage - Math.max(15, Math.round(50 * costMult)));
+    }
     f.burstFxTimer = 0.55;
     f.stunTimer = 0;
     f.freezeTimer = 0;
@@ -10659,16 +11264,16 @@ export class GameEngine {
     this.triggerShake(13, 0.32);
     this.triggerFlash('#38BDF8', 0.22);
     this.pool.spawnBurst(f.x, f.y - 48, 32, '#38BDF8', 150, 440, 4, 10, 0.48, this.settings.graphicsQuality, 'spark', 0);
-    this.pool.spawnFloatingText(f.x, f.y - 126, 'BURST! 100 DMG · CHOÁNG 3s!', '#38BDF8', true, 1.32);
+    this.pool.spawnFloatingText(f.x, f.y - 126, `BURST! ${burstDmg} DMG · CHOÁNG 3s!`, '#38BDF8', true, 1.32);
     const castId = ++this.skillCastSeq;
     for (const e of this.getEnemies(f, true)) {
       const dist = Math.hypot(e.x - f.x, e.y - f.y);
       if (e.hp > 0 && dist <= 310) {
-        // Pure stun (3s) + 100 DMG with ZERO knockback per spec
+        // Pure stun (3s) + scaled DMG with ZERO knockback per spec
         this.applyDamage(
           f,
           e,
-          100,
+          burstDmg,
           'burst',
           'physical',
           0,
@@ -11664,8 +12269,24 @@ export class GameEngine {
 
     let dmg = rawDamage;
     if (attacker) {
-      if (attacker.def.id === 'sukuna' || attacker.def.id === 'gojo' || attacker.def.id === 'glacius') {
+      if (
+        attacker.def.id === 'sukuna' ||
+        attacker.def.id === 'gojo' ||
+        attacker.def.id === 'glacius' ||
+        attacker.def.id === 'spiderman'
+      ) {
         dmg *= 1.5;
+      } else if (attacker.def.id === 'jungle_boy') {
+        dmg *= 1.2;
+      } else if (
+        attacker.def.id === 'xi_beo' ||
+        attacker.def.id === 'megumi' ||
+        attacker.def.id === 'goat'
+      ) {
+        dmg *= 1.3;
+      }
+      if (attacker.spiderBuffTimer > 0) {
+        dmg *= 1.28;
       }
       if (attacker.def.id === 'goku') {
         const missingRatio = Math.max(0, 1 - attacker.hp / Math.max(1, attacker.maxHp));
@@ -11678,6 +12299,9 @@ export class GameEngine {
       if (attacker.chiliTimer > 0) dmg *= 1.15;
       if (attacker.executeDmgPct > 0 && m.hp / Math.max(1, m.maxHp) <= 0.45) {
         dmg *= 1 + attacker.executeDmgPct;
+      }
+      if (this.isTowerMonsterFloor && attacker.team === 1) {
+        dmg *= 1.5; // Tower monsters deal 1.5x damage
       }
     }
 
@@ -11780,6 +12404,22 @@ export class GameEngine {
       Math.random() < 0.7
     ) {
       this.pool.spawnFloatingText(defender.x, defender.y - 96, 'MISS! (TÀNG HÌNH)', '#38BDF8', false, 1.05);
+      this.playSfx('dash');
+      return;
+    }
+
+    // 0.5 Spider-Man Passive: Spider-Sense Reflex Dodge (10% vs non-guard-break hits when free to move)
+    if (
+      defender.def.id === 'spiderman' &&
+      !guardBreak &&
+      !defender.isBlocking &&
+      defender.stunTimer <= 0 &&
+      defender.freezeTimer <= 0 &&
+      defender.rootTimer <= 0 &&
+      attacker.index !== defender.index &&
+      Math.random() < 0.1
+    ) {
+      this.pool.spawnFloatingText(defender.x, defender.y - 102, 'GIÁC QUAN NHỆN! NÉ!', '#F8FAFC', false, 1.0);
       this.playSfx('dash');
       return;
     }
@@ -12032,8 +12672,24 @@ export class GameEngine {
 
     // 4. Calculate Multipliers (Passives, Counter Matchup, Rage, Weather, Combo Scaling)
     let dmg = rawDamage;
-    if (attacker.def.id === 'sukuna' || attacker.def.id === 'gojo' || attacker.def.id === 'glacius') {
+    if (
+      attacker.def.id === 'sukuna' ||
+      attacker.def.id === 'gojo' ||
+      attacker.def.id === 'glacius' ||
+      attacker.def.id === 'spiderman'
+    ) {
       dmg *= 1.5;
+    } else if (attacker.def.id === 'jungle_boy') {
+      dmg *= 1.2;
+    } else if (
+      attacker.def.id === 'xi_beo' ||
+      attacker.def.id === 'megumi' ||
+      attacker.def.id === 'goat'
+    ) {
+      dmg *= 1.3;
+    }
+    if (attacker.spiderBuffTimer > 0) {
+      dmg *= 1.28;
     }
     const counter = getCounterRelation(attacker.def.id, defender.def.id);
     dmg *= counter.damageMultiplier;
@@ -12101,6 +12757,9 @@ export class GameEngine {
     if (attacker.chiliTimer > 0) dmg *= 1.15;
     if (attacker.bossWeakenTimer > 0) dmg *= 0.82; // Hư Không Ăn Mòn (-18% sát thương gây ra)
     if (attacker.bossSlayerTimer > 0) dmg *= 1.35; // Cuồng Chiến Diệt Boss (+35% sát thương)
+    if (this.isTowerMonsterFloor && attacker.team === 1) {
+      dmg *= 1.5; // Tower monsters deal 1.5x damage
+    }
 
     // Weather Element Multiplier
     dmg *= getElementWeatherMultiplier(element, this.weather, this.config.weatherEffectsEnabled);
@@ -12311,6 +12970,31 @@ export class GameEngine {
           }
         }
       }
+      // Accessory: Bùa Hộ Mệnh (2nd life in the same round at 30% max HP + brief invulnerability!)
+      if (defender.hp <= 0 && !defender.isDowned && defender.reviveChargesLeft > 0) {
+        defender.reviveChargesLeft -= 1;
+        const revPct = Math.max(0.25, Math.min(0.6, defender.reviveHpRatio || 0.3));
+        defender.hp = Math.max(1, Math.round(defender.maxHp * revPct));
+        defender.delayedHp = defender.hp;
+        defender.stunTimer = 0;
+        defender.freezeTimer = 0;
+        defender.rootTimer = 0;
+        defender.sleepTimer = 0;
+        defender.actionLockTimer = 0;
+        defender.invulnTimer = Math.max(defender.invulnTimer, 1.15);
+        this.playSfx('heal');
+        this.triggerShake(10, 0.25);
+        this.triggerFlash('#FDE047', 0.25);
+        this.pool.spawnBurst(defender.x, defender.y - 46, 28, '#FDE047', 90, 320, 4, 9, 0.55, this.settings.graphicsQuality, 'spark', -40);
+        this.pool.spawnFloatingText(
+          defender.x,
+          defender.y - 124,
+          `BÙA HỘ MỆNH! HỒI SINH (${Math.round(revPct * 100)}% HP)!`,
+          '#FDE047',
+          true,
+          1.3
+        );
+      }
       if (this.isRaidCoop && defender.team === 0 && defender.hp <= 0 && !defender.isDowned) {
         const otherStanding = this.fighters.some((o) => o.team === 0 && o.index !== defender.index && o.hp > 0 && !o.isDowned);
         if (this.raidRevivesRemaining > 0 && otherStanding) {
@@ -12481,7 +13165,9 @@ export class GameEngine {
 
     // Knockback & Stun (if not Tanker immune or blocked)
     if (!blocked) {
-      const kbResist = (defender.tankerTimer > 0 ? 0 : 1 / defender.weight) * (defender.def.id === 'baoc' ? 0.7 : 1);
+      const kbResist =
+        (defender.tankerTimer > 0 ? 0 : 1 / defender.weight) *
+        (defender.def.id === 'baoc' ? 0.7 : defender.def.id === 'spiderman' ? 0.78 : 1);
       defender.vx = kbX * kbResist;
       if (kbY !== 0) {
         defender.vy = kbY * kbResist;
@@ -13188,6 +13874,21 @@ export class GameEngine {
                 true,
                 1.08
               );
+            }
+            if (pr.kind === 'spider_web_shot') {
+              target.spiderWebTrapTimer = Math.max(target.spiderWebTrapTimer, 1.85);
+              target.rootTimer = Math.max(target.rootTimer, 1.85 * target.statusResistFactor);
+              this.pool.spawnBurst(target.x, target.y - 46, 14, '#F8FAFC', 60, 190, 3, 6, 0.36, this.settings.graphicsQuality, 'circle', 0);
+              this.pool.spawnFloatingText(target.x, target.y - 114, 'BỊ MÀNG TƠ TRÓI & CHOÁNG!', '#F8FAFC', true, 1.12);
+            } else if (pr.kind === 'spider_barrage_web') {
+              const pushDir = pr.vx >= 0 ? 1 : -1;
+              const wallX = pushDir > 0 ? this.map.worldWidth - 58 : 58;
+              target.x = wallX;
+              target.vx = 0;
+              target.spiderWallPinTimer = Math.max(target.spiderWallPinTimer, 1.75);
+              target.rootTimer = Math.max(target.rootTimer, 1.75 * target.statusResistFactor);
+              this.pool.spawnBurst(wallX, target.y - 46, 18, '#F8FAFC', 80, 250, 4, 8, 0.42, this.settings.graphicsQuality, 'spark', 0);
+              this.pool.spawnFloatingText(wallX, target.y - 120, 'ÉP DÍNH TƯỜNG! CHOÁNG!', '#EF4444', true, 1.18);
             }
             if (pr.slowDuration) target.slowTimer = Math.max(target.slowTimer, pr.slowDuration);
             if (pr.freezeDuration) {
@@ -14646,6 +15347,7 @@ export class GameEngine {
       f.aceBreathCastId = 0;
       f.burstUsedThisRound = false;
       f.burstFxTimer = 0;
+      f.reviveChargesLeft = f.reviveChargesPerRound;
       f.jbSlashTimer = 0;
       f.jbSlamTimer = 0;
       f.jbSlamTicks = 0;
@@ -14661,6 +15363,17 @@ export class GameEngine {
       f.jbCounterTimer = 0;
       f.jbBleedTimer = 0;
       f.jbBleedDps = 0;
+      f.spiderWebTrapTimer = 0;
+      f.spiderWallPinTimer = 0;
+      f.spiderSwingTimer = 0;
+      f.spiderSwingAnchorX = 0;
+      f.spiderSwingAnchorY = 0;
+      f.spiderBarrageTimer = 0;
+      f.spiderBuffTimer = 0;
+      f.spiderMaxTimer = 0;
+      f.spiderMaxStep = 0;
+      f.spiderMaxTargetIdx = -1;
+      f.spiderMaxCastId = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -14939,6 +15652,20 @@ export class GameEngine {
     if (!this.isHeadless) {
       this.emitHud();
     }
+    const isAnyTowerFloor = Boolean((this.config.towerFloor || this.isTowerCoopOnline) && !this.isDemo);
+    const getEffectiveRage = (f: FighterEntity): number => {
+      if (f.isRageActive) {
+        const maxDur = f.def.id === 'sukuna' ? 8.5 : 10;
+        return Math.max(0, Math.min(100, Math.round((f.rageRemaining / maxDur) * 1000) / 10));
+      }
+      return Math.max(0, Math.min(100, Math.round(f.rage * 10) / 10));
+    };
+    const towerEndRageByTeamIndex =
+      isAnyTowerFloor && winner === 'p1' ? redTeam.map(getEffectiveRage) : undefined;
+    const towerEndRage =
+      towerEndRageByTeamIndex && towerEndRageByTeamIndex.length > 0
+        ? towerEndRageByTeamIndex[0]
+        : undefined;
     this.onMatchComplete({
       winner,
       winnerTeam,
@@ -14966,6 +15693,8 @@ export class GameEngine {
       raidNoDeaths,
       raidClearTimeMs,
       raidContributions,
+      towerEndRage,
+      towerEndRageByTeamIndex,
       hadAccessories: this.config.p1Accessories.length > 0,
       mapId: this.map.id,
       weather: this.weather,
@@ -14973,6 +15702,11 @@ export class GameEngine {
       highlights: highlights && highlights.length > 0 ? highlights : undefined,
       koHighlight,
       matchToken: this.config.matchToken,
+      weeklyChallengeKey: this.config.weeklyChallengeKey,
+      weeklyChallengeClearMs:
+        this.config.weeklyChallengeKey && winner === 'p1'
+          ? Math.max(1000, Math.round(this.matchElapsed * 1000))
+          : undefined,
     });
   }
 
@@ -15028,6 +15762,36 @@ export class GameEngine {
         remaining: f.luffyGear4Timer,
         duration: 10,
         color: '#EF4444',
+      });
+    }
+    if (f.reviveChargesLeft > 0) {
+      f.buffs.push({
+        id: 'revive_charm',
+        name: `Hộ Mệnh (${Math.round((f.reviveHpRatio || 0.3) * 100)}% HP)`,
+        type: 'buff',
+        remaining: 99,
+        duration: 99,
+        color: '#FDE047',
+      });
+    }
+    if (f.spiderBuffTimer > 0) {
+      f.buffs.push({
+        id: 'spider_buff',
+        name: 'Cường Hóa (14 HP/s · +Tốc · +DMG)',
+        type: 'buff',
+        remaining: f.spiderBuffTimer,
+        duration: 4,
+        color: '#EF4444',
+      });
+    }
+    if (f.spiderWebTrapTimer > 0 || f.spiderWallPinTimer > 0) {
+      f.buffs.push({
+        id: 'spider_web_trap',
+        name: f.spiderWallPinTimer > 0 ? 'Dính Tường (Choáng)' : 'Kẹt Màng Tơ',
+        type: 'debuff',
+        remaining: Math.max(f.spiderWebTrapTimer, f.spiderWallPinTimer),
+        duration: 1.85,
+        color: '#E2E8F0',
       });
     }
     if (f.megumiShadowTimer > 0) {
@@ -15341,11 +16105,15 @@ export class GameEngine {
         ryuNicePoseTimer: f.ryuNicePoseTimer,
         roundsWon: f.roundsWon,
         burstUsedThisRound: f.burstUsedThisRound,
+        burstActive: f.burstFxTimer > 0,
+        isBlocking: f.isBlocking,
+        x: Math.round(f.x),
+        y: Math.round(f.y),
         juggleHitsTaken: f.juggleHitsTaken,
         canBurst:
           f.def.id !== RAID_BOSS_ID &&
           !(this.isTowerMonsterFloor && f.team === 1) &&
-          f.rage >= 50,
+          (f.isRageActive ? f.rage >= 25 : f.rage >= 50),
         counterStatus: rel.relation,
         counterReason: rel.reason,
       };
@@ -15406,6 +16174,8 @@ export class GameEngine {
       isMatchOver: this.isMatchOver,
       frameData: this.config.mode === 'practice' && this.trainingOptions.showFrameData ? this.lastFrameData : null,
       netcodeStats: this.isOnlineGuest ? this.netcode.getStats(this.localRttMs) : null,
+      isWeeklyChallenge: Boolean(this.config.weeklyChallengeKey),
+      matchElapsed: this.config.weeklyChallengeKey ? this.matchElapsed : undefined,
     };
   }
 

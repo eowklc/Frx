@@ -242,6 +242,7 @@ function buildMultiStatBuffs(
 interface PalettePreset {
   suffix: string;
   titlePrefix: string;
+  exactName?: string;
   rarity: SkinRarity;
   buffStat: SkinBuffStat;
   buffValue: number;
@@ -249,6 +250,7 @@ interface PalettePreset {
   secondaryColor: string;
   accentColor: string;
   auraColor: string;
+  useDefaultModel?: boolean;
 }
 
 const CHAR_SKIN_TEMPLATES: {
@@ -536,6 +538,16 @@ const CHAR_SKIN_TEMPLATES: {
       { suffix: 'apex', titlePrefix: 'Chúa Tể Hoang Dã', rarity: 'legendary', buffStat: 'damage', buffValue: 0.05, primaryColor: '#059669', secondaryColor: '#0F172A', accentColor: '#FDE047', auraColor: '#34D399' },
     ],
   },
+  {
+    charId: 'spiderman',
+    charName: 'Spider Man',
+    presets: [
+      { suffix: 'tobey', titlePrefix: 'Tobey', exactName: 'Spider Man - Tobey', rarity: 'common', buffStat: 'speed', buffValue: 0.01, primaryColor: '#DC2626', secondaryColor: '#1D4ED8', accentColor: '#F8FAFC', auraColor: '#EF4444', useDefaultModel: true },
+      { suffix: 'andrew', titlePrefix: 'Andrew', exactName: 'Spider Man - Andrew', rarity: 'rare', buffStat: 'critRate', buffValue: 0.02, primaryColor: '#DC2626', secondaryColor: '#1D4ED8', accentColor: '#F8FAFC', auraColor: '#3B82F6', useDefaultModel: true },
+      { suffix: 'tom_holland', titlePrefix: 'Tom Holland', exactName: 'Spider Man - Tom Holland', rarity: 'epic', buffStat: 'cdr', buffValue: 0.03, primaryColor: '#DC2626', secondaryColor: '#1D4ED8', accentColor: '#F8FAFC', auraColor: '#EF4444', useDefaultModel: true },
+      { suffix: 'venom', titlePrefix: 'Venom', exactName: 'Venom', rarity: 'legendary', buffStat: 'damage', buffValue: 0.05, primaryColor: '#09090B', secondaryColor: '#1E1B4B', accentColor: '#F8FAFC', auraColor: '#A855F7', useDefaultModel: false },
+    ],
+  },
 ];
 
 export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((entry, charIdx) => {
@@ -545,7 +557,7 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((
     return {
       id: `skin_${entry.charId}_${p.suffix}`,
       charId: entry.charId,
-      name: `${entry.charName} · ${p.titlePrefix}`,
+      name: p.exactName || `${entry.charName} · ${p.titlePrefix}`,
       rarity: p.rarity,
       buffStat: p.buffStat,
       buffValue,
@@ -554,9 +566,11 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((
       secondaryColor: p.secondaryColor,
       accentColor: p.accentColor,
       auraColor: p.auraColor,
+      ...(p.useDefaultModel ? { useDefaultModel: true } : {}),
     };
   });
 
+  const isSpider = entry.charId === 'spiderman';
   const mythicalPrimeSkin: CharacterSkinDef = {
     id: `skin_${entry.charId}_prime`,
     charId: entry.charId,
@@ -565,10 +579,10 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = CHAR_SKIN_TEMPLATES.flatMap((
     buffStat: 'damage',
     buffValue: 0.07,
     buffs: buildMultiStatBuffs('damage', 0.07, 'mythical', charIdx),
-    primaryColor: '#F43F5E',
-    secondaryColor: '#0F172A',
-    accentColor: '#FACC15',
-    auraColor: '#F43F5E',
+    primaryColor: isSpider ? '#DC2626' : '#F43F5E',
+    secondaryColor: isSpider ? '#1D4ED8' : '#0F172A',
+    accentColor: isSpider ? '#F8FAFC' : '#FACC15',
+    auraColor: isSpider ? '#EF4444' : '#F43F5E',
     useDefaultModel: true,
   };
 
@@ -641,6 +655,70 @@ export function getResolvedSkinForCharacter(
   if (!def || def.charId !== charId) return null;
   if (ownedSkins && !ownedSkins.includes(skinId)) return null;
   return def;
+}
+
+const SKIN_RARITY_SCORE: Record<SkinRarity, number> = {
+  common: 1,
+  rare: 2,
+  epic: 3,
+  legendary: 4,
+  mythical: 5,
+};
+
+function getSkinPowerScore(skin: CharacterSkinDef): number {
+  const buffs = getResolvedSkinBuffs(skin);
+  return buffs.reduce((sum, b) => sum + b.value, 0);
+}
+
+export function getBestSkinForCharacter(
+  charId: string,
+  ownedSkins: string[],
+  currentSkinId?: string | null
+): CharacterSkinDef | null {
+  const ownedSet = new Set(ownedSkins);
+  const owned = CHARACTER_SKINS.filter((s) => s.charId === charId && ownedSet.has(s.id));
+  if (owned.length === 0) return null;
+  owned.sort((a, b) => {
+    const rarityDiff = SKIN_RARITY_SCORE[b.rarity] - SKIN_RARITY_SCORE[a.rarity];
+    if (rarityDiff !== 0) return rarityDiff;
+    const scoreDiff = getSkinPowerScore(b) - getSkinPowerScore(a);
+    if (Math.abs(scoreDiff) > 1e-6) return scoreDiff;
+    if (a.id === currentSkinId) return -1;
+    if (b.id === currentSkinId) return 1;
+    return 0;
+  });
+  return owned[0];
+}
+
+export function computeBestEquippedSkins(
+  ownedSkins: string[],
+  currentEquipped: Record<string, string> = {},
+  onlyCharId?: string
+): { equipped: Record<string, string>; changedCount: number; totalEquipped: number } {
+  const next = sanitizeEquippedSkins(currentEquipped, ownedSkins);
+  const charIds = onlyCharId
+    ? [onlyCharId]
+    : Array.from(
+        new Set(
+          ownedSkins
+            .map((id) => SKIN_BY_ID.get(id)?.charId)
+            .filter((cid): cid is string => Boolean(cid))
+        )
+      );
+  let changedCount = 0;
+  for (const cid of charIds) {
+    const best = getBestSkinForCharacter(cid, ownedSkins, next[cid] ?? null);
+    if (!best) continue;
+    if (next[cid] !== best.id) {
+      next[cid] = best.id;
+      changedCount += 1;
+    }
+  }
+  return {
+    equipped: sanitizeEquippedSkins(next, ownedSkins),
+    changedCount,
+    totalEquipped: Object.keys(next).length,
+  };
 }
 
 export function rollSkinGachaServer(

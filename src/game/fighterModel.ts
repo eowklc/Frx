@@ -322,6 +322,13 @@ export interface FighterEntity {
   burstUsedThisRound: boolean;
   burstFxTimer: number;
 
+  // Accessory Special Effects (Bùa Hộ Mệnh / Đai Phá Thế)
+  reviveChargesPerRound: number;
+  reviveChargesLeft: number;
+  reviveHpRatio: number;
+  burstCostMult: number;
+  burstDmgMult: number;
+
   // Jungle Boy State
   jbSlashTimer: number; // C1: dashing cross-slash visual
   jbSlamTimer: number; // C2: behind rapid slam
@@ -338,6 +345,19 @@ export interface FighterEntity {
   jbCounterTimer: number; // Rage C3: counter stance window
   jbBleedTimer: number; // DoT applied on target after JB C2
   jbBleedDps: number;
+
+  // Spider-Man State
+  spiderWebTrapTimer: number; // Target wrapped in web cocoon (stun + root)
+  spiderWallPinTimer: number; // Target pinned to wall by C3 barrage webs
+  spiderSwingTimer: number; // C2 web swing line active timer
+  spiderSwingAnchorX: number;
+  spiderSwingAnchorY: number;
+  spiderBarrageTimer: number; // C3 barrage visual
+  spiderBuffTimer: number; // Rage C1 4s buff (14 HP/s, +speed, +dmg)
+  spiderMaxTimer: number; // Rage C3 Maximum Spider multi-dash
+  spiderMaxStep: number;
+  spiderMaxTargetIdx: number;
+  spiderMaxCastId: number;
 
   // Match Stats
   roundsWon: number;

@@ -42,6 +42,7 @@ const CHAR_MASTERY_DEFS: { id: string; name: string; title: string }[] = [
   { id: 'hakari', name: 'Hakari', title: 'Sòng Bạc Tử Thần' },
   { id: 'luffy', name: 'Luffy', title: 'Vua Hải Tặc' },
   { id: 'jungle_boy', name: 'Jungle Boy', title: 'Chiến Binh Rừng Xanh' },
+  { id: 'spiderman', name: 'Spider Man', title: 'Người Nhện Thân Thiện' },
 ];
 
 const MAP_MISSION_DEFS: { id: string; name: string }[] = [
