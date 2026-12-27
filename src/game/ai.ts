@@ -407,8 +407,27 @@ export class BotController {
       }
     }
 
+    // 4b. Special handling for Graviton C1 charge (0..1s) & C2 overhead debris orb sustain (~2.6s)
+    if (self.def.id === 'graviton') {
+      if (self.gravC1Phase === 1) {
+        const targetCharge = difficulty === 'easy' ? 0.25 : difficulty === 'normal' ? 0.55 : 0.9;
+        if (self.gravC1Charge < targetCharge && (oppInvisible || dist < 380)) {
+          out.skill1 = true;
+        } else {
+          out.skill1 = false;
+        }
+      } else if (self.gravC2Active) {
+        const maxHold = difficulty === 'easy' ? 1.4 : difficulty === 'normal' ? 2.6 : 3.6;
+        if (self.gravC2HoldTime < maxHold && !oppInvisible && dist > 90 && dist < 680) {
+          out.skill2 = true;
+        } else {
+          out.skill2 = false;
+        }
+      }
+    }
+
     // 5. Periodic tactical movement & skill selection
-    if (this.decisionTimer <= 0 && !out.block && !this.holdingMilkCharge) {
+    if (this.decisionTimer <= 0 && !out.block && !this.holdingMilkCharge && self.gravC1Phase === 0) {
       this.decisionTimer =
         difficulty === 'easy'
           ? 0.36

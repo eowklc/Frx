@@ -395,8 +395,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   ĐÃ HỌC
                 </span>
               ) : (
-                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0 ml-2">
-                  +300 XU
+                <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 shrink-0 ml-2">
+                  CƠ BẢN
                 </span>
               )}
             </button>

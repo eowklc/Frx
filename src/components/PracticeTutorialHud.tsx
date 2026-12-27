@@ -2,11 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
-  Coins,
   Flame,
   GraduationCap,
   Shield,
-  Sparkles,
   Swords,
   X,
   Zap,
@@ -15,7 +13,7 @@ import { soundEngine } from '../game/audio';
 import { formatKeyCode } from '../game/storage';
 import { GameSettings, HudSnapshot, TrainingDummyBehavior } from '../game/types';
 
-export const TUTORIAL_REWARD_COINS = 300;
+export const TUTORIAL_REWARD_COINS = 0;
 
 interface PracticeTutorialHudProps {
   hud: HudSnapshot;
@@ -166,7 +164,7 @@ export const PracticeTutorialHud: React.FC<PracticeTutorialHudProps> = ({
           onSetDummyBehaviorRef.current('idle');
           if (!alreadyCompleted && !rewardGranted) {
             setRewardGranted(true);
-            onCompleteRef.current(TUTORIAL_REWARD_COINS);
+            onCompleteRef.current(0);
           }
         }
       }, 650);
@@ -248,14 +246,9 @@ export const PracticeTutorialHud: React.FC<PracticeTutorialHudProps> = ({
         <p className="text-xs sm:text-sm text-slate-200 leading-snug">
           Bạn đã làm chủ 5 kỹ năng cơ bản với <strong>Doraemon</strong> ngay trong phòng tập.
         </p>
-        {rewardGranted ? (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold text-sm">
-            <Sparkles className="w-4 h-4 text-amber-400" />
-            +{TUTORIAL_REWARD_COINS} Xu đã được cộng!
-          </div>
-        ) : (
+        {alreadyCompleted && (
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold">
-            Đã nhận thưởng +300 Xu trước đó.
+            Luyện tập hoàn tất — bạn có thể tập lại bất kỳ lúc nào.
           </div>
         )}
         <div className="flex gap-2 pt-1">
@@ -303,11 +296,6 @@ export const PracticeTutorialHud: React.FC<PracticeTutorialHudProps> = ({
               <span className="font-display text-sm sm:text-base font-extrabold uppercase text-white truncate">
                 Bài {current.step}/5: {current.title}
               </span>
-              {!alreadyCompleted && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono-num text-[9px] font-bold shrink-0">
-                  <Coins className="w-2.5 h-2.5" />+{TUTORIAL_REWARD_COINS}
-                </span>
-              )}
             </div>
           </div>
         </div>

@@ -44,6 +44,7 @@ import { MobileTouchControls } from './MobileTouchControls';
 import { ComboHighlightModal } from './ComboHighlightModal';
 import { CanvasCharacterPreview } from './CanvasCharacterPreview';
 import { PracticeTutorialHud } from './PracticeTutorialHud';
+import { formatClearTimeMs } from '../game/weeklyChallenge';
 import {
   onlineClient,
   OnlineConnectionSnapshot,
@@ -194,7 +195,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [practiceToolsOpen, setPracticeToolsOpen] = useState<boolean | null>(null);
   const [trainingOpts, setTrainingOpts] = useState<TrainingOptions>({
     showHitboxes: false,
-    showFrameData: true,
+    showFrameData: !config.isTutorial,
     dummyBehavior: 'idle',
     autoRegenHp: true,
     infiniteRage: false,
@@ -895,9 +896,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               ));
 
+        const showPracticeTools = hud.mode === 'practice' && !config.isTutorial;
         const practiceTools = (
           <>
-              {hud.mode === 'practice' && compactHud && (
+              {showPracticeTools && compactHud && (
                 <button
                   type="button"
                   onClick={() => setPracticeToolsOpen(!practiceToolsVisible)}
@@ -906,7 +908,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   {practiceToolsVisible ? <>Ẩn công cụ <ChevronUp className="w-2.5 h-2.5" /></> : <>Công cụ luyện <ChevronDown className="w-2.5 h-2.5" /></>}
                 </button>
               )}
-              {hud.mode === 'practice' && practiceToolsVisible && (
+              {showPracticeTools && practiceToolsVisible && (
                 <div
                   className={`pointer-events-auto flex items-center gap-1 flex-wrap justify-center max-w-[92vw] sm:max-w-xl bg-[#141824]/92 p-1.5 rounded-lg border border-slate-700/80 shadow-lg ${
                     compactHud
@@ -1015,7 +1017,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </label>
                 </div>
               )}
-              {hud.mode === 'practice' && trainingOpts.showFrameData && hud.frameData && (
+              {showPracticeTools && trainingOpts.showFrameData && hud.frameData && (
                 <div className="pointer-events-none fixed bottom-3 left-3 z-20 bg-[#0B0D14]/90 border border-sky-500/40 rounded-lg px-2.5 py-1.5 text-[10px] font-mono-num text-slate-200 shadow-lg space-y-0.5 hidden sm:block">
                   <div className="font-bold text-sky-300 uppercase tracking-wider flex items-center justify-between gap-3">
                     <span>{hud.frameData.lastMoveName}</span>
@@ -2537,6 +2539,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <div className="font-mono-num text-white font-semibold">{matchResult.p2Stats.kills}</div>
             </div>
 
+            {matchResult.weeklyChallengeKey && (
+              <div className="bg-cyan-950/45 border border-cyan-500/50 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-cyan-200 font-semibold text-xs sm:text-sm">
+                  <Timer className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span>
+                    Thử Thách Tuần ({matchResult.weeklyChallengeKey})
+                  </span>
+                </div>
+                <span className="font-mono-num text-sm sm:text-base font-extrabold text-amber-300">
+                  {matchResult.winner === 'p1' && matchResult.weeklyChallengeClearMs
+                    ? formatClearTimeMs(matchResult.weeklyChallengeClearMs)
+                    : 'Chưa hoàn thành'}
+                </span>
+              </div>
+            )}
+
             {/* Coins Breakdown */}
             <div className="bg-[#0F131F] border border-slate-800 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between text-sm font-bold text-amber-300">
@@ -2548,6 +2566,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span>+{matchResult.coinsEarned} Coins</span>
                   {(matchResult.ticketsEarned || 0) > 0 && (
                     <span className="text-fuchsia-300">+{matchResult.ticketsEarned} Vé Gacha</span>
+                  )}
+                  {(matchResult.forgeShardsEarned || 0) > 0 && (
+                    <span className="text-orange-300">+{matchResult.forgeShardsEarned} Mảnh Rèn</span>
                   )}
                 </div>
               </div>
@@ -2643,7 +2664,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     {matchResult.raidClearTimeMs
                       ? `Clear: ${(matchResult.raidClearTimeMs / 1000).toFixed(1)}s · `
                       : ''}
-                    Chia theo % Sát Thương · Trần tổng 4.000 Xu
+                    Chia đều · Tổng 12.000 Xu
                   </span>
                 </div>
                 <div className="space-y-1.5">

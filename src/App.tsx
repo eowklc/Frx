@@ -20,6 +20,13 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { ButtonFxLayer } from './components/ButtonFxLayer';
 import { TowerModal, TowerRunState } from './components/TowerModal';
 import { BountyModal } from './components/BountyModal';
+import { WeeklyChallengeModal } from './components/WeeklyChallengeModal';
+import {
+  formatClearTimeMs,
+  getCurrentWeeklyChallenge,
+  loadLocalWeeklyChallenge,
+  saveLocalWeeklyChallenge,
+} from './game/weeklyChallenge';
 import { PRACTICE_MAP } from './game/maps';
 import {
   TOWER_HEAL_RATIO,
@@ -68,6 +75,7 @@ import {
   evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
+  evaluateTowerAchievements,
 } from './game/achievementEvaluator';
 import { trimClipToNearKo } from './game/comboHighlight';
 import {
@@ -223,7 +231,20 @@ function cloudProfileToSaveData(
     characterLevels,
     unlockedAccessories,
     accessoryLevels,
+    accessoryBreakthroughs: (() => {
+      const out: Record<string, 'a' | 'b'> = {};
+      const raw = cp.accessoryBreakthroughs;
+      if (raw && typeof raw === 'object') {
+        for (const [aid, br] of Object.entries(raw)) {
+          if (unlockedAccessories.includes(aid) && (accessoryLevels[aid] || 1) >= MAX_ACCESSORY_LEVEL && (br === 'a' || br === 'b')) {
+            out[aid] = br;
+          }
+        }
+      }
+      return out;
+    })(),
     accessorySlots,
+    forgeShards: Math.max(0, Math.floor(Number(cp.forgeShards ?? 0))),
     equippedP1Accessories: (cp.equippedP1Accessories || [])
       .filter((id) => unlockedAccessories.includes(id))
       .slice(0, accessorySlots),
@@ -353,6 +374,7 @@ export default function App() {
   const [activeTowerResumeSnap, setActiveTowerResumeSnap] =
     useState<TowerBattleResumeSnapshot | null>(null);
   const [showBountyModal, setShowBountyModal] = useState(false);
+  const [showWeeklyChallenge, setShowWeeklyChallenge] = useState(false);
   const [socialSnap, setSocialSnap] = useState(() => socialClient.getState());
   const [onlineSnap, setOnlineSnap] = useState(() => onlineClient.getState());
   const [x2CoinBoost, setX2CoinBoost] = useState<boolean>(
@@ -943,6 +965,54 @@ export default function App() {
     });
   };
 
+  const handleBreakthroughAccessory = async (
+    accId: string,
+    branchId: 'a' | 'b'
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const acc = ACCESSORIES.find((a) => a.id === accId);
+    if (!acc) return { ok: false, error: 'Phụ kiện không tồn tại.' };
+    if (socialSnap.user) {
+      if (pendingSyncRef.current) await pendingSyncRef.current;
+      const res = await socialClient.breakthroughAccessory(accId, branchId);
+      if (res.ok && res.cloudProfile) {
+        applyCloudProfile(res.cloudProfile);
+        soundEngine.playSfx('gacha_reveal_legendary');
+        return { ok: true };
+      }
+      return { ok: false, error: res.error || 'Đột phá thất bại.' };
+    }
+    const cur = saveDataRef.current;
+    if (!cur.unlockedAccessories.includes(accId)) {
+      return { ok: false, error: 'Bạn chưa sở hữu phụ kiện này.' };
+    }
+    const level = Math.max(1, cur.accessoryLevels[accId] || 1);
+    if (level < MAX_ACCESSORY_LEVEL) {
+      return { ok: false, error: `Cần nâng cấp phụ kiện lên Lv.${MAX_ACCESSORY_LEVEL}.` };
+    }
+    const prevBranch = cur.accessoryBreakthroughs?.[accId];
+    if (prevBranch === branchId) {
+      return { ok: false, error: 'Bạn đã kích hoạt nhánh này rồi.' };
+    }
+    const cost = prevBranch ? 2 : 5;
+    const curShards = Math.max(0, Math.floor(Number(cur.forgeShards || 0)));
+    if (curShards < cost) {
+      return { ok: false, error: `Cần ${cost} Mảnh Rèn (hiện có ${curShards}). Săn Boss hoặc Boss Tháp để nhận!` };
+    }
+    commitSave(
+      (prev) => ({
+        ...prev,
+        forgeShards: Math.max(0, Math.floor(Number(prev.forgeShards || 0)) - cost),
+        accessoryBreakthroughs: {
+          ...(prev.accessoryBreakthroughs || {}),
+          [accId]: branchId,
+        },
+      }),
+      { syncCloud: false }
+    );
+    soundEngine.playSfx('gacha_reveal_legendary');
+    return { ok: true };
+  };
+
   const handleToggleEquipAccessory = (player: 0 | 1, accId: string) => {
     commitSave(
       (prev) => {
@@ -1048,7 +1118,8 @@ export default function App() {
     soundEngine.unlock();
 
     // Giới hạn Boss: mỗi ngày tối đa BOSS_DAILY_LIMIT lượt (thắng/thua/thoát giữa chừng đều tính).
-    if (config.mode === 'boss') {
+    // Thử thách tuần không trừ lượt Boss ngày để mọi người đua kỷ lục tự do.
+    if (config.mode === 'boss' && !config.weeklyChallengeKey) {
       if (!canFightBossToday(saveDataRef.current.bossDaily)) {
         soundEngine.playSfx('click');
         return;
@@ -1057,6 +1128,7 @@ export default function App() {
     }
     const shouldVerifyWithServer =
       Boolean(socialClient.getState().user) &&
+      !config.weeklyChallengeKey &&
       (config.mode === 'vs_bot' || config.mode === 'boss');
 
     const curSave = saveDataRef.current;
@@ -1092,6 +1164,40 @@ export default function App() {
       setMatchInstanceKey((k) => k + 1);
       setScreen('battle');
     })();
+  };
+
+  const handleStartWeeklyChallenge = () => {
+    soundEngine.unlock();
+    soundEngine.playSfx('click');
+    const { weekKey, challenge } = getCurrentWeeklyChallenge();
+    setShowWeeklyChallenge(false);
+    handleStartBattle({
+      mode: challenge.opponentType === 'boss' ? 'boss' : 'vs_bot',
+      weeklyChallengeKey: weekKey,
+      weeklyChallengeId: challenge.id,
+      weeklyChallengeFairRules: true,
+      botDifficulty: challenge.botDifficulty,
+      mapId: challenge.mapId,
+      p1CharacterId: challenge.playerCharId,
+      p2CharacterId: challenge.opponentCharId,
+      p1CharacterLevel: 1,
+      p2CharacterLevel: 1,
+      p1SkinId: saveDataRef.current.equippedSkins?.[challenge.playerCharId] || null,
+      p2SkinId: null,
+      p1Accessories: [],
+      p2Accessories: [],
+      accessoryLevels: {},
+      characterLevels: {
+        [challenge.playerCharId]: 1,
+        [challenge.opponentCharId]: 1,
+      },
+      roundTime: challenge.roundTime,
+      totalRounds: challenge.totalRounds,
+      weather: challenge.weather,
+      dynamicWeather: false,
+      rageEnabled: challenge.rageEnabled,
+      weatherEffectsEnabled: true,
+    });
   };
 
   const handleStartTower = (characterId: string, isOnline = false) => {
@@ -1269,6 +1375,17 @@ export default function App() {
     });
   };
 
+  const handleTowerSkipAccessory = () => {
+    setTowerRun((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        phase: 'pick_map',
+        accessoryChoices: [],
+      };
+    });
+  };
+
   const handleTowerCloseAndClaim = () => {
     const run = towerRun;
     setTowerEntryError(null);
@@ -1278,24 +1395,154 @@ export default function App() {
     setActiveTowerResumeSnap(null);
     if (!run || run.highestClearedFloor <= 0 || run.rewardsClaimed) return;
     const total = getTowerTotalRewardsForClearedFloor(run.highestClearedFloor, run.difficulty);
+    const noAccessoryRun = run.pickedAccessories.length === 0;
     if (socialSnap.user) {
-      void socialClient.claimTowerReward(run.highestClearedFloor, run.difficulty).then((res) => {
-        if (res.ok && res.cloudProfile) {
-          applyCloudProfile(res.cloudProfile);
-        }
-      });
+      void socialClient
+        .claimTowerReward(run.highestClearedFloor, run.difficulty, noAccessoryRun)
+        .then((res) => {
+          if (res.ok && res.cloudProfile) {
+            applyCloudProfile(res.cloudProfile);
+          }
+          if (res.ok && res.newlyUnlockedAchievements && res.newlyUnlockedAchievements.length > 0) {
+            const labels = res.newlyUnlockedAchievements
+              .map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title || id)
+              .join(', ');
+            socialClient.pushNotice('success', `Mở khóa thành tựu Leo Tháp: ${labels}!`);
+          }
+        });
     } else {
-      commitSave((prev) => ({
-        ...prev,
-        coins: prev.coins + total.coins,
-        skinTickets: (prev.skinTickets || 0) + total.skinTickets,
-        rankPoints: prev.rankPoints + total.rankPoints,
-      }));
+      commitSave((prev) => {
+        const floor = run.highestClearedFloor;
+        const clearedAll = floor >= TOWER_TOTAL_FLOORS;
+        const nextStats = {
+          ...prev.stats,
+          towerBestFloor: Math.max(prev.stats.towerBestFloor || 0, floor),
+          towerTotalFloorsCleared: (prev.stats.towerTotalFloorsCleared || 0) + floor,
+          towerClears: (prev.stats.towerClears || 0) + (clearedAll ? 1 : 0),
+          towerHardClears:
+            (prev.stats.towerHardClears || 0) +
+            (clearedAll && (run.difficulty === 'hard' || run.difficulty === 'expert') ? 1 : 0),
+          towerExpertClears:
+            (prev.stats.towerExpertClears || 0) +
+            (clearedAll && run.difficulty === 'expert' ? 1 : 0),
+          towerNoAccClears:
+            (prev.stats.towerNoAccClears || 0) + (clearedAll && noAccessoryRun ? 1 : 0),
+        };
+        const towerEval = evaluateTowerAchievements(nextStats, nextStats.unlockedAchievements);
+        const mergedAch = [...nextStats.unlockedAchievements, ...towerEval.newlyUnlocked];
+        if (towerEval.newlyUnlocked.length > 0) {
+          const labels = towerEval.newlyUnlocked
+            .map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title || id)
+            .join(', ');
+          socialClient.pushNotice('success', `Mở khóa thành tựu Leo Tháp: ${labels}!`);
+        }
+        return {
+          ...prev,
+          coins: prev.coins + total.coins + towerEval.coinsReward,
+          skinTickets: (prev.skinTickets || 0) + total.skinTickets + towerEval.ticketsReward,
+          forgeShards: Math.max(0, Math.floor(Number(prev.forgeShards || 0)) + total.forgeShards),
+          rankPoints: prev.rankPoints + total.rankPoints,
+          stats: {
+            ...nextStats,
+            unlockedAchievements: mergedAch,
+          },
+        };
+      });
     }
   };
 
   const handleMatchFinishSave = (result: MatchResult) => {
     if (result.mode === 'practice') {
+      return;
+    }
+
+    // Intercept Weekly Challenge speedrun completion cleanly
+    if (activeMatchConfig?.weeklyChallengeKey) {
+      const { weekKey, challenge } = getCurrentWeeklyChallenge();
+      const won = result.winner === 'p1';
+      const clearMs = result.weeklyChallengeClearMs ?? Math.max(1000, Math.round((result.durationSeconds || 1) * 1000));
+      if (!won) {
+        socialClient.pushNotice('info', 'Thử Thách Tuần chưa hoàn thành — thử lại để ghi danh BXH tốc độ!');
+        return;
+      }
+
+      const prevLocal = loadLocalWeeklyChallenge(weekKey);
+      const isBetterLocal = prevLocal.bestMs === null || clearMs < prevLocal.bestMs;
+      const loggedIn = Boolean(socialClient.getState().user);
+
+      if (loggedIn && activeMatchConfig.weeklyChallengeId) {
+        saveLocalWeeklyChallenge({
+          weekKey,
+          bestMs: isBetterLocal ? clearMs : prevLocal.bestMs,
+          rewardClaimed: true,
+        });
+        void socialClient
+          .submitWeeklyChallenge({
+            weekKey,
+            challengeId: activeMatchConfig.weeklyChallengeId,
+            charId: activeMatchConfig.p1CharacterId,
+            mapId: activeMatchConfig.mapId,
+            clearTimeMs: clearMs,
+          })
+          .then((res) => {
+            if (!res.ok) {
+              if (res.error) socialClient.pushNotice('error', res.error);
+              return;
+            }
+            if (res.cloudProfile) {
+              applyCloudProfile(res.cloudProfile);
+            }
+            const timeLabel = formatClearTimeMs(clearMs);
+            if (res.rewardGranted && res.reward) {
+              socialClient.pushNotice(
+                'success',
+                `Hoàn thành Thử Thách Tuần (${timeLabel})! Thưởng: +${res.reward.coins} Xu, +${res.reward.skinTickets} Vé Gacha.`
+              );
+            } else if (res.isNewTop1) {
+              socialClient.pushNotice(
+                'success',
+                `KỶ LỤC MỚI TOP 1 Thử Thách Tuần: ${timeLabel}!`
+              );
+            } else if (res.isNewBest) {
+              socialClient.pushNotice(
+                'success',
+                `Kỷ lục cá nhân mới: ${timeLabel}!`
+              );
+            } else {
+              socialClient.pushNotice(
+                'info',
+                `Thời gian lượt này: ${timeLabel} (chưa phá kỷ lục cũ).`
+              );
+            }
+          });
+      } else {
+        const grantLocalReward = !prevLocal.rewardClaimed;
+        saveLocalWeeklyChallenge({
+          weekKey,
+          bestMs: isBetterLocal ? clearMs : prevLocal.bestMs,
+          rewardClaimed: true,
+        });
+        if (grantLocalReward) {
+          commitSave((prev) => ({
+            ...prev,
+            coins: prev.coins + challenge.rewardCoins,
+            skinTickets: (prev.skinTickets || 0) + challenge.rewardTickets,
+            stats: {
+              ...prev.stats,
+              totalCoinsEarned: prev.stats.totalCoinsEarned + challenge.rewardCoins,
+            },
+          }));
+          socialClient.pushNotice(
+            'success',
+            `Hoàn thành Thử Thách Tuần (${formatClearTimeMs(clearMs)})! +${challenge.rewardCoins} Xu, +${challenge.rewardTickets} Vé.`
+          );
+        } else {
+          socialClient.pushNotice(
+            'info',
+            `Hoàn thành Thử Thách Tuần: ${formatClearTimeMs(clearMs)}. Đăng nhập để đua TOP server!`
+          );
+        }
+      }
       return;
     }
 
@@ -1577,6 +1824,11 @@ export default function App() {
           skinTickets: Math.min(
             999,
             (prev.skinTickets || 0) + achievementTickets + matchTickets + localOnlineEval.ticketsReward
+          ),
+          forgeShards: Math.min(
+            99999,
+            Math.max(0, Math.floor(Number(prev.forgeShards || 0))) +
+              Math.max(0, Math.floor(result.forgeShardsEarned || 0))
           ),
           unlockedTitles: Array.from(nextTitles),
           rankPoints: Math.max(
@@ -1991,17 +2243,12 @@ export default function App() {
           }
           onOnlineReturnLobby={() => setScreen('online_lobby')}
           onOnlineLeave={handleOnlineLeave}
-          onTutorialComplete={(rewardCoins) => {
+          onTutorialComplete={() => {
             commitSave((prev) => {
               if (prev.tutorialCompleted) return prev;
               return {
                 ...prev,
-                coins: prev.coins + rewardCoins,
                 tutorialCompleted: true,
-                stats: {
-                  ...prev.stats,
-                  totalCoinsEarned: prev.stats.totalCoinsEarned + rewardCoins,
-                },
               };
             });
           }}
@@ -2015,6 +2262,11 @@ export default function App() {
             if (activeMatchConfig?.towerFloor && towerRun && activeMatchConfig.onlineVariant !== 'tower') {
               setTowerRun((prev) => (prev ? { ...prev, active: true } : null));
               setScreen(towerRun.isOnline ? 'online_lobby' : 'play_setup');
+              return;
+            }
+            if (activeMatchConfig?.weeklyChallengeKey) {
+              setScreen('menu');
+              setShowWeeklyChallenge(true);
               return;
             }
             setScreen('menu');
@@ -2119,6 +2371,8 @@ export default function App() {
           characterUpgradeProgress={saveData.stats.characterUpgradeProgress || {}}
           unlockedAccessories={saveData.unlockedAccessories}
           accessoryLevels={saveData.accessoryLevels}
+          accessoryBreakthroughs={saveData.accessoryBreakthroughs || {}}
+          forgeShards={saveData.forgeShards || 0}
           accessorySlots={sanitizeAccessorySlots(saveData.accessorySlots ?? DEFAULT_ACCESSORY_SLOTS)}
           equippedP1={saveData.equippedP1Accessories}
           equippedP2={saveData.equippedP2Accessories}
@@ -2138,6 +2392,7 @@ export default function App() {
           onUpgradeCharacter={handleUpgradeCharacter}
           onBuyAccessory={handleBuyAccessory}
           onUpgradeAccessory={handleUpgradeAccessory}
+          onBreakthroughAccessory={handleBreakthroughAccessory}
           onUpgradeAccessorySlots={handleUpgradeAccessorySlots}
           onToggleEquipAccessory={handleToggleEquipAccessory}
           onBuyCosmetic={handleBuyCosmetic}
@@ -2294,6 +2549,7 @@ export default function App() {
           showHighlightModal ||
           showDailyWheel ||
           showAdminModal ||
+          showWeeklyChallenge ||
           Boolean(profileTarget)
         }
         soundEnabled={saveData.settings.soundEnabled}
@@ -2303,6 +2559,8 @@ export default function App() {
         onOpenHighlights={() => setShowHighlightModal(true)}
         onOpenWhatsNew={() => setShowWhatsNew(true)}
         onOpenDailyWheel={() => setShowDailyWheel(true)}
+        onOpenWeeklyChallenge={() => setShowWeeklyChallenge(true)}
+        weeklyChallengeWeekKey={getCurrentWeeklyChallenge().weekKey}
         onOpenTutorial={() => {
           soundEngine.unlock();
           const curSave = saveDataRef.current;
@@ -2574,6 +2832,7 @@ export default function App() {
             onChangeDifficulty={handleTowerChangeDifficulty}
             onStartFloor={handleTowerStartFloor}
             onPickAccessory={handleTowerPickAccessory}
+            onSkipAccessory={handleTowerSkipAccessory}
             onCloseAndClaim={handleTowerCloseAndClaim}
           />
         )}
@@ -2585,6 +2844,17 @@ export default function App() {
             myCoins={saveData.coins}
             onCoinsChanged={(coins) => commitSave((prev) => ({ ...prev, coins }))}
             onClose={() => setShowBountyModal(false)}
+          />
+        )}
+
+        {/* Thử Thách Tuần Modal */}
+        {showWeeklyChallenge && screen !== 'battle' && (
+          <WeeklyChallengeModal
+            myUserId={socialSnap.user?.id}
+            equippedSkins={saveData.equippedSkins}
+            onStartChallenge={handleStartWeeklyChallenge}
+            onOpenProfile={(target) => setProfileTarget(target)}
+            onClose={() => setShowWeeklyChallenge(false)}
           />
         )}
 

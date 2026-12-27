@@ -318,9 +318,10 @@ export interface FighterEntity {
   aceBreathTicks: number;
   aceBreathCastId: number;
 
-  // Combo-Escape Burst (50% Rage, once per round when hit in 5+ hit combo)
+  // Combo-Escape Burst (50% Rage, 5s cooldown after use)
   burstUsedThisRound: boolean;
   burstFxTimer: number;
+  burstCooldown: number;
 
   // Accessory Special Effects (Bùa Hộ Mệnh / Đai Phá Thế)
   reviveChargesPerRound: number;
@@ -358,6 +359,20 @@ export interface FighterEntity {
   spiderMaxStep: number;
   spiderMaxTargetIdx: number;
   spiderMaxCastId: number;
+
+  // Graviton Rework State (C1 palm singularity, C2 overhead debris orb, C3 sky beam & asteroid)
+  gravC1Phase: 0 | 1 | 2; // 0=idle, 1=holding/charging (0..1s), 2=pull+stun singularity (0.5s) before detonation
+  gravC1Charge: number; // 0..1s charge accumulated before release/detonation
+  gravC1Timer: number; // countdown timer during phase 2 (0.5s -> 0)
+  gravC1CastId: number;
+  gravC1PullHitDone: boolean;
+  gravDistortTimer: number; // screen-space spacetime distortion effect shown on both sides
+  gravDistortMax: number; // max duration for smooth fade
+  gravC2Active: boolean; // true while holding overhead gravity orb
+  gravC2HoldTime: number; // total elapsed hold time (indefinite, decays after ~3.5s)
+  gravC2FireTimer: number; // countdown to next debris launch
+  gravC2CastId: number;
+  gravC3BeamTimer: number; // visual vertical gravity beam shot into sky
 
   // Match Stats
   roundsWon: number;

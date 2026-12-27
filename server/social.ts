@@ -4,6 +4,7 @@ import {
   evaluateAllCharsMaxLevelAchievement,
   evaluateCollectionAchievements,
   evaluateOnlineAchievements,
+  evaluateTowerAchievements,
 } from '../src/game/achievementEvaluator';
 import { mergeBossDaily, sanitizeBossDaily } from '../src/game/bossDaily';
 import {
@@ -33,10 +34,13 @@ import {
 } from '../src/game/ranks';
 import {
   ACCESSORIES,
+  ACCESSORY_BREAKTHROUGH_COST_SHARDS,
+  ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS,
   ACHIEVEMENTS,
   DEFAULT_ACCESSORY_SLOTS,
   MAX_ACCESSORY_LEVEL,
   MAX_CHARACTER_LEVEL,
+  getAccessoryBreakthrough,
   sanitizeAccessorySlots,
 } from '../src/game/shopData';
 import {
@@ -54,6 +58,7 @@ import {
 import { STARTER_CHARACTER_IDS } from '../src/game/storage';
 import { TOWER_ENTRY_FEE_COINS } from '../src/game/tower';
 import type {
+  AccessoryBreakthroughBranchId,
   ActiveBoostsState,
   CharacterSkinDef,
   ComboHighlightClip,
@@ -72,6 +77,7 @@ import type {
   PublicPlayerProfile,
   SeasonConfig,
   SeasonPublicState,
+  WeeklyChallengePublicState,
   WhatsNewPayload,
 } from '../src/game/types';
 import type { RankThresholdsConfig } from '../src/game/ranks';
@@ -144,6 +150,8 @@ import {
   grantTowerClearedReward,
   getWeeklyChallengeState,
   submitWeeklyChallengeRun,
+  deleteWeeklyChallengeEntry,
+  resetCurrentWeeklyChallenge,
 } from './db';
 
 export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'playing';
@@ -198,6 +206,10 @@ export interface AdminUserSummary {
   coins: number;
   rankPoints: number;
   skinTickets: number;
+  forgeShards: number;
+  accessoryBreakthroughsCount: number;
+  bossDailyCount: number;
+  towerDailyCount: number;
   wins: number;
   losses: number;
   highestCombo: number;
@@ -250,7 +262,9 @@ export interface CloudProfileSyncData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   accessorySlots?: number;
+  forgeShards?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
@@ -295,7 +309,12 @@ interface AckResult {
   bounties?: Array<{ userId: string; username: string; bountyCoins: number; onlineWinStreak: number; rankPoints: number }>;
   coins?: number;
   targetBounty?: number;
-  reward?: { coins: number; skinTickets: number; rankPoints: number };
+  reward?: { coins: number; skinTickets: number; forgeShards?: number; rankPoints?: number };
+  newlyUnlockedAchievements?: string[];
+  state?: WeeklyChallengePublicState;
+  isNewBest?: boolean;
+  isNewTop1?: boolean;
+  rewardGranted?: boolean;
   gachaResults?: { skin: CharacterSkinDef; isNew: boolean; duplicateCoins: number }[];
   coinCost?: number;
   totalRefundCoins?: number;
@@ -311,6 +330,7 @@ interface AckResult {
   auditLogs?: AdminAuditEntry[];
   season?: SeasonPublicState;
   dailyShop?: DailyShopState;
+  weeklyChallenge?: WeeklyChallengePublicState;
   rankThresholds?: RankThresholdsConfig;
   banned?: boolean;
   rewardedCount?: number;
@@ -468,7 +488,9 @@ export function toCloudProfileSyncData(user: DbUser): CloudProfileSyncData {
     characterLevels: { ...user.characterLevels },
     unlockedAccessories: [...user.unlockedAccessories],
     accessoryLevels: { ...user.accessoryLevels },
+    accessoryBreakthroughs: { ...(user.accessoryBreakthroughs || {}) },
     accessorySlots: sanitizeAccessorySlots(user.accessorySlots),
+    forgeShards: Math.max(0, Math.floor(Number(user.forgeShards || 0))),
     equippedP1Accessories: [...user.equippedP1Accessories],
     equippedP2Accessories: [...user.equippedP2Accessories],
     ownedCosmetics: sanitizeOwnedCosmetics(user.ownedCosmetics),
@@ -514,6 +536,7 @@ export interface ServerValidatedMatchInput {
   raidNoDeaths?: boolean;
   coinsAwarded?: number;
   ticketsAwarded?: number;
+  forgeShardsAwarded?: number;
   matchId?: string;
   queueMode?: 'ranked' | 'unranked';
   opponentRankPoints?: number;
@@ -791,7 +814,7 @@ export function recordServerValidatedMatchResult(
   }
 
   if (typeof input.coinsAwarded === 'number' && input.coinsAwarded > 0) {
-    const maxAwardCap = mode === 'boss' || input.isRaid ? 4000 : 2500;
+    const maxAwardCap = input.isRaid ? 12000 : mode === 'boss' ? 4000 : 2500;
     const coinBoostActive = Number(user.activeBoosts?.coinUntil || 0) > Date.now();
     const boostedBase = coinBoostActive
       ? Math.round(input.coinsAwarded * 1.25)
@@ -812,6 +835,21 @@ export function recordServerValidatedMatchResult(
         : 0;
   if (bossTicketBonus > 0) {
     user.skinTickets = Math.min(999, (user.skinTickets || 0) + bossTicketBonus);
+  }
+  const bossShardBonus =
+    typeof input.forgeShardsAwarded === 'number' && input.forgeShardsAwarded > 0
+      ? Math.min(10, Math.floor(input.forgeShardsAwarded))
+      : mode === 'boss' && input.won
+        ? diff === 'expert'
+          ? 3
+          : diff === 'hard'
+            ? 2
+            : diff === 'normal'
+              ? 1
+              : 0
+        : 0;
+  if (bossShardBonus > 0) {
+    user.forgeShards = Math.min(99999, Math.max(0, Math.floor(user.forgeShards || 0)) + bossShardBonus);
   }
   user.stats.highestCombo = Math.max(user.stats.highestCombo || 0, user.highestCombo);
   user.stats.unlockedAchievements = Array.from(new Set([...(user.stats.unlockedAchievements || []), ...user.unlockedAchievements]));
@@ -1007,6 +1045,19 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       coins: u.coins,
       rankPoints: u.rankPoints,
       skinTickets: u.skinTickets || 0,
+      forgeShards: Math.max(0, Math.floor(Number(u.forgeShards || 0))),
+      accessoryBreakthroughsCount:
+        u.accessoryBreakthroughs && typeof u.accessoryBreakthroughs === 'object'
+          ? Object.values(u.accessoryBreakthroughs).filter((v) => v === 'a' || v === 'b').length
+          : 0,
+      bossDailyCount: (() => {
+        const today = new Date().toISOString().slice(0, 10);
+        return u.bossDaily?.date === today ? Math.max(0, Math.floor(u.bossDaily.count || 0)) : 0;
+      })(),
+      towerDailyCount: (() => {
+        const today = new Date().toISOString().slice(0, 10);
+        return u.towerDaily?.date === today ? Math.max(0, Math.floor(u.towerDaily.count || 0)) : 0;
+      })(),
       wins: u.wins,
       losses: u.losses,
       highestCombo: u.highestCombo,
@@ -1043,6 +1094,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
     adminUserId: getAdminUserId(),
     rankThresholds: getRankThresholdsState(),
     dailyShop: getDailyShopState(),
+    weeklyChallenge: getWeeklyChallengeState(),
   });
 
   const emitAdminStateToAdmins = () => {
@@ -2306,6 +2358,18 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           detail = `Đặt vé skin = ${target.skinTickets}`;
           break;
         }
+        case 'add_shards': {
+          const delta = Math.max(-10_000, Math.min(10_000, safeAmount));
+          target.forgeShards = Math.max(0, Math.min(99_999, Math.floor(Number(target.forgeShards || 0)) + delta));
+          detail = `${delta >= 0 ? '+' : ''}${delta} Mảnh Rèn (còn ${target.forgeShards})`;
+          if (delta > 0) emitNoticeToUser(target.id, 'success', `Admin vừa tặng bạn +${delta} Mảnh Rèn!`);
+          break;
+        }
+        case 'set_shards': {
+          target.forgeShards = Math.max(0, Math.min(99_999, safeAmount));
+          detail = `Đặt Mảnh Rèn = ${target.forgeShards}`;
+          break;
+        }
         case 'add_rp': {
           const delta = Math.max(-5000, Math.min(5000, safeAmount));
           target.rankPoints = Math.max(0, Math.min(50_000, target.rankPoints + delta));
@@ -2392,6 +2456,17 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           target.bossDaily = { date: '', count: 0 };
           detail = 'Reset lượt đánh Boss hằng ngày';
           emitNoticeToUser(target.id, 'info', 'Admin đã reset lượt đánh Boss hôm nay của bạn!');
+          break;
+        }
+        case 'reset_tower_daily': {
+          target.towerDaily = { date: '', count: 0 };
+          detail = 'Reset lượt Leo Tháp hằng ngày';
+          emitNoticeToUser(target.id, 'info', 'Admin đã reset lượt Leo Tháp hôm nay của bạn!');
+          break;
+        }
+        case 'reset_breakthroughs': {
+          target.accessoryBreakthroughs = {};
+          detail = 'Đặt lại toàn bộ đột phá phụ kiện Lv.10';
           break;
         }
         case 'reset_stats': {
@@ -2529,12 +2604,14 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const scope = p.scope === 'online' ? 'online' : 'all';
       const coinsRaw = Number(p.coins ?? 0);
       const ticketsRaw = Number(p.skinTickets ?? 0);
+      const shardsRaw = Number(p.forgeShards ?? 0);
       const coins = Number.isFinite(coinsRaw) ? Math.max(0, Math.min(500_000, Math.floor(coinsRaw))) : 0;
       const skinTickets = Number.isFinite(ticketsRaw) ? Math.max(0, Math.min(500, Math.floor(ticketsRaw))) : 0;
+      const forgeShards = Number.isFinite(shardsRaw) ? Math.max(0, Math.min(500, Math.floor(shardsRaw))) : 0;
       const note = typeof p.note === 'string' ? p.note.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, 120) : '';
 
-      if (coins <= 0 && skinTickets <= 0) {
-        ack?.({ ok: false, error: 'Vui lòng nhập ít nhất Xu hoặc Vé quay skin > 0.' });
+      if (coins <= 0 && skinTickets <= 0 && forgeShards <= 0) {
+        ack?.({ ok: false, error: 'Vui lòng nhập ít nhất Xu, Vé skin hoặc Mảnh Rèn > 0.' });
         return;
       }
 
@@ -2545,6 +2622,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
         if (scope === 'online' && !isOnline) continue;
         u.coins = Math.max(0, Math.min(100_000_000, u.coins + coins));
         u.skinTickets = Math.max(0, Math.min(100_000, (u.skinTickets || 0) + skinTickets));
+        u.forgeShards = Math.max(0, Math.min(99_999, Math.floor(Number(u.forgeShards || 0)) + forgeShards));
         if (isOnline) emitCloudProfileToUser(u.id);
         count += 1;
       }
@@ -2553,6 +2631,7 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const parts: string[] = [];
       if (coins > 0) parts.push(`+${coins.toLocaleString()} xu`);
       if (skinTickets > 0) parts.push(`+${skinTickets} vé`);
+      if (forgeShards > 0) parts.push(`+${forgeShards} Mảnh Rèn`);
       const rewardLabel = parts.join(' & ');
       const scopeLabel = scope === 'online' ? 'người đang online' : 'toàn bộ tài khoản';
 
@@ -2619,6 +2698,77 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       ack?.({
         ok: true,
         message: `Đã reset lượt Boss hôm nay cho ${allUsers.length} tài khoản!`,
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:reset_all_tower_daily', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const allUsers = getAllUsers();
+      const todayKey = new Date().toISOString().slice(0, 10);
+      for (const u of allUsers) {
+        u.towerDaily = { date: todayKey, count: 0 };
+        if ((userSockets.get(u.id)?.size ?? 0) > 0) {
+          emitCloudProfileToUser(u.id);
+        }
+      }
+      scheduleSave();
+      io.emit('server:alert', {
+        id: crypto.randomUUID().slice(0, 8),
+        message: '🗼 Admin đã làm mới toàn bộ lượt Leo Tháp hôm nay cho tất cả người chơi!',
+        senderName: 'Quản trị viên',
+        durationMs: 4200,
+        timestamp: Date.now(),
+      });
+      pushAdminAudit('reset_all_tower_daily', 'Toàn server', `Reset ${allUsers.length} tài khoản`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã reset lượt Leo Tháp hôm nay cho ${allUsers.length} tài khoản!`,
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:delete_weekly_entry', (payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetUserId = typeof p.userId === 'string' ? p.userId.trim() : '';
+      if (!targetUserId) {
+        ack?.({ ok: false, error: 'Thiếu userId.' });
+        return;
+      }
+      const res = deleteWeeklyChallengeEntry(targetUserId);
+      if (!res.ok) {
+        ack?.({ ok: false, error: 'Không tìm thấy kỷ lục này trong tuần hiện tại.' });
+        return;
+      }
+      const targetUser = getUserById(targetUserId);
+      pushAdminAudit('delete_weekly_entry', targetUser?.username || targetUserId, `Xóa kỷ lục tuần ${res.weekKey}`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã xóa kỷ lục Thử Thách Tuần (${res.weekKey}) của ${targetUser?.username || targetUserId}!`,
+        ...buildAdminSnapshotPayload(),
+      });
+    });
+
+    socket.on('admin:reset_weekly_challenge', (_payload: unknown, ack?: (res: AckResult) => void) => {
+      if (!adminSockets.has(socket.id)) {
+        ack?.({ ok: false, error: 'Chưa xác thực quyền Admin.' });
+        return;
+      }
+      const res = resetCurrentWeeklyChallenge();
+      pushAdminAudit('reset_weekly_challenge', res.weekKey, `Xóa ${res.clearedEntries} kỷ lục BXH tuần`);
+      emitAdminStateToAdmins();
+      ack?.({
+        ok: true,
+        message: `Đã reset BXH Thử Thách Tuần ${res.weekKey} (đã xóa ${res.clearedEntries} kỷ lục)!`,
         ...buildAdminSnapshotPayload(),
       });
     });
@@ -2913,6 +3063,15 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
           incomingStats.onlineWins = prevStats.onlineWins || 0;
           incomingStats.onlineWinStreak = prevStats.onlineWinStreak || 0;
           incomingStats.onlineBestWinStreak = prevStats.onlineBestWinStreak || 0;
+          incomingStats.towerBestFloor = Math.max(incomingStats.towerBestFloor ?? 0, prevStats.towerBestFloor || 0);
+          incomingStats.towerTotalFloorsCleared = Math.max(
+            incomingStats.towerTotalFloorsCleared ?? 0,
+            prevStats.towerTotalFloorsCleared || 0
+          );
+          incomingStats.towerClears = Math.max(incomingStats.towerClears ?? 0, prevStats.towerClears || 0);
+          incomingStats.towerHardClears = Math.max(incomingStats.towerHardClears ?? 0, prevStats.towerHardClears || 0);
+          incomingStats.towerExpertClears = Math.max(incomingStats.towerExpertClears ?? 0, prevStats.towerExpertClears || 0);
+          incomingStats.towerNoAccClears = Math.max(incomingStats.towerNoAccClears ?? 0, prevStats.towerNoAccClears || 0);
           const mergedExpert: Record<string, number> = { ...(prevStats.expertWinsByChar || {}) };
           for (const [cid, n] of Object.entries(incomingStats.expertWinsByChar || {})) {
             mergedExpert[cid] = Math.max(Number(n) || 0, mergedExpert[cid] || 0);
@@ -3068,8 +3227,29 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       const rawDiff = p.difficulty;
       const diff: 'easy' | 'normal' | 'hard' | 'expert' =
         rawDiff === 'easy' || rawDiff === 'hard' || rawDiff === 'expert' ? rawDiff : 'normal';
+      const noAccessoryRun = Boolean(p.noAccessoryRun);
       const reward = grantTowerClearedReward(me, floor, diff);
-      ack?.({ ok: true, reward, cloudProfile: toCloudProfileSyncData(me) });
+      let newlyUnlockedAchievements: string[] = [];
+      if (floor > 0) {
+        me.stats.towerBestFloor = Math.max(me.stats.towerBestFloor || 0, floor);
+        me.stats.towerTotalFloorsCleared = (me.stats.towerTotalFloorsCleared || 0) + floor;
+        if (floor >= 10) {
+          me.stats.towerClears = (me.stats.towerClears || 0) + 1;
+          if (diff === 'hard' || diff === 'expert') {
+            me.stats.towerHardClears = (me.stats.towerHardClears || 0) + 1;
+          }
+          if (diff === 'expert') {
+            me.stats.towerExpertClears = (me.stats.towerExpertClears || 0) + 1;
+          }
+          if (noAccessoryRun) {
+            me.stats.towerNoAccClears = (me.stats.towerNoAccClears || 0) + 1;
+          }
+        }
+        const towerEval = evaluateTowerAchievements(me.stats, me.unlockedAchievements);
+        const applied = applyServerAchievementEval(me, towerEval);
+        newlyUnlockedAchievements = applied.newlyUnlockedAch;
+      }
+      ack?.({ ok: true, reward, newlyUnlockedAchievements, cloudProfile: toCloudProfileSyncData(me) });
     });
 
     socket.on('tower:pay_entry', (_payload: unknown, ack?: (res: AckResult) => void) => {
@@ -3100,6 +3280,59 @@ export function setupSocial(io: Server, deps: SetupSocialDeps): void {
       me.towerDaily = consumeTowerAttempt(me.towerDaily);
       scheduleSave();
       ack?.({ ok: true, coins: res.coins, cloudProfile: toCloudProfileSyncData(me) });
+    });
+
+    socket.on('shop:breakthrough_accessory', (payload: unknown, ack?: (res: AckResult) => void) => {
+      const me = getAuthedUser(socket);
+      if (!me) {
+        ack?.({ ok: false, error: 'Cần đăng nhập để đột phá phụ kiện.' });
+        return;
+      }
+      if (!checkSlidingLimit(`bt_acc:${me.id}`, 12, 60000)) {
+        ack?.({ ok: false, error: 'Thao tác quá nhanh, vui lòng thử lại sau.' });
+        return;
+      }
+      const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const accId = typeof p.accId === 'string' ? p.accId : '';
+      const branchId = p.branchId === 'a' || p.branchId === 'b' ? p.branchId : null;
+      if (!accId || !branchId || !VALID_ACC_IDS.has(accId)) {
+        ack?.({ ok: false, error: 'Phụ kiện hoặc nhánh đột phá không hợp lệ.' });
+        return;
+      }
+      if (!me.unlockedAccessories.includes(accId)) {
+        ack?.({ ok: false, error: 'Bạn chưa sở hữu phụ kiện này.' });
+        return;
+      }
+      const level = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(me.accessoryLevels[accId] || 1)));
+      if (level < MAX_ACCESSORY_LEVEL) {
+        ack?.({ ok: false, error: `Cần nâng cấp phụ kiện lên Lv.${MAX_ACCESSORY_LEVEL} để đột phá.` });
+        return;
+      }
+      const btDef = getAccessoryBreakthrough(accId, branchId);
+      if (!btDef) {
+        ack?.({ ok: false, error: 'Nhánh đột phá không tồn tại.' });
+        return;
+      }
+      if (!me.accessoryBreakthroughs || typeof me.accessoryBreakthroughs !== 'object') {
+        me.accessoryBreakthroughs = {};
+      }
+      const prevBranch = me.accessoryBreakthroughs[accId];
+      if (prevBranch === branchId) {
+        ack?.({ ok: false, error: 'Bạn đã kích hoạt nhánh này rồi.' });
+        return;
+      }
+      const cost = prevBranch
+        ? ACCESSORY_BREAKTHROUGH_SWITCH_COST_SHARDS
+        : ACCESSORY_BREAKTHROUGH_COST_SHARDS;
+      const curShards = Math.max(0, Math.floor(Number(me.forgeShards || 0)));
+      if (curShards < cost) {
+        ack?.({ ok: false, error: `Cần ${cost} Mảnh Rèn (hiện có ${curShards}). Săn Boss hoặc Boss Tháp để nhận!` });
+        return;
+      }
+      me.forgeShards = curShards - cost;
+      me.accessoryBreakthroughs[accId] = branchId;
+      scheduleSave();
+      ack?.({ ok: true, cloudProfile: toCloudProfileSyncData(me) });
     });
 
     socket.on('weekly_challenge:get', (_payload: unknown, ack?: (res: AckResult) => void) => {

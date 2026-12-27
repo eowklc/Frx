@@ -692,6 +692,7 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     aceBreathCastId: 0,
     burstUsedThisRound: Boolean(nf.burstUsedThisRound),
     burstFxTimer: nf.burstFxTimer || 0,
+    burstCooldown: nf.burstCooldown || 0,
     reviveChargesPerRound: 0,
     reviveChargesLeft: 0,
     reviveHpRatio: 0.3,
@@ -723,6 +724,18 @@ export function createReplayFighterEntity(nf: NetFighterState, map: MapDef): Fig
     spiderMaxStep: 0,
     spiderMaxTargetIdx: -1,
     spiderMaxCastId: 0,
+    gravC1Phase: nf.gravC1Phase || 0,
+    gravC1Charge: nf.gravC1Charge || 0,
+    gravC1Timer: 0,
+    gravC1CastId: 0,
+    gravC1PullHitDone: false,
+    gravDistortTimer: nf.gravDistortTimer || 0,
+    gravDistortMax: 0.75,
+    gravC2Active: Boolean(nf.gravC2Active),
+    gravC2HoldTime: nf.gravC2HoldTime || 0,
+    gravC2FireTimer: 0,
+    gravC2CastId: 0,
+    gravC3BeamTimer: nf.gravC3BeamTimer || 0,
     roundsWon: nf.roundsWon ?? 0,
     damageDealt: nf.damageDealt ?? 0,
     maxCombo: nf.maxCombo ?? 0,
@@ -857,6 +870,12 @@ export function applyReplayFrameToEntities(
     f.kashimoOrbTargetX = nf.kashimoOrbTargetX || 0;
     f.kashimoOrbTargetY = nf.kashimoOrbTargetY || 0;
     f.kashimoStormTimer = nf.kashimoStormTimer || 0;
+    f.gravC1Phase = nf.gravC1Phase || 0;
+    f.gravC1Charge = nf.gravC1Charge || 0;
+    f.gravDistortTimer = nf.gravDistortTimer || 0;
+    f.gravC2Active = Boolean(nf.gravC2Active);
+    f.gravC2HoldTime = nf.gravC2HoldTime || 0;
+    f.gravC3BeamTimer = nf.gravC3BeamTimer || 0;
     f.activeBeam = nf.activeBeam
       ? {
           timer: nf.activeBeam.timer,

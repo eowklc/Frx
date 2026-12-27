@@ -27,7 +27,18 @@ import {
   computeSlipFactor,
   SharedPhysicsEnv,
 } from './systems/physics';
-import { ACHIEVEMENTS, getAccessoryBonusScale, getAccessoryById, getCharacterLevelScale, resolveAccessorySynergy } from './shopData';
+import {
+  ACHIEVEMENTS,
+  MAX_ACCESSORY_LEVEL,
+  getAccessoryBonusScale,
+  getAccessoryBreakthrough,
+  getAccessoryById,
+  getAccessoryWeaknessScale,
+  getBreakerBeltReductionPct,
+  getCharacterLevelScale,
+  getReviveHpRatioForLevel,
+  resolveAccessorySynergy,
+} from './shopData';
 import { ComboHighlightRecorder } from './comboHighlight';
 import {
   TOWER_ROUND_TIME_SEC,
@@ -310,8 +321,10 @@ export class GameEngine {
   } | null = null;
 
   private rafId: number | null = null;
+  private bgTickTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private lastTimestamp = 0;
+  private lastBgTickPerf = 0;
   private simAccum = 0;
   private avgFrameDt = 1 / 60;
   private hudEmitAccum = 0;
@@ -817,6 +830,7 @@ export class GameEngine {
     let dmgMult = 1;
     let spdMult = 1;
     let defMult = 1;
+    let defFlat = 0;
     let hpMult = 1;
     let critAdd = 0;
     let cdr = 1;
@@ -892,16 +906,23 @@ export class GameEngine {
       this.config.accessoryLevels ||
       this.saveData.accessoryLevels ||
       {};
+    const breakthroughsMap =
+      this.config.teamFighters?.[index]?.accessoryBreakthroughs ||
+      this.config.accessoryBreakthroughs ||
+      this.saveData.accessoryBreakthroughs ||
+      {};
     const effectiveAccessoryIds = this.config.weeklyChallengeFairRules ? [] : accessoryIds;
     for (const accId of effectiveAccessoryIds) {
       const acc = getAccessoryById(accId);
       if (!acc) continue;
-      const lvl = Math.max(1, Math.min(10, Math.floor(Number(levelsMap[accId]) || 1)));
+      const lvl = Math.max(1, Math.min(MAX_ACCESSORY_LEVEL, Math.floor(Number(levelsMap[accId]) || 1)));
       const scale = getAccessoryBonusScale(lvl);
-      // Positive strengths scale with accessory level; negative trade-off penalties stay flat (1.0x)
-      const val = (v?: number) => (v ? (v > 0 ? v * scale : v) : 0);
+      const weakScale = getAccessoryWeaknessScale(lvl);
+      // Strengths scale strongly (1.0x -> 2.35x); weaknesses scale lightly (1.0x -> 1.45x).
+      const val = (v?: number) => (v ? (v > 0 ? v * scale : v * weakScale) : 0);
       if (acc.bonuses.damagePct) dmgMult += val(acc.bonuses.damagePct);
       if (acc.bonuses.speedPct) spdMult += val(acc.bonuses.speedPct);
+      if (acc.bonuses.defenseFlat) defFlat += val(acc.bonuses.defenseFlat);
       if (acc.bonuses.defensePct) defMult += val(acc.bonuses.defensePct);
       if (acc.bonuses.hpPct) hpMult += val(acc.bonuses.hpPct);
       if (acc.bonuses.critRatePct) critAdd += val(acc.bonuses.critRatePct);
@@ -921,16 +942,46 @@ export class GameEngine {
       if (acc.bonuses.startingRage) startingRage += val(acc.bonuses.startingRage);
       if (acc.bonuses.reviveChargesPerRound) {
         reviveChargesPerRound += Math.max(1, Math.floor(acc.bonuses.reviveChargesPerRound));
-        reviveHpRatio = Math.max(reviveHpRatio, acc.bonuses.reviveHpRatio || 0.3);
+        reviveHpRatio = Math.max(reviveHpRatio, getReviveHpRatioForLevel(lvl));
       }
       if (acc.bonuses.burstCostReductionPct) {
-        burstCostReductionPct += Math.min(0.55, val(acc.bonuses.burstCostReductionPct));
+        burstCostReductionPct += getBreakerBeltReductionPct(lvl);
         burstDmgMult = Math.min(burstDmgMult, 0.72);
+      }
+      // Lv.10 Accessory Breakthrough branch bonuses
+      if (lvl >= MAX_ACCESSORY_LEVEL) {
+        const bt = getAccessoryBreakthrough(accId, breakthroughsMap[accId]);
+        if (bt) {
+          const b = bt.bonuses;
+          if (b.damagePct) dmgMult += b.damagePct;
+          if (b.speedPct) spdMult += b.speedPct;
+          if (b.defenseFlat) defFlat += b.defenseFlat;
+          if (b.hpPct) hpMult += b.hpPct;
+          if (b.critRatePct) critAdd += b.critRatePct;
+          if (b.critDamagePct) critDamageBonus += b.critDamagePct;
+          if (b.cooldownReductionPct) cdr -= b.cooldownReductionPct;
+          if (b.rageGainPct) rageMult += b.rageGainPct;
+          if (b.statusResistPct) resist -= b.statusResistPct;
+          if (b.lifestealPct) lifestealPct += b.lifestealPct;
+          if (b.jumpPct) jumpMult += b.jumpPct;
+          if (b.dashCdrPct) dashCdr -= b.dashCdrPct;
+          if (b.thornReflectPct) thornReflectPct += b.thornReflectPct;
+          if (b.hpRegenPerSec) hpRegenPerSec += b.hpRegenPerSec;
+          if (b.antiHealPct) antiHealPct += b.antiHealPct;
+          if (b.armorPiercePct) armorPiercePct += b.armorPiercePct;
+          if (b.executeDmgPct) executeDmgPct += b.executeDmgPct;
+          if (b.skillDmgPct) skillDmgPct += b.skillDmgPct;
+          if (b.startingRage) startingRage += b.startingRage;
+          if (b.reviveHpBonus) reviveHpRatio += b.reviveHpBonus;
+          if (b.burstCostReductionPct) burstCostReductionPct += b.burstCostReductionPct;
+          if (b.burstDmgBonus) burstDmgMult += b.burstDmgBonus;
+        }
       }
     }
     const pairSynergy = resolveAccessorySynergy(effectiveAccessoryIds);
     if (pairSynergy) {
       if (pairSynergy.damagePct) dmgMult += pairSynergy.damagePct;
+      if (pairSynergy.defenseFlat) defFlat += pairSynergy.defenseFlat;
       if (pairSynergy.defensePct) defMult += pairSynergy.defensePct;
       if (pairSynergy.hpPct) hpMult += pairSynergy.hpPct;
       if (pairSynergy.speedPct) spdMult += pairSynergy.speedPct;
@@ -940,12 +991,13 @@ export class GameEngine {
       if (pairSynergy.statusResistPct) resist -= pairSynergy.statusResistPct;
       if (pairSynergy.reviveHpBonus) reviveHpRatio += pairSynergy.reviveHpBonus;
       if (pairSynergy.burstCostExtraPct) {
-        burstCostReductionPct = Math.min(0.6, burstCostReductionPct + pairSynergy.burstCostExtraPct);
+        burstCostReductionPct += pairSynergy.burstCostExtraPct;
         burstDmgMult = Math.max(burstDmgMult, 0.9);
       }
     }
-    const burstCostMult = Math.max(0.4, 1 - burstCostReductionPct);
-    reviveHpRatio = Math.max(0.25, Math.min(0.6, reviveHpRatio));
+    burstCostReductionPct = Math.min(0.7, burstCostReductionPct);
+    const burstCostMult = Math.max(0.3, 1 - burstCostReductionPct);
+    reviveHpRatio = Math.max(0.25, Math.min(0.65, reviveHpRatio));
     hpMult = Math.max(0.4, hpMult);
     dmgMult = Math.max(0.4, dmgMult);
     defMult = Math.max(0.3, defMult);
@@ -1147,7 +1199,7 @@ export class GameEngine {
       hp: startHp,
       delayedHp: startHp,
       baseDamage: def.stats.damage * dmgMult,
-      baseDefense: def.stats.defense * defMult,
+      baseDefense: Math.max(0, def.stats.defense * defMult + defFlat),
       baseSpeed: def.stats.speed * spdMult,
       critRate: Math.min(0.75, def.stats.critRate + critAdd),
       jumpForce: def.stats.jumpForce * jumpMult,
@@ -1388,6 +1440,7 @@ export class GameEngine {
       aceBreathCastId: 0,
       burstUsedThisRound: false,
       burstFxTimer: 0,
+      burstCooldown: 0,
       reviveChargesPerRound,
       reviveChargesLeft: reviveChargesPerRound,
       reviveHpRatio,
@@ -1419,6 +1472,18 @@ export class GameEngine {
       spiderMaxStep: 0,
       spiderMaxTargetIdx: -1,
       spiderMaxCastId: 0,
+      gravC1Phase: 0,
+      gravC1Charge: 0,
+      gravC1Timer: 0,
+      gravC1CastId: 0,
+      gravC1PullHitDone: false,
+      gravDistortTimer: 0,
+      gravDistortMax: 0.78,
+      gravC2Active: false,
+      gravC2HoldTime: 0,
+      gravC2FireTimer: 0,
+      gravC2CastId: 0,
+      gravC3BeamTimer: 0,
       roundsWon: 0,
       damageDealt: 0,
       maxCombo: 0,
@@ -1503,12 +1568,18 @@ export class GameEngine {
       window.addEventListener('keydown', this.input.handleKeyDown);
       window.addEventListener('keyup', this.input.handleKeyUp);
       window.addEventListener('blur', this.handleWindowBlur);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
       soundEngine.playMusic(this.isBossFight ? 'boss' : 'battle');
     }
     this.emitHud();
     this.lastTimestamp = 0;
+    this.lastBgTickPerf = 0;
     this.avgFrameDt = 1 / 60;
-    this.rafId = requestAnimationFrame(this.loop);
+    if (!this.isDemo && typeof document !== 'undefined' && document.hidden) {
+      this.startBackgroundTicker();
+    } else {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
   }
 
   public stepDemo(dt: number, w: number, h: number): HudSnapshot {
@@ -1712,6 +1783,29 @@ export class GameEngine {
       p2.facing = -1;
       this.applyDamage(p2, p1, 45, 'basic', 'physical', -150, -60, false, 0, false);
       return;
+    }
+    if (this.previewCharId === 'graviton') {
+      if (this.previewSlot === 0) {
+        p2.x = p1.x + 150;
+        p1.gravC1Phase = 2;
+        p1.gravC1Charge = this.previewRage ? 1.0 : 0.6;
+        p1.gravC1Timer = 0.5;
+        p1.gravC1PullHitDone = false;
+        p1.gravC1CastId = ++this.skillCastSeq;
+        p1.gravDistortTimer = 0.78;
+        p1.gravDistortMax = 0.78;
+        this.pool.spawnFloatingText(p1.x, p1.y - 108, 'ĐIỂM KỲ DỊ (HÚT & NỔ)!', '#C084FC', true, 1.1);
+        return;
+      }
+      if (this.previewSlot === 1) {
+        p2.x = p1.x + 260;
+        p1.gravC2Active = true;
+        p1.gravC2HoldTime = 0;
+        p1.gravC2FireTimer = 0.05;
+        p1.gravC2CastId = ++this.skillCastSeq;
+        this.pool.spawnFloatingText(p1.x, p1.y - 118, 'CẦU TRỌNG LỰC (MẢNH VỠ)!', '#A855F7', true, 1.1);
+        return;
+      }
     }
     this.dispatchCharacterSkill(p1, p2, this.previewCharId, this.previewSlot, 1.0, ++this.skillCastSeq);
   }
@@ -2011,6 +2105,10 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.bgTickTimer !== null) {
+      clearTimeout(this.bgTickTimer);
+      this.bgTickTimer = null;
+    }
     if (this.serverTickTimer !== null) {
       clearTimeout(this.serverTickTimer);
       this.serverTickTimer = null;
@@ -2019,11 +2117,65 @@ export class GameEngine {
       window.removeEventListener('keydown', this.input.handleKeyDown);
       window.removeEventListener('keyup', this.input.handleKeyUp);
       window.removeEventListener('blur', this.handleWindowBlur);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      }
     }
   }
 
   private handleWindowBlur = (): void => {
     this.input.clearKeys();
+  };
+
+  private stopBackgroundTicker(): void {
+    if (this.bgTickTimer !== null) {
+      clearTimeout(this.bgTickTimer);
+      this.bgTickTimer = null;
+    }
+    this.lastBgTickPerf = 0;
+  }
+
+  private startBackgroundTicker(): void {
+    if (this.destroyed || this.isHeadless || this.isDemo || this.bgTickTimer !== null) return;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.lastTimestamp = 0;
+    this.lastBgTickPerf = performance.now();
+    const TICK_MS = 1000 / 60;
+    const bgStep = () => {
+      if (this.destroyed) {
+        this.bgTickTimer = null;
+        return;
+      }
+      if (typeof document !== 'undefined' && !document.hidden) {
+        this.stopBackgroundTicker();
+        this.lastTimestamp = 0;
+        this.rafId = requestAnimationFrame(this.loop);
+        return;
+      }
+      const now = performance.now();
+      const rawDt = this.lastBgTickPerf > 0 ? (now - this.lastBgTickPerf) / 1000 : TICK_MS / 1000;
+      this.lastBgTickPerf = now;
+      this.stepSimulation(rawDt);
+      this.bgTickTimer = setTimeout(bgStep, TICK_MS);
+    };
+    this.bgTickTimer = setTimeout(bgStep, TICK_MS);
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (this.destroyed || this.isHeadless || this.isDemo) return;
+    if (document.hidden) {
+      this.input.clearKeys();
+      this.startBackgroundTicker();
+    } else {
+      this.stopBackgroundTicker();
+      this.lastTimestamp = 0;
+      if (this.rafId === null) {
+        this.rafId = requestAnimationFrame(this.loop);
+      }
+    }
   };
 
   public setPaused(p: boolean): void {
@@ -2222,56 +2374,57 @@ export class GameEngine {
     this.playSfx(`finisher:${payload.kind}`);
   }
 
+  /**
+   * Advances simulation strictly at fixed 60Hz real-time regardless of display FPS
+   * (30Hz, 60Hz, 120Hz, 144Hz, 240Hz, or throttled background tabs).
+   */
+  private stepSimulation(rawDt: number): void {
+    if (this.paused || this.destroyed) return;
+    const FIXED_DT = 1 / 60;
+    const MAX_FRAME_DT = 0.2;
+    const MAX_STEPS_PER_TICK = 12;
+    const safeDt = Number.isFinite(rawDt) ? Math.min(MAX_FRAME_DT, Math.max(0, rawDt)) : 0;
+    if (safeDt <= 0) return;
+
+    this.avgFrameDt = this.avgFrameDt * 0.9 + Math.min(0.05, Math.max(0.004, safeDt)) * 0.1;
+
+    try {
+      this.simAccum += safeDt;
+      let steps = 0;
+      while (this.simAccum >= FIXED_DT && steps < MAX_STEPS_PER_TICK) {
+        this.update(FIXED_DT);
+        this.simAccum -= FIXED_DT;
+        steps += 1;
+      }
+      if (steps >= MAX_STEPS_PER_TICK && this.simAccum > FIXED_DT) {
+        this.simAccum = FIXED_DT;
+      }
+      if (steps > 0 && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
+        this.hostSnapshotAccum = 0;
+        this.onHostSnapshot(this.exportNetSnapshot());
+      }
+    } catch (err) {
+      console.error('GameEngine step recovered:', err);
+    }
+  }
+
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
-    if (document.hidden) {
-      this.lastTimestamp = 0;
-      this.simAccum = 0;
-      this.rafId = requestAnimationFrame(this.loop);
+    if (!this.isDemo && typeof document !== 'undefined' && document.hidden) {
+      this.rafId = null;
+      this.startBackgroundTicker();
       return;
     }
     if (this.lastTimestamp <= 0) {
       this.lastTimestamp = timestamp;
-      this.simAccum = 0;
       this.rafId = requestAnimationFrame(this.loop);
       return;
     }
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
-    if (!Number.isFinite(rawDt) || rawDt < 0 || rawDt > 0.25) {
-      this.simAccum = 0;
-      this.rafId = requestAnimationFrame(this.loop);
-      return;
-    }
-    const FIXED_DT = 1 / 60;
-    this.avgFrameDt = this.avgFrameDt * 0.9 + Math.min(0.05, Math.max(0.004, rawDt)) * 0.1;
 
     try {
-      if (!this.paused) {
-        if (this.isOnlineGuest) {
-          const dt = Math.min(0.025, Math.max(0.001, rawDt));
-          this.update(dt);
-        } else {
-          // Fixed 60Hz timestep: only step twice on genuine steady ~30fps displays,
-          // never burst 2x speed on momentary hitches at 60Hz+!
-          const maxSteps = this.avgFrameDt > 0.026 ? 2 : 1;
-          const clampedDt = Math.min(maxSteps === 2 ? 0.04 : 0.025, rawDt);
-          this.simAccum += clampedDt;
-          let steps = 0;
-          while (this.simAccum >= FIXED_DT && steps < maxSteps) {
-            this.update(FIXED_DT);
-            this.simAccum -= FIXED_DT;
-            steps += 1;
-          }
-          if (this.simAccum > FIXED_DT) {
-            this.simAccum = maxSteps === 1 ? 0 : FIXED_DT * 0.25;
-          }
-          if (steps > 0 && this.isOnlineHost && this.onHostSnapshot && !this.isMatchOver) {
-            this.hostSnapshotAccum = 0;
-            this.onHostSnapshot(this.exportNetSnapshot());
-          }
-        }
-      }
+      this.stepSimulation(rawDt);
       this.render();
     } catch (err) {
       console.error('GameEngine frame recovered:', err);
@@ -2339,7 +2492,7 @@ export class GameEngine {
           ticketsEarned: entryTickets,
           coinBreakdown: [
             {
-              label: `Thưởng Raid Boss Co-op (${sharePct}% sát thương, trần 4.000 Xu)`,
+              label: `Thưởng Raid Boss Co-op (chia đều ${sharePct}%, tổng 12.000 Xu)`,
               amount: localEntry.coinsAwarded,
             },
           ],
@@ -2509,6 +2662,7 @@ export class GameEngine {
         aceBreathTimer: r2(f.aceBreathTimer),
         burstUsedThisRound: f.burstUsedThisRound,
         burstFxTimer: r2(f.burstFxTimer),
+        burstCooldown: r2(f.burstCooldown),
         jbSlashTimer: r2(f.jbSlashTimer),
         jbSlamTimer: r2(f.jbSlamTimer),
         jbVineTimer: r2(f.jbVineTimer),
@@ -2524,6 +2678,12 @@ export class GameEngine {
         spiderBarrageTimer: r2(f.spiderBarrageTimer),
         spiderBuffTimer: r2(f.spiderBuffTimer),
         spiderMaxTimer: r2(f.spiderMaxTimer),
+        gravC1Phase: f.gravC1Phase,
+        gravC1Charge: r2(f.gravC1Charge),
+        gravDistortTimer: r2(f.gravDistortTimer),
+        gravC2Active: f.gravC2Active,
+        gravC2HoldTime: r2(f.gravC2HoldTime),
+        gravC3BeamTimer: r2(f.gravC3BeamTimer),
         strangeIllusion:
           f.strangeIllusionTimer > 0
             ? {
@@ -2758,6 +2918,7 @@ export class GameEngine {
     if (nf.aceBreathTimer) out.aceBreathTimer = nf.aceBreathTimer;
     if (nf.burstUsedThisRound) out.burstUsedThisRound = true;
     if (nf.burstFxTimer) out.burstFxTimer = nf.burstFxTimer;
+    if (nf.burstCooldown) out.burstCooldown = nf.burstCooldown;
     if (nf.jbSlashTimer) out.jbSlashTimer = nf.jbSlashTimer;
     if (nf.jbSlamTimer) out.jbSlamTimer = nf.jbSlamTimer;
     if (nf.jbVineTimer) out.jbVineTimer = nf.jbVineTimer;
@@ -2775,6 +2936,16 @@ export class GameEngine {
     if (nf.spiderBarrageTimer) out.spiderBarrageTimer = nf.spiderBarrageTimer;
     if (nf.spiderBuffTimer) out.spiderBuffTimer = nf.spiderBuffTimer;
     if (nf.spiderMaxTimer) out.spiderMaxTimer = nf.spiderMaxTimer;
+    if (nf.gravC1Phase) {
+      out.gravC1Phase = nf.gravC1Phase;
+      if (nf.gravC1Charge) out.gravC1Charge = nf.gravC1Charge;
+    }
+    if (nf.gravDistortTimer) out.gravDistortTimer = nf.gravDistortTimer;
+    if (nf.gravC2Active) {
+      out.gravC2Active = true;
+      if (nf.gravC2HoldTime) out.gravC2HoldTime = nf.gravC2HoldTime;
+    }
+    if (nf.gravC3BeamTimer) out.gravC3BeamTimer = nf.gravC3BeamTimer;
     if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
     if (nf.activeBeam) out.activeBeam = nf.activeBeam;
     if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;
@@ -3193,6 +3364,7 @@ export class GameEngine {
       f.aceBreathTimer = nf.aceBreathTimer ?? 0;
       f.burstUsedThisRound = Boolean(nf.burstUsedThisRound);
       f.burstFxTimer = nf.burstFxTimer ?? 0;
+      f.burstCooldown = nf.burstCooldown ?? 0;
       f.jbSlashTimer = nf.jbSlashTimer ?? 0;
       f.jbSlamTimer = nf.jbSlamTimer ?? 0;
       f.jbVineTimer = nf.jbVineTimer ?? 0;
@@ -3208,6 +3380,12 @@ export class GameEngine {
       f.spiderBarrageTimer = nf.spiderBarrageTimer ?? 0;
       f.spiderBuffTimer = nf.spiderBuffTimer ?? 0;
       f.spiderMaxTimer = nf.spiderMaxTimer ?? 0;
+      f.gravC1Phase = nf.gravC1Phase ?? 0;
+      f.gravC1Charge = nf.gravC1Charge ?? 0;
+      f.gravDistortTimer = nf.gravDistortTimer ?? 0;
+      f.gravC2Active = Boolean(nf.gravC2Active);
+      f.gravC2HoldTime = nf.gravC2HoldTime ?? 0;
+      f.gravC3BeamTimer = nf.gravC3BeamTimer ?? 0;
       f.strangeIllusionTimer = nf.strangeIllusion?.timer || 0;
       f.strangeIllusionCenterX = nf.strangeIllusion?.centerX || 0;
       f.strangeIllusionCenterY = nf.strangeIllusion?.centerY || 0;
@@ -5256,8 +5434,9 @@ export class GameEngine {
       }
     }
 
-    // Burst shockwave visual timer & Jungle Boy active skill timers / bleed DoT
+    // Burst shockwave visual & 5s cooldown timers & Jungle Boy active skill timers / bleed DoT
     if (f.burstFxTimer > 0) f.burstFxTimer = Math.max(0, f.burstFxTimer - dt);
+    if (f.burstCooldown > 0) f.burstCooldown = Math.max(0, f.burstCooldown - dt);
     if (f.jbSlashTimer > 0) f.jbSlashTimer = Math.max(0, f.jbSlashTimer - dt);
     if (f.jbVineTimer > 0) f.jbVineTimer = Math.max(0, f.jbVineTimer - dt);
     if (f.jbCounterTimer > 0) f.jbCounterTimer = Math.max(0, f.jbCounterTimer - dt);
@@ -5293,6 +5472,246 @@ export class GameEngine {
     }
     if (f.spiderBarrageTimer > 0) f.spiderBarrageTimer = Math.max(0, f.spiderBarrageTimer - dt);
     if (f.spiderBuffTimer > 0) f.spiderBuffTimer = Math.max(0, f.spiderBuffTimer - dt);
+
+    // Graviton Rework Active Mechanics & Timers
+    if (f.gravDistortTimer > 0) f.gravDistortTimer = Math.max(0, f.gravDistortTimer - dt);
+    if (f.gravC3BeamTimer > 0) f.gravC3BeamTimer = Math.max(0, f.gravC3BeamTimer - dt);
+
+    // Graviton C1 Phase 2: 0.5s Palm Singularity pull + stun + screen distortion, then expanding blast!
+    if (f.gravC1Phase === 2 && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.gravC1Timer = Math.max(0, f.gravC1Timer - dt);
+      f.gravDistortTimer = Math.max(f.gravDistortTimer, 0.25);
+      f.animState = 'skill';
+      f.vx *= Math.pow(0.02, dt);
+
+      const palmX = f.x + f.facing * 42;
+      const palmY = f.y - 50;
+      const charge = Math.max(0, Math.min(1, f.gravC1Charge));
+      const isRage = f.isRageActive;
+      const maxMapRange = this.map.worldWidth * 0.7;
+      const pullRadius = maxMapRange;
+      const explodeRadius = maxMapRange;
+
+      // Ambient inward distortion sparks
+      if (this.settings.combatEffects && Math.random() < 0.7) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 40 + Math.random() * Math.min(pullRadius * 0.55, 360);
+        this.pool.spawnParticle(
+          palmX + Math.cos(ang) * dist,
+          palmY + Math.sin(ang) * dist,
+          -Math.cos(ang) * 260,
+          -Math.sin(ang) * 260,
+          3.2,
+          Math.random() < 0.5 ? '#C084FC' : '#38BDF8',
+          0.22,
+          'spark',
+          0
+        );
+      }
+
+      // Pull enemies toward the palm singularity and apply ~0.5s stun
+      for (const e of this.getEnemies(f, true)) {
+        if (e.megumiShadowTimer > 0) continue;
+        const dx = palmX - e.x;
+        const dy = palmY - (e.y - 44);
+        const dist = Math.hypot(dx, dy);
+        if (dist <= pullRadius) {
+          const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, pullRadius)));
+          const pullScale = 1 - distRatio * 0.55;
+          const pullStrength = (dist > 34 ? 1450 : 260) * (1 + charge * 0.35) * pullScale;
+          const nx = dist > 1 ? dx / dist : 0;
+          const ny = dist > 1 ? dy / dist : 0;
+          e.vx += nx * pullStrength * dt;
+          e.vy += ny * pullStrength * 0.65 * dt;
+          if (!f.gravC1PullHitDone && e.infinityTimer <= 0 && !e.isBlocking) {
+            e.stunTimer = Math.max(e.stunTimer, 0.55 * e.statusResistFactor);
+          }
+        }
+      }
+      for (const m of this.minions) {
+        if (!this.isEnemyMinion(f, m)) continue;
+        const dx = palmX - m.x;
+        const dy = palmY - (m.y - 26);
+        const dist = Math.hypot(dx, dy);
+        if (dist <= pullRadius) {
+          const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, pullRadius)));
+          const nx = dist > 1 ? dx / dist : 0;
+          m.vx += nx * 1200 * (1 - distRatio * 0.55) * dt;
+          if (!f.gravC1PullHitDone) {
+            m.stunTimer = Math.max(m.stunTimer || 0, 0.55);
+          }
+        }
+      }
+      if (!f.gravC1PullHitDone) {
+        f.gravC1PullHitDone = true;
+        this.playSfx('teleport');
+        this.triggerShake(5 + charge * 4, 0.16);
+      }
+
+      // Detonate after 0.5s pull phase!
+      if (f.gravC1Timer <= 0) {
+        f.gravC1Phase = 0;
+        f.gravC1PullHitDone = false;
+        f.gravDistortTimer = 0.42;
+        f.gravDistortMax = 0.78;
+        const dmgScale = f.baseDamage / 45;
+        const blastDmg = (78 + charge * 62) * (isRage ? 1.2 : 1.0) * dmgScale;
+        const kbX = 480 + charge * 260;
+        const kbY = -300 - charge * 170;
+
+        this.playSfx('explosion');
+        this.triggerShake(11 + charge * 8, 0.34);
+        this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.38 + charge * 0.22);
+        this.screenFlashColor = '#A855F7';
+        const visualExplodeRadius = Math.min(explodeRadius, (isRage ? 300 : 260) + charge * 180);
+        this.pool.spawnExplosion(palmX, palmY, visualExplodeRadius, '#A855F7', this.settings.graphicsQuality);
+        this.pool.spawnBurst(
+          palmX,
+          palmY,
+          Math.round(18 + charge * 18),
+          '#E879F9',
+          140,
+          360 + charge * 160,
+          4,
+          8,
+          0.42,
+          this.settings.graphicsQuality,
+          'spark',
+          0
+        );
+        this.pool.spawnFloatingText(
+          palmX,
+          palmY - 46,
+          charge >= 0.85 ? 'SIÊU NỔ KỲ DỊ!' : 'BÙNG NỔ KỲ DỊ!',
+          '#E879F9',
+          true,
+          1.15 + charge * 0.22
+        );
+
+        for (const e of this.getEnemies(f, true)) {
+          if (e.hp <= 0 || e.megumiShadowTimer > 0) continue;
+          const dx = e.x - palmX;
+          const dy = e.y - 44 - palmY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= explodeRadius) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, explodeRadius)));
+            const dmgFalloff = 1 - distRatio * 0.78;
+            const kbFalloff = 1 - distRatio * 0.45;
+            const finalDmg = Math.max(1, blastDmg * dmgFalloff);
+            const dir = e.x >= palmX ? 1 : -1;
+            this.applyDamage(
+              f,
+              e,
+              finalDmg,
+              'grav_hole',
+              'gravity',
+              dir * kbX * kbFalloff,
+              kbY * kbFalloff,
+              charge >= 0.9 && distRatio <= 0.45,
+              (0.4 + charge * 0.2) * (1 - distRatio * 0.4),
+              charge >= 0.5 || isRage,
+              false,
+              f.gravC1CastId || 0
+            );
+          }
+        }
+        for (const m of this.minions) {
+          if (!this.isEnemyMinion(f, m)) continue;
+          const dx = m.x - palmX;
+          const dy = m.y - 26 - palmY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= explodeRadius) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, explodeRadius)));
+            const dmgFalloff = 1 - distRatio * 0.78;
+            const kbFalloff = 1 - distRatio * 0.45;
+            const finalDmg = Math.max(1, blastDmg * dmgFalloff);
+            const dir = m.x >= palmX ? 1 : -1;
+            this.applyDamageToMinion(f, m, finalDmg, 'gravity', dir * kbX * kbFalloff, kbY * kbFalloff, 0.4 * (1 - distRatio * 0.4), false);
+          }
+        }
+        f.gravC1Charge = 0;
+      }
+    }
+
+    // Graviton C2 Active: Overhead Gravity Orb gathering & firing debris shards toward enemy
+    // Can be held indefinitely; after ~3.5s, shards slow down, deal less damage & less stun.
+    if (f.gravC2Active && f.hp > 0 && f.timeStopTimer <= 0) {
+      f.gravC2FireTimer -= dt;
+      const orbX = f.x;
+      const orbY = f.y - 114;
+      const decayProgress = Math.max(0, Math.min(1, (f.gravC2HoldTime - 3.5) / 5.5));
+      const isRage = f.isRageActive;
+
+      if (this.settings.combatEffects && Math.random() < (decayProgress > 0.5 ? 0.22 : 0.42)) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = 34 + Math.random() * 28;
+        this.pool.spawnParticle(
+          orbX + Math.cos(ang) * r,
+          orbY + Math.sin(ang) * r,
+          -Math.cos(ang) * 120,
+          -Math.sin(ang) * 120,
+          2.6,
+          decayProgress > 0.5 ? '#818CF8' : '#C084FC',
+          0.22,
+          'circle',
+          0
+        );
+      }
+
+      if (f.gravC2FireTimer <= 0) {
+        const baseInterval = isRage ? 0.2 : 0.27;
+        const slowInterval = isRage ? 0.62 : 0.8;
+        f.gravC2FireTimer = baseInterval + (slowInterval - baseInterval) * decayProgress;
+
+        const target = this.getNearestEnemy(f);
+        const speed = (isRage ? 920 : 840) * (1 - decayProgress * 0.58);
+        const dmgScale = f.baseDamage / 45;
+        const shardDmg = Math.max(5, Math.round((isRage ? 22 : 18) * (1 - decayProgress * 0.62) * dmgScale));
+        const shardStun = Math.max(0.06, (isRage ? 0.26 : 0.22) * (1 - decayProgress * 0.72));
+
+        let dirX = f.facing;
+        let dirY = 0;
+        if (target && target.hp > 0) {
+          const dx = target.x - orbX;
+          const dy = target.y - 46 - orbY;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          dirX = dx / dist;
+          dirY = dy / dist;
+          f.facing = target.x >= f.x ? 1 : -1;
+        }
+        const spread = (Math.random() - 0.5) * 0.14;
+        const cosS = Math.cos(spread);
+        const sinS = Math.sin(spread);
+        const vx = (dirX * cosS - dirY * sinS) * speed;
+        const vy = (dirX * sinS + dirY * cosS) * speed;
+
+        this.playSfx('click');
+        this.pool.spawnProjectile({
+          id: `grav_debris_${this.globalTime}_${Math.random()}`,
+          ownerIndex: f.index,
+          skillId: 'grav_invert',
+          castId: f.gravC2CastId || 0,
+          element: 'gravity',
+          x: orbX + (Math.random() - 0.5) * 26,
+          y: orbY + (Math.random() - 0.5) * 18,
+          vx,
+          vy,
+          radius: decayProgress > 0.6 ? 9 : 11,
+          damage: shardDmg,
+          knockbackX: dirX * (95 - decayProgress * 45),
+          knockbackY: -65,
+          life: 1.9,
+          maxLife: 1.9,
+          color: decayProgress > 0.55 ? '#64748B' : isRage ? '#E879F9' : '#A855F7',
+          kind: 'grav_debris',
+          gravity: 160 * decayProgress,
+          bounces: 0,
+          piercing: false,
+          angle: Math.atan2(vy, vx),
+          stunDuration: shardStun,
+        });
+      }
+    }
 
     // Spider-Man Rage C3: Lưới Tơ Liên Hoàn (Maximum Spider) 5-hit web-dash blitz + slam explosion!
     if (f.spiderMaxTimer > 0 && f.hp > 0 && f.timeStopTimer <= 0) {
@@ -5719,7 +6138,7 @@ export class GameEngine {
     const burstRageCost = f.isRageActive
       ? Math.max(10, Math.round(25 * (f.burstCostMult || 1)))
       : Math.max(15, Math.round(50 * (f.burstCostMult || 1)));
-    const canAffordBurst = f.rage >= burstRageCost;
+    const canAffordBurst = f.rage >= burstRageCost && f.burstCooldown <= 0;
     if (
       f.hp > 0 &&
       f.def.id !== RAID_BOSS_ID &&
@@ -5761,6 +6180,15 @@ export class GameEngine {
       f.xiBeoBlinkRemaining = 0;
       f.xiBeoSlamActive = false;
       f.xiBeoSlamHitAny = false;
+      if (f.gravC1Phase === 1) {
+        f.gravC1Phase = 0;
+        f.gravC1Charge = 0;
+      }
+      if (f.gravC2Active) {
+        f.gravC2Active = false;
+        f.gravC2HoldTime = 0;
+        f.skillCooldowns[1] = Math.max(f.skillCooldowns[1], f.skillMaxCooldowns[1] * 0.5);
+      }
       f.baocSlamActive = false;
       f.baocSlamHitAny = false;
       f.bananaBallTimer = 0;
@@ -6343,13 +6771,107 @@ export class GameEngine {
       }
     }
 
-    // Blocking (disabled while rooted by grass trap!)
+    // Graviton C1 (Hold up to 1s to charge expanding palm singularity) & C2 (Hold indefinitely overhead debris orb)
+    if (f.def.id === 'graviton') {
+      const canBeginGravC1 =
+        f.gravC1Phase === 0 &&
+        f.skillCooldowns[0] <= 0 &&
+        !f.isBlocking &&
+        f.rollingTimer <= 0 &&
+        (f.actionLockTimer <= 0 || f.canCancelToSkill);
+
+      if (f.gravC1Phase === 1) {
+        f.gravC1Charge = Math.min(1.0, f.gravC1Charge + dt);
+        f.animState = 'skill';
+        f.vx *= Math.pow(0.08, dt);
+        f.gravDistortTimer = Math.max(f.gravDistortTimer, 0.25);
+        f.gravDistortMax = 0.78;
+        const palmX = f.x + f.facing * 42;
+        const palmY = f.y - 50;
+        const chargePullRadius = this.map.worldWidth * 0.7;
+        for (const e of this.getEnemies(f, true)) {
+          if (e.megumiShadowTimer > 0) continue;
+          const dx = palmX - e.x;
+          const dy = palmY - (e.y - 44);
+          const dist = Math.hypot(dx, dy);
+          if (dist <= chargePullRadius && dist > 20) {
+            const distRatio = Math.max(0, Math.min(1, dist / Math.max(1, chargePullRadius)));
+            e.vx += (dx / dist) * 420 * (1 - distRatio * 0.55) * dt;
+          }
+        }
+        if (!inp.skill1 || f.gravC1Charge >= 1.0) {
+          f.gravC1Phase = 2;
+          f.gravC1Timer = 0.5;
+          f.gravC1PullHitDone = false;
+          f.gravDistortTimer = 0.78;
+          f.gravDistortMax = 0.78;
+          f.actionLockTimer = 0.56;
+          f.skillCooldowns[0] = f.skillMaxCooldowns[0];
+          f.skillsUsed += 1;
+          this.pool.spawnFloatingText(
+            f.x,
+            f.y - 112,
+            f.gravC1Charge >= 0.85 ? 'TÍCH TỤ TỐI ĐA!' : 'ĐIỂM KỲ DỊ!',
+            '#C084FC',
+            true,
+            1.08
+          );
+        }
+      } else if (inp.justPressed.skill1 && canBeginGravC1) {
+        if (f.gravC2Active) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+        f.canCancelToSkill = false;
+        f.activeHitbox.active = false;
+        f.gravC1Phase = 1;
+        f.gravC1Charge = 0;
+        f.gravC1Timer = 0;
+        f.gravC1PullHitDone = false;
+        f.gravC1CastId = ++this.skillCastSeq;
+        f.gravDistortTimer = 0.35;
+        f.gravDistortMax = 0.78;
+        this.playSfx('teleport');
+      }
+
+      // C2: Indefinite hold overhead gravity orb (allows full movement & jumping!)
+      const canBeginGravC2 =
+        !f.gravC2Active &&
+        f.gravC1Phase === 0 &&
+        f.skillCooldowns[1] <= 0 &&
+        !f.isBlocking &&
+        f.rollingTimer <= 0 &&
+        (f.actionLockTimer <= 0 || f.canCancelToSkill);
+
+      if (f.gravC2Active) {
+        f.gravC2HoldTime += dt;
+        if ((!inp.skill2 && f.gravC2HoldTime >= 0.65) || f.isBlocking) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+      } else if (inp.justPressed.skill2 && canBeginGravC2) {
+        f.canCancelToSkill = false;
+        f.activeHitbox.active = false;
+        f.gravC2Active = true;
+        f.gravC2HoldTime = 0;
+        f.gravC2FireTimer = 0.08;
+        f.gravC2CastId = ++this.skillCastSeq;
+        f.skillsUsed += 1;
+        this.playSfx('teleport');
+        this.pool.spawnFloatingText(f.x, f.y - 122, 'CẦU TRỌNG LỰC!', '#A855F7', true, 1.05);
+      }
+    }
+
+    // Blocking (disabled while rooted by grass trap or channeling Graviton C1/C2!)
     f.isBlocking =
       inp.block &&
       f.rootTimer <= 0 &&
       f.actionLockTimer <= 0 &&
       f.rollingTimer <= 0 &&
-      f.milkCharge === 0;
+      f.milkCharge === 0 &&
+      f.gravC1Phase === 0;
 
     // Movement (disabled only when locked, rooted, rolling, blocking, or firing active beam)
     const canMove =
@@ -6727,6 +7249,7 @@ export class GameEngine {
       if (
         f.def.id !== 'bo_chien_binh' &&
         f.def.id !== 'ryu' &&
+        f.def.id !== 'graviton' &&
         !bananaGreenLocked &&
         !bananaRageC1Locked &&
         inp.justPressed.skill1 &&
@@ -6735,6 +7258,7 @@ export class GameEngine {
         this.executeSkill(f, opp, 0, moveDir);
         castSkill = true;
       } else if (
+        f.def.id !== 'graviton' &&
         !bananaGreenLocked &&
         !bananaRageC2Locked &&
         !ryuLocks[1] &&
@@ -6744,6 +7268,15 @@ export class GameEngine {
         this.executeSkill(f, opp, 1, moveDir);
         castSkill = true;
       } else if (!ryuLocks[2] && !hakariLocks[2] && inp.justPressed.skill3 && f.skillCooldowns[2] <= 0) {
+        if (f.def.id === 'graviton' && f.gravC2Active) {
+          f.gravC2Active = false;
+          f.gravC2HoldTime = 0;
+          f.skillCooldowns[1] = f.skillMaxCooldowns[1];
+        }
+        if (f.def.id === 'graviton' && f.gravC1Phase === 1) {
+          f.gravC1Phase = 0;
+          f.gravC1Charge = 0;
+        }
         this.executeSkill(f, opp, 2, moveDir);
         castSkill = true;
       }
@@ -8231,55 +8764,91 @@ export class GameEngine {
         }
         break;
 
-      // 12. GRAVITON (Trọng Lực)
+      // 12. GRAVITON (Trọng Lực - Reworked C1/C2/C3)
       case 'graviton':
         if (slot === 0) {
-          f.actionLockTimer = 0.26;
+          // Direct cast fallback (e.g. Mahoraga copy / skill preview)
+          f.actionLockTimer = 0.56;
+          f.gravC1Phase = 2;
+          f.gravC1Charge = rage ? 0.85 : 0.4;
+          f.gravC1Timer = 0.5;
+          f.gravC1PullHitDone = false;
+          f.gravC1CastId = castId;
+          f.gravDistortTimer = 0.78;
+          f.gravDistortMax = 0.78;
           this.playSfx('teleport');
-          this.zones.push({
-            id: `bhole_${this.globalTime}`,
-            ownerIndex: f.index,
-            kind: 'black_hole',
-            x: (f.x + opp.x) * 0.5,
-            y: this.map.groundY - 55,
-            radius: rage ? 210 : 165,
-            life: rage ? 2.0 : 1.3,
-            maxLife: rage ? 2.0 : 1.3,
-            tickTimer: 0.3,
-            damagePerTick: dmg * 0.25,
-            color: '#8B5CF6',
-            castId,
-          });
+          this.pool.spawnFloatingText(f.x, f.y - 110, 'ĐIỂM KỲ DỊ!', '#C084FC', true, 1.1);
         } else if (slot === 1) {
-          f.actionLockTimer = 0.3;
-          this.playSfx('heavy');
-          for (const e of this.getEnemies(f, true)) {
-            if (Math.hypot(e.x - f.x, e.y - f.y) < 340) {
-              this.applyDamage(f, e, dmg, skill.id, 'gravity', 0, -680, true, 0.5, true, false, castId);
-            }
-          }
-          for (const m of this.minions) {
-            if (this.isEnemyMinion(f, m) && Math.hypot(m.x - f.x, m.y - f.y) < 340) {
-              this.applyDamageToMinion(f, m, dmg, 'gravity', 0, -650, 0.5, true);
-            }
+          // Direct cast fallback (e.g. Mahoraga copy): launch 4 rapid gravity debris shards
+          f.actionLockTimer = 0.28;
+          this.playSfx('teleport');
+          const count = rage ? 6 : 4;
+          const orbX = f.x;
+          const orbY = f.y - 112;
+          const target = opp;
+          const dx = target.x - orbX;
+          const dy = target.y - 46 - orbY;
+          const dist = Math.max(16, Math.hypot(dx, dy));
+          const dirX = dx / dist;
+          const dirY = dy / dist;
+          for (let i = 0; i < count; i++) {
+            const spread = (i - (count - 1) * 0.5) * 0.14;
+            const cosS = Math.cos(spread);
+            const sinS = Math.sin(spread);
+            const spd = 820;
+            this.pool.spawnProjectile({
+              id: `grav_debris_${i}_${this.globalTime}`,
+              ownerIndex: f.index,
+              skillId: skill.id,
+              castId,
+              element: 'gravity',
+              x: orbX + (Math.random() - 0.5) * 28,
+              y: orbY + (Math.random() - 0.5) * 18,
+              vx: (dirX * cosS - dirY * sinS) * spd,
+              vy: (dirX * sinS + dirY * cosS) * spd,
+              radius: 11,
+              damage: Math.max(12, Math.round(dmg * 0.9)),
+              knockbackX: dirX * 95,
+              knockbackY: -65,
+              life: 1.8,
+              maxLife: 1.8,
+              color: rage ? '#E879F9' : '#A855F7',
+              kind: 'grav_debris',
+              gravity: 0,
+              bounces: 0,
+              piercing: false,
+              angle: Math.atan2(dirY, dirX),
+              stunDuration: 0.22,
+            });
           }
         } else {
-          f.actionLockTimer = 0.24;
+          // C3: Shoot gravity beam up into sky & pull giant asteroid onto shrinking purple circle!
+          f.actionLockTimer = 0.42;
+          f.gravC3BeamTimer = 0.85;
           this.playSfx('teleport');
+          this.triggerShake(7, 0.28);
+          const target = this.getNearestEnemy(f) || opp;
+          const tx = Math.max(90, Math.min(this.map.worldWidth - 90, target.x));
+          const ty = this.getSupportSurfaceY(tx, target.y - 12);
+          const fallDuration = rage ? 1.1 : 1.35;
+          const impactRadius = rage ? 215 : 175;
           this.zones.push({
-            id: `gfield_${this.globalTime}`,
+            id: `grav_ast_${this.globalTime}`,
             ownerIndex: f.index,
-            kind: 'gravity_field',
-            x: opp.x,
-            y: this.map.groundY,
-            radius: 165,
-            life: 4.5,
-            maxLife: 4.5,
-            tickTimer: 0.5,
-            damagePerTick: rage ? 22 : 10,
-            color: '#6366F1',
+            kind: 'grav_asteroid_warn',
+            x: tx,
+            y: ty,
+            radius: impactRadius,
+            life: fallDuration,
+            maxLife: fallDuration,
+            tickTimer: 0,
+            damagePerTick: rage ? 205 * (f.baseDamage / 45) : dmg,
+            color: '#A855F7',
+            isUltimate: true,
+            guardBreak: true,
             castId,
           });
+          this.pool.spawnFloatingText(tx, ty - 115, 'TIỂU HÀNH TINH!', '#E879F9', true, 1.24);
         }
         break;
 
@@ -11252,6 +11821,7 @@ export class GameEngine {
       f.rage = Math.max(0, f.rage - Math.max(15, Math.round(50 * costMult)));
     }
     f.burstFxTimer = 0.55;
+    f.burstCooldown = 5.0;
     f.stunTimer = 0;
     f.freezeTimer = 0;
     f.rootTimer = 0;
@@ -12973,7 +13543,7 @@ export class GameEngine {
       // Accessory: Bùa Hộ Mệnh (2nd life in the same round at 30% max HP + brief invulnerability!)
       if (defender.hp <= 0 && !defender.isDowned && defender.reviveChargesLeft > 0) {
         defender.reviveChargesLeft -= 1;
-        const revPct = Math.max(0.25, Math.min(0.6, defender.reviveHpRatio || 0.3));
+        const revPct = Math.max(0.25, Math.min(0.65, defender.reviveHpRatio || 0.25));
         defender.hp = Math.max(1, Math.round(defender.maxHp * revPct));
         defender.delayedHp = defender.hp;
         defender.stunTimer = 0;
@@ -13238,8 +13808,8 @@ export class GameEngine {
       defender.juggleResetTimer = 2.0;
     }
 
-    // Rage Gain (Boss and Tower monsters do not build or use Rage)
-    if (this.config.rageEnabled) {
+    // Rage Gain (Boss, Tower monsters, and Burst damage do not build or grant Rage)
+    if (this.config.rageEnabled && skillId !== 'burst') {
       const weatherRage = this.config.weatherEffectsEnabled ? WEATHER_CATALOG[this.weather].rageGainMultiplier : 1;
       if (
         !attacker.isRageActive &&
@@ -13643,10 +14213,10 @@ export class GameEngine {
         continue;
       }
 
-      // Graviton gravity field destroys enemy projectiles
+      // Graviton gravity field / crater destroys enemy projectiles
       for (const z of this.zones) {
         if (
-          z.kind === 'gravity_field' &&
+          (z.kind === 'gravity_field' || (z.kind === 'grav_crater' && z.isUltimate)) &&
           this.isEnemyOwner(z.ownerIndex, pr.ownerIndex) &&
           !pr.sweepsEntities &&
           pr.kind !== 'volcano_magma'
@@ -14278,14 +14848,14 @@ export class GameEngine {
             m.rootTimer = Math.max(m.rootTimer || 0, 4.0);
           }
         }
-      } else if (z.kind === 'gravity_field' && owner) {
+      } else if ((z.kind === 'gravity_field' || z.kind === 'grav_crater') && owner) {
         for (const enemy of enemies) {
-          if (enemy.megumiShadowTimer <= 0 && Math.abs(enemy.x - z.x) < z.radius) {
+          if (enemy.megumiShadowTimer <= 0 && Math.abs(enemy.x - z.x) < z.radius && enemy.y >= z.y - 110) {
             enemy.slowTimer = Math.max(enemy.slowTimer, 0.25);
           }
         }
         for (const m of this.minions) {
-          if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius) {
+          if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius && m.y >= z.y - 110) {
             m.slowTimer = Math.max(m.slowTimer || 0, 0.25);
           }
         }
@@ -14679,18 +15249,18 @@ export class GameEngine {
               }
             }
           }
-        } else if (z.kind === 'black_hole' || z.kind === 'gravity_field') {
-          z.tickTimer = 0.45;
+        } else if (z.kind === 'black_hole' || z.kind === 'gravity_field' || z.kind === 'grav_crater') {
+          z.tickTimer = z.kind === 'grav_crater' ? 0.65 : 0.45;
           if (z.damagePerTick > 0) {
             const canonicalId = z.kind === 'black_hole' ? 'grav_hole' : 'grav_field';
             for (const enemy of enemies) {
-              if (enemy.hp > 0 && Math.abs(enemy.x - z.x) < z.radius) {
-                this.applyDamage(owner, enemy, z.damagePerTick, canonicalId, 'chaos', 0, 0, false, 0, false, false, z.castId || 0);
+              if (enemy.hp > 0 && Math.abs(enemy.x - z.x) < z.radius && (z.kind !== 'grav_crater' || enemy.y >= z.y - 110)) {
+                this.applyDamage(owner, enemy, z.damagePerTick, canonicalId, 'gravity', 0, 0, false, 0, false, false, z.castId || 0);
               }
             }
             for (const m of this.minions) {
-              if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius) {
-                this.applyDamageToMinion(owner, m, z.damagePerTick, 'chaos', 0, 0, 0, false);
+              if (this.isEnemyOwner(z.ownerIndex, m.ownerIndex) && Math.abs(m.x - z.x) < z.radius && (z.kind !== 'grav_crater' || m.y >= z.y - 110)) {
+                this.applyDamageToMinion(owner, m, z.damagePerTick, 'gravity', 0, 0, 0, false);
               }
             }
           }
@@ -14759,6 +15329,86 @@ export class GameEngine {
               this.applyDamageToMinion(owner, m, z.damagePerTick, 'explosive', dir * 260, -280, 0.3, false);
             }
           }
+        } else if (z.kind === 'grav_asteroid_warn' && owner) {
+          // Massive asteroid impact -> break nearby platforms, huge explosion & spawn giant crater!
+          this.playSfx('explosion');
+          this.triggerShake(18, 0.55);
+          this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.52);
+          this.screenFlashColor = '#C084FC';
+          owner.gravDistortTimer = Math.max(owner.gravDistortTimer, 0.45);
+          owner.gravDistortMax = 0.78;
+          this.pool.spawnExplosion(z.x, z.y - 24, z.radius * 1.35, '#9333EA', this.settings.graphicsQuality);
+          this.pool.spawnBurst(
+            z.x,
+            z.y - 18,
+            34,
+            '#E879F9',
+            140,
+            460,
+            5,
+            12,
+            0.65,
+            this.settings.graphicsQuality,
+            'spark',
+            420
+          );
+          // Break nearby destructible platforms
+          for (let pi = 0; pi < this.map.platforms.length; pi++) {
+            if ((this.platformBrokenTimers[pi] || 0) > 0) continue;
+            const plat = this.map.platforms[pi];
+            const px = getPlatformDynamicX(plat, this.globalTime) + plat.w * 0.5;
+            if (Math.abs(px - z.x) < z.radius + plat.w * 0.35 && Math.abs(plat.y - z.y) < 120) {
+              this.platformBrokenTimers[pi] = 10;
+              owner.platformsBroken += 1;
+            }
+          }
+          const astRadSq = (z.radius + 18) * (z.radius + 18);
+          for (const enemy of enemies) {
+            const dx = enemy.x - z.x;
+            const dy = enemy.y - 40 - z.y;
+            if (enemy.hp > 0 && dx * dx + dy * dy <= astRadSq) {
+              const dir = enemy.x >= z.x ? 1 : -1;
+              this.applyDamage(
+                owner,
+                enemy,
+                z.damagePerTick,
+                'grav_field',
+                'gravity',
+                dir * 420,
+                -520,
+                true,
+                0.75,
+                Boolean(z.guardBreak),
+                false,
+                z.castId || 0
+              );
+            }
+          }
+          for (const m of this.minions) {
+            if (!this.isEnemyOwner(z.ownerIndex, m.ownerIndex)) continue;
+            const dx = m.x - z.x;
+            const dy = m.y - 26 - z.y;
+            if (dx * dx + dy * dy <= astRadSq) {
+              const dir = m.x >= z.x ? 1 : -1;
+              this.applyDamageToMinion(owner, m, z.damagePerTick, 'gravity', dir * 420, -480, 0.75, true);
+            }
+          }
+          // Spawn giant persistent impact crater
+          this.zones.push({
+            id: `grav_crater_${this.globalTime}`,
+            ownerIndex: z.ownerIndex,
+            kind: 'grav_crater',
+            x: z.x,
+            y: z.y,
+            radius: z.radius * 0.95,
+            life: 6.5,
+            maxLife: 6.5,
+            tickTimer: 0.65,
+            damagePerTick: owner.isRageActive ? 14 : 7,
+            color: '#7C3AED',
+            isUltimate: owner.isRageActive,
+            castId: z.castId,
+          });
         } else if (z.kind === 'black_hole' && owner) {
           this.playSfx('explosion');
           this.pool.spawnExplosion(z.x, z.y, z.radius, '#8B5CF6', this.settings.graphicsQuality);
@@ -15347,6 +15997,7 @@ export class GameEngine {
       f.aceBreathCastId = 0;
       f.burstUsedThisRound = false;
       f.burstFxTimer = 0;
+      f.burstCooldown = 0;
       f.reviveChargesLeft = f.reviveChargesPerRound;
       f.jbSlashTimer = 0;
       f.jbSlamTimer = 0;
@@ -15374,6 +16025,18 @@ export class GameEngine {
       f.spiderMaxStep = 0;
       f.spiderMaxTargetIdx = -1;
       f.spiderMaxCastId = 0;
+      f.gravC1Phase = 0;
+      f.gravC1Charge = 0;
+      f.gravC1Timer = 0;
+      f.gravC1CastId = 0;
+      f.gravC1PullHitDone = false;
+      f.gravDistortTimer = 0;
+      f.gravDistortMax = 0.78;
+      f.gravC2Active = false;
+      f.gravC2HoldTime = 0;
+      f.gravC2FireTimer = 0;
+      f.gravC2CastId = 0;
+      f.gravC3BeamTimer = 0;
     }
     this.raidBlessingCooldown = 9;
     this.resetStageHazards();
@@ -15420,9 +16083,11 @@ export class GameEngine {
     const raidClearTimeMs = this.isRaidCoop && winner === 'p1' ? Math.max(1000, Math.round(this.matchElapsed * 1000)) : undefined;
     let raidContributions: MatchResult['raidContributions'];
     let ticketsEarned = 0;
+    let forgeShardsEarned = 0;
 
     if (this.isRaidCoop) {
       if (winner === 'p1') {
+        forgeShardsEarned = RAID_BALANCE.REWARDS.COOP_SHARDS_PER_PLAYER;
         const playerCount = Math.max(2, Math.min(4, redTeam.length));
         const basePool =
           RAID_BALANCE.REWARDS.COOP_POOL_BASE +
@@ -15451,7 +16116,7 @@ export class GameEngine {
         if (localEntry) {
           ticketsEarned = Math.max(0, Math.floor(localEntry.ticketsAwarded ?? 0));
           breakdown.push({
-            label: `Thưởng Raid Boss Co-op (${Math.round(localEntry.shareRatio * 100)}% sát thương, trần 4.000 Xu)`,
+            label: `Thưởng Raid Boss Co-op (chia đều ${Math.round(localEntry.shareRatio * 100)}%, tổng 12.000 Xu)`,
             amount: localEntry.coinsAwarded,
           });
         }
@@ -15470,12 +16135,21 @@ export class GameEngine {
                 : 'Chế độ 1v1 Đối Kháng (Không thưởng xu)',
         amount: 0,
       });
+    } else if (this.config.weeklyChallengeKey) {
+      breakdown.push({
+        label:
+          winner === 'p1'
+            ? 'Thử Thách Tuần (thưởng & xếp hạng được ghi nhận riêng theo tuần)'
+            : 'Thử Thách Tuần chưa hoàn thành (hãy thử lại để ghi danh BXH)',
+        amount: 0,
+      });
     } else if (winner !== 'p1') {
       breakdown.push({ label: 'Thất bại / Hòa (Chỉ thắng Bot/Boss mới nhận xu)', amount: 0 });
     } else if (this.config.mode === 'boss') {
       // Solo Boss rewards: thưởng tăng dần Easy → Expert (Hard: +5 vé, Expert: +10 vé)
       const rw = RAID_BALANCE.SOLO_REWARDS[diff] ?? RAID_BALANCE.SOLO_REWARDS.normal;
       ticketsEarned = rw.tickets || 0;
+      forgeShardsEarned = rw.forgeShards || 0;
       const t = this.matchElapsed;
       const speedBonus =
         t <= rw.speedSec[0] ? rw.speedCoins[0] : t <= rw.speedSec[1] ? rw.speedCoins[1] : 0;
@@ -15683,6 +16357,7 @@ export class GameEngine {
       p2Stats: sumTeamStats(blueTeam),
       coinsEarned,
       ticketsEarned: ticketsEarned > 0 ? ticketsEarned : undefined,
+      forgeShardsEarned: forgeShardsEarned > 0 ? forgeShardsEarned : undefined,
       coinBreakdown: breakdown,
       unlockedAchievements: unlockedAch,
       p1MinHpPct: this.p1MinHpPct,
@@ -16106,6 +16781,7 @@ export class GameEngine {
         roundsWon: f.roundsWon,
         burstUsedThisRound: f.burstUsedThisRound,
         burstActive: f.burstFxTimer > 0,
+        burstCooldown: Math.max(0, Math.round(f.burstCooldown * 10) / 10),
         isBlocking: f.isBlocking,
         x: Math.round(f.x),
         y: Math.round(f.y),
@@ -16113,6 +16789,7 @@ export class GameEngine {
         canBurst:
           f.def.id !== RAID_BOSS_ID &&
           !(this.isTowerMonsterFloor && f.team === 1) &&
+          f.burstCooldown <= 0 &&
           (f.isRageActive ? f.rage >= 25 : f.rage >= 50),
         counterStatus: rel.relation,
         counterReason: rel.reason,

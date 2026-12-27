@@ -98,7 +98,8 @@ export interface Projectile {
     | 'ryu_granite_beam'
     | 'hakari_steel_ball'
     | 'spider_web_shot'
-    | 'spider_barrage_web';
+    | 'spider_barrage_web'
+    | 'grav_debris';
   gravity: number;
   bounces: number;
   piercing: boolean;
@@ -160,7 +161,9 @@ export interface GroundZone {
     | 'hana_heal_aura'
     | 'lightning_bolt_strike'
     | 'uraume_frost_mist'
-    | 'boss_blessing_orb';
+    | 'boss_blessing_orb'
+    | 'grav_asteroid_warn'
+    | 'grav_crater';
   x: number;
   y: number;
   radius: number;

@@ -128,6 +128,7 @@ export interface AccessoryDef {
     damagePct?: number;
     speedPct?: number;
     defensePct?: number;
+    defenseFlat?: number;
     critRatePct?: number;
     cooldownReductionPct?: number;
     hpPct?: number;
@@ -149,6 +150,41 @@ export interface AccessoryDef {
     burstCostReductionPct?: number;
     synergyBoost?: number;
   };
+}
+
+export type AccessoryBreakthroughBranchId = 'a' | 'b';
+
+export interface AccessoryBreakthroughBonuses {
+  damagePct?: number;
+  speedPct?: number;
+  defenseFlat?: number;
+  hpPct?: number;
+  critRatePct?: number;
+  critDamagePct?: number;
+  cooldownReductionPct?: number;
+  rageGainPct?: number;
+  statusResistPct?: number;
+  lifestealPct?: number;
+  jumpPct?: number;
+  dashCdrPct?: number;
+  thornReflectPct?: number;
+  hpRegenPerSec?: number;
+  antiHealPct?: number;
+  armorPiercePct?: number;
+  executeDmgPct?: number;
+  skillDmgPct?: number;
+  startingRage?: number;
+  reviveHpBonus?: number;
+  burstCostReductionPct?: number;
+  burstDmgBonus?: number;
+}
+
+export interface AccessoryBreakthroughDef {
+  id: AccessoryBreakthroughBranchId;
+  name: string;
+  tag: string;
+  description: string;
+  bonuses: AccessoryBreakthroughBonuses;
 }
 
 export interface SkillDef {
@@ -258,6 +294,7 @@ export interface TeamFighterConfig {
   victoryEffectId?: string | null;
   accessories: string[];
   accessoryLevels?: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   damageBoostActive?: boolean;
   regenBoostActive?: boolean;
 }
@@ -279,6 +316,7 @@ export interface MatchConfig {
   p1Accessories: string[];
   p2Accessories: string[];
   accessoryLevels?: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   characterLevels?: Record<string, number>;
   roundTime: number; // 60, 90, 120, 180, or 0 for Unlimited
   totalRounds: number; // 1..15 (customizable)
@@ -473,6 +511,7 @@ export interface FighterHudSnapshot {
   counterReason?: string;
   burstUsedThisRound?: boolean;
   burstActive?: boolean;
+  burstCooldown?: number;
   isBlocking?: boolean;
   x?: number;
   y?: number;
@@ -589,6 +628,7 @@ export interface MatchResult {
   };
   coinsEarned: number;
   ticketsEarned?: number;
+  forgeShardsEarned?: number;
   coinBreakdown: { label: string; amount: number }[];
   unlockedAchievements: string[];
   p1MinHpPct?: number;
@@ -686,7 +726,7 @@ export interface AchievementDef {
   reward: number;
   /** Vé Gacha Skin thưởng thêm khi mở khóa thành tích */
   ticketReward?: number;
-  category?: 'general' | 'expert_perfect' | 'expert_lowhp' | 'collection' | 'online';
+  category?: 'general' | 'expert_perfect' | 'expert_lowhp' | 'collection' | 'online' | 'tower';
   titleRewardId?: string;
   cosmeticRewardId?: string;
   exclusiveReward?: boolean;
@@ -868,6 +908,12 @@ export interface PlayerStats {
   onlineWins?: number;
   onlineWinStreak?: number;
   onlineBestWinStreak?: number;
+  towerBestFloor?: number;
+  towerTotalFloorsCleared?: number;
+  towerClears?: number;
+  towerHardClears?: number;
+  towerExpertClears?: number;
+  towerNoAccClears?: number;
   totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
@@ -924,7 +970,9 @@ export interface SaveData {
   characterLevels: Record<string, number>;
   unlockedAccessories: string[];
   accessoryLevels: Record<string, number>;
+  accessoryBreakthroughs?: Record<string, AccessoryBreakthroughBranchId>;
   accessorySlots?: number; // default 2, max 4 (upgrade 1: 1000, upgrade 2: 2000)
+  forgeShards?: number;
   equippedP1Accessories: string[];
   equippedP2Accessories: string[];
   ownedCosmetics?: string[];
@@ -1172,6 +1220,7 @@ export interface NetFighterState {
   aceBreathTimer?: number;
   burstUsedThisRound?: boolean;
   burstFxTimer?: number;
+  burstCooldown?: number;
   jbSlashTimer?: number;
   jbSlamTimer?: number;
   jbVineTimer?: number;
@@ -1187,6 +1236,12 @@ export interface NetFighterState {
   spiderBarrageTimer?: number;
   spiderBuffTimer?: number;
   spiderMaxTimer?: number;
+  gravC1Phase?: 0 | 1 | 2;
+  gravC1Charge?: number;
+  gravDistortTimer?: number;
+  gravC2Active?: boolean;
+  gravC2HoldTime?: number;
+  gravC3BeamTimer?: number;
   strangeIllusion?: {
     timer: number;
     centerX: number;

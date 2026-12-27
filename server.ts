@@ -764,6 +764,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           raidNoDeaths: winTeam === 0 && raidNoDeaths,
           coinsAwarded: shareRow ? shareRow.coinsAwarded : 0,
           ticketsAwarded: shareRow ? shareRow.ticketsAwarded ?? 0 : 0,
+          forgeShardsAwarded: winTeam === 0 ? RAID_BALANCE.REWARDS.COOP_SHARDS_PER_PLAYER : 0,
           damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
           blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
@@ -773,7 +774,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
       const currentFloor = Math.max(1, Math.min(TOWER_TOTAL_FLOORS, Math.floor(room.rules.towerFloor || 1)));
       const towerDiff: TowerDifficulty = room.rules.towerDifficulty || 'normal';
       const cleared = winTeam === 0;
-      const floorReward = cleared ? getTowerFloorReward(currentFloor, towerDiff) : { coins: 0, skinTickets: 0, rankPoints: 0 };
+      const floorReward = cleared ? getTowerFloorReward(currentFloor, towerDiff) : { coins: 0, skinTickets: 0, forgeShards: 0, rankPoints: 0 };
 
       teamRed.forEach((pl) => {
         const authedUser = (pl.userId ? getUserById(pl.userId) : null) || getAuthenticatedUserBySocketId(pl.socketId);
@@ -789,6 +790,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           queueMode: 'unranked',
           coinsAwarded: cleared ? floorReward.coins : 0,
           ticketsAwarded: cleared ? floorReward.skinTickets : 0,
+          forgeShardsAwarded: cleared ? floorReward.forgeShards : 0,
           damageDealt: Number(result.p1Stats?.damageDealt ?? 0),
           blocksLanded: Number(result.p1Stats?.blocksLanded ?? 0),
         });
@@ -807,7 +809,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           room.rules.mapId = rollRandomTowerMapId();
           io.to(room.code).emit('social:notice', {
             type: 'success',
-            text: `CHINH PHỤC THÁP 10/10! Đội nhận +${floorReward.coins.toLocaleString()} Xu, +${floorReward.skinTickets} Vé, +${floorReward.rankPoints} RP. Tháp đã đặt lại về Tầng 1!`,
+            text: `CHINH PHỤC THÁP 10/10! Đội nhận +${floorReward.coins.toLocaleString()} Xu, +${floorReward.skinTickets} Vé${floorReward.forgeShards > 0 ? `, +${floorReward.forgeShards} Mảnh Rèn` : ''}, +${floorReward.rankPoints} RP. Tháp đã đặt lại về Tầng 1!`,
           });
         } else {
           const nextFloor = currentFloor + 1;
@@ -824,7 +826,7 @@ function handleServerMatchOver(io: Server, room: RoomInternal, result: MatchResu
           room.rules.mapId = rollRandomTowerMapId();
           io.to(room.code).emit('social:notice', {
             type: 'success',
-            text: `Vượt Tầng ${currentFloor}/${TOWER_TOTAL_FLOORS}! +${floorReward.coins.toLocaleString()} Xu${floorReward.skinTickets > 0 ? `, +${floorReward.skinTickets} Vé` : ''}, +${floorReward.rankPoints} RP. Tiếp theo: Tầng ${nextFloor}${isTowerBossFloor(nextFloor) ? ' (BOSS!)' : ''} (Miễn phí, giữ nguyên Nộ)!`,
+            text: `Vượt Tầng ${currentFloor}/${TOWER_TOTAL_FLOORS}! +${floorReward.coins.toLocaleString()} Xu${floorReward.skinTickets > 0 ? `, +${floorReward.skinTickets} Vé` : ''}${floorReward.forgeShards > 0 ? `, +${floorReward.forgeShards} Mảnh Rèn` : ''}, +${floorReward.rankPoints} RP. Tiếp theo: Tầng ${nextFloor}${isTowerBossFloor(nextFloor) ? ' (BOSS!)' : ''} (Miễn phí, giữ nguyên Nộ)!`,
           });
         }
       } else {
@@ -942,6 +944,9 @@ function startServerRoomSimulation(io: Server, room: RoomInternal): void {
       victoryEffectId: p.victoryEffectId || null,
       accessories: p.accessories,
       accessoryLevels: p.accessoryLevels,
+      accessoryBreakthroughs: dbUser?.accessoryBreakthroughs
+        ? { ...dbUser.accessoryBreakthroughs }
+        : undefined,
       damageBoostActive: Number(dbUser?.activeBoosts?.damageUntil || 0) > boostCheckNow,
       regenBoostActive: Number(dbUser?.activeBoosts?.regenUntil || 0) > boostCheckNow,
     };

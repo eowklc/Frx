@@ -519,6 +519,74 @@ export class GameRenderer {
       ctx.globalAlpha = 1;
     }
 
+    // 13b. Graviton C1 Spacetime Distortion Screen Overlay (visible on BOTH players' screens!)
+    const distortCaster = fighters.find((fg) => (fg.gravDistortTimer || 0) > 0 || fg.gravC1Phase > 0);
+    if (distortCaster) {
+      const maxDur = Math.max(0.1, distortCaster.gravDistortMax || 0.78);
+      const timerRatio = Math.max(0, Math.min(1, (distortCaster.gravDistortTimer || 0) / maxDur));
+      const phaseBoost = distortCaster.gravC1Phase === 2 ? 1.0 : distortCaster.gravC1Phase === 1 ? 0.45 + distortCaster.gravC1Charge * 0.45 : timerRatio;
+      const intensity = Math.max(timerRatio, phaseBoost) * (isMedium ? 0.75 : 1.0);
+      if (intensity > 0.02) {
+        const palmWorldX = distortCaster.x + distortCaster.facing * 42;
+        const palmWorldY = distortCaster.y - 50;
+        const sx = viewportW * 0.5 + (palmWorldX - camera.x) * camera.zoom;
+        const sy = viewportH * 0.5 + (palmWorldY - camera.y) * camera.zoom;
+        const maxR = Math.hypot(viewportW, viewportH) * 0.65;
+        ctx.save();
+
+        // Deep violet vignette warping inward around edges
+        if (!isMinimalFx) {
+          const vig = ctx.createRadialGradient(sx, sy, Math.max(24, 55 * camera.zoom), sx, sy, maxR);
+          vig.addColorStop(0, `rgba(192, 132, 252, ${0.14 * intensity})`);
+          vig.addColorStop(0.28, `rgba(56, 189, 248, ${0.08 * intensity})`);
+          vig.addColorStop(0.65, `rgba(30, 27, 75, ${0.22 * intensity})`);
+          vig.addColorStop(1, `rgba(9, 5, 20, ${0.5 * intensity})`);
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, viewportW, viewportH);
+        }
+
+        // Concentric gravitational-lens ripple rings with magenta/cyan chromatic split
+        const ringCount = isMinimalFx ? 2 : isMedium ? 3 : 5;
+        for (let i = 0; i < ringCount; i++) {
+          const phase = ((time * (distortCaster.gravC1Phase === 2 ? 2.4 : 1.5) + i / ringCount) % 1);
+          const rr = (28 + phase * (Math.min(viewportW, viewportH) * 0.62)) * (0.85 + (distortCaster.gravC1Charge || 0) * 0.3);
+          const alpha = (1 - phase) * 0.48 * intensity;
+          const jitterX = Math.sin(time * 28 + i * 2.1) * 4 * intensity;
+          const jitterY = Math.cos(time * 24 + i * 1.7) * 3 * intensity;
+
+          ctx.strokeStyle = `rgba(192, 132, 252, ${alpha})`;
+          ctx.lineWidth = 3.2 - phase * 1.8;
+          ctx.beginPath();
+          ctx.ellipse(sx + jitterX, sy + jitterY, rr, rr * (0.94 + Math.sin(time * 16 + i) * 0.06), Math.sin(time * 6 + i) * 0.14, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (!isMinimalFx) {
+            ctx.strokeStyle = `rgba(56, 189, 248, ${alpha * 0.72})`;
+            ctx.lineWidth = 2.0 - phase * 1.1;
+            ctx.beginPath();
+            ctx.ellipse(sx - jitterX * 1.4, sy - jitterY, rr * 1.025, rr * 0.96, -Math.sin(time * 6 + i) * 0.12, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        // Subtle spacetime horizontal shear / glitch bands across full screen
+        if (!isMinimalFx) {
+          const bandCount = isMedium ? 4 : 8;
+          for (let i = 0; i < bandCount; i++) {
+            const by = ((i * (viewportH / bandCount) + Math.sin(time * 19 + i * 3.1) * 28 + viewportH) % viewportH);
+            const bh = 2 + (i % 3) * 1.5;
+            const shift = Math.sin(time * 36 + i * 1.9) * 16 * intensity;
+            ctx.fillStyle = i % 2 === 0
+              ? `rgba(192, 132, 252, ${0.14 * intensity})`
+              : `rgba(56, 189, 248, ${0.11 * intensity})`;
+            ctx.fillRect(shift, by, viewportW, bh);
+          }
+        }
+
+        ctx.restore();
+      }
+    }
+
     // 14. Center-Screen Rage Activation Cut-in (game frozen while playing)
     if (rageCutin && rageCutin.timer > 0) {
       this.drawRageCutin(ctx, viewportW, viewportH, rageCutin);
@@ -814,6 +882,146 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius * 0.7, time * 5, time * 5 + Math.PI * 1.4);
       ctx.stroke();
+    } else if (z.kind === 'grav_asteroid_warn') {
+      const maxL = Math.max(0.01, z.maxLife || 1.35);
+      const prog = Math.max(0, Math.min(1, 1 - z.life / maxL));
+      const ease = prog * prog; // accelerate downward!
+
+      // Sky gravity tether pulling asteroid straight down
+      ctx.save();
+      const beamAlpha = 0.22 + prog * 0.35;
+      const beamGrad = ctx.createLinearGradient(z.x, z.y - 980, z.x, z.y);
+      beamGrad.addColorStop(0, `rgba(192, 132, 252, ${beamAlpha * 0.4})`);
+      beamGrad.addColorStop(1, `rgba(168, 85, 247, ${beamAlpha})`);
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(z.x - z.radius * 0.18, z.y - 980, z.radius * 0.36, 980);
+
+      // Ground target zone glow
+      ctx.fillStyle = `rgba(124, 58, 237, ${0.18 + prog * 0.24})`;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y, z.radius * 0.95, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner target border (solid purple)
+      ctx.strokeStyle = '#C084FC';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y, z.radius * 0.95, 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Shrinking outer purple target circle (matches user spec: vòng tròn viền tím đang thu nhỏ dần!)
+      const shrinkScale = 1.95 - prog * 1.05;
+      ctx.strokeStyle = '#E879F9';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y, z.radius * shrinkScale, 20 * shrinkScale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Falling Giant Asteroid!
+      const astY = z.y - 980 + ease * 930;
+      const astR = z.radius * 0.46;
+      ctx.translate(z.x, astY);
+
+      // Fiery purple atmospheric re-entry corona & tail
+      const tailGrad = ctx.createLinearGradient(0, -astR * 3.2, 0, astR * 0.6);
+      tailGrad.addColorStop(0, 'rgba(139, 92, 246, 0)');
+      tailGrad.addColorStop(0.55, 'rgba(192, 132, 252, 0.45)');
+      tailGrad.addColorStop(1, 'rgba(232, 121, 249, 0.92)');
+      ctx.fillStyle = tailGrad;
+      ctx.beginPath();
+      ctx.moveTo(-astR * 1.15, 0);
+      ctx.lineTo(0, -astR * 3.2);
+      ctx.lineTo(astR * 1.15, 0);
+      ctx.arc(0, 0, astR * 1.15, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rotating rocky body
+      ctx.rotate(prog * 3.2);
+      ctx.fillStyle = '#1E1B4B';
+      ctx.strokeStyle = '#E879F9';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      const sides = 10;
+      for (let i = 0; i < sides; i++) {
+        const a = (Math.PI * 2 * i) / sides;
+        const wob = i % 2 === 0 ? 1.0 : 0.84 + Math.sin(i * 3.7) * 0.08;
+        const rx = Math.cos(a) * astR * wob;
+        const ry = Math.sin(a) * astR * wob;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing purple gravity fractures & craters
+      ctx.fillStyle = '#0F0A26';
+      ctx.beginPath();
+      ctx.arc(-astR * 0.25, -astR * 0.2, astR * 0.24, 0, Math.PI * 2);
+      ctx.arc(astR * 0.3, astR * 0.15, astR * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#F0ABFC';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-astR * 0.55, -astR * 0.1);
+      ctx.lineTo(-astR * 0.05, astR * 0.12);
+      ctx.lineTo(astR * 0.45, -astR * 0.25);
+      ctx.moveTo(-astR * 0.05, astR * 0.12);
+      ctx.lineTo(astR * 0.15, astR * 0.6);
+      ctx.stroke();
+
+      ctx.restore();
+    } else if (z.kind === 'grav_crater') {
+      const fade = Math.max(0, Math.min(1, z.life / 1.2));
+      ctx.save();
+      ctx.globalAlpha = 0.92 * fade;
+
+      // Dark scorched crater pit
+      const pitGrad = ctx.createRadialGradient(z.x, z.y, 12, z.x, z.y, z.radius);
+      pitGrad.addColorStop(0, '#090514');
+      pitGrad.addColorStop(0.55, '#1E1B4B');
+      pitGrad.addColorStop(1, 'rgba(76, 29, 149, 0.2)');
+      ctx.fillStyle = pitGrad;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y + 4, z.radius, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Raised jagged rock rim on left & right edges
+      ctx.fillStyle = '#2E1065';
+      ctx.strokeStyle = '#C084FC';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(z.x - z.radius * 1.05, z.y + 4);
+      ctx.lineTo(z.x - z.radius * 0.88, z.y - 16);
+      ctx.lineTo(z.x - z.radius * 0.62, z.y - 2);
+      ctx.moveTo(z.x + z.radius * 0.62, z.y - 2);
+      ctx.lineTo(z.x + z.radius * 0.88, z.y - 18);
+      ctx.lineTo(z.x + z.radius * 1.05, z.y + 4);
+      ctx.stroke();
+      ctx.fill();
+
+      // Pulsing glowing violet cracks inside the crater
+      const crackPulse = 0.6 + Math.sin(time * 7) * 0.3;
+      ctx.strokeStyle = `rgba(232, 121, 249, ${crackPulse})`;
+      ctx.lineWidth = 2.2;
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        const cx = z.x + i * (z.radius * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(z.x, z.y + 3);
+        ctx.lineTo(cx * 0.5 + z.x * 0.5, z.y + (i % 2 === 0 ? -7 : 10));
+        ctx.lineTo(cx, z.y + (i % 2 === 0 ? 12 : -5));
+        ctx.stroke();
+      }
+
+      // Subtle rising gravity mist glow above crater
+      const mistGrad = ctx.createLinearGradient(z.x, z.y - 68, z.x, z.y);
+      mistGrad.addColorStop(0, 'rgba(139, 92, 246, 0)');
+      mistGrad.addColorStop(1, `rgba(168, 85, 247, ${0.22 * crackPulse})`);
+      ctx.fillStyle = mistGrad;
+      ctx.fillRect(z.x - z.radius * 0.85, z.y - 68, z.radius * 1.7, 68);
+      ctx.restore();
     } else if (z.kind === 'mine') {
       ctx.fillStyle = '#292524';
       ctx.fillRect(z.x - 16, z.y - 9, 32, 9);
@@ -2371,6 +2579,26 @@ export class GameRenderer {
       ctx.lineTo(r * 0.8, 3);
       ctx.stroke();
       ctx.setLineDash([]);
+    } else if (pr.kind === 'grav_debris') {
+      const r = pr.radius;
+      ctx.rotate(pr.angle + time * 14);
+      ctx.fillStyle = '#1E1B4B';
+      ctx.strokeStyle = pr.color || '#C084FC';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.2, 0);
+      ctx.lineTo(r * 0.35, -r * 0.95);
+      ctx.lineTo(-r * 0.95, -r * 0.55);
+      ctx.lineTo(-r * 1.15, r * 0.45);
+      ctx.lineTo(r * 0.25, r * 0.92);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Inner gravity glint
+      ctx.fillStyle = pr.color || '#E879F9';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -3167,6 +3395,127 @@ export class GameRenderer {
             ctx.beginPath();
             ctx.moveTo(-Math.cos(ang) * len, -48 - Math.sin(ang) * len);
             ctx.lineTo(Math.cos(ang) * len, -48 + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Graviton Rework Active VFX: C1 Palm Singularity, C2 Overhead Debris Orb, C3 Sky Gravity Beam
+      if (f.def.id === 'graviton' || f.gravC1Phase > 0 || f.gravC2Active || f.gravC3BeamTimer > 0) {
+        if (f.gravC1Phase > 0) {
+          ctx.save();
+          const palmX = 42;
+          const palmY = -50;
+          const ch = Math.max(0, Math.min(1, f.gravC1Charge || 0));
+          const isPull = f.gravC1Phase === 2;
+          const coreR = (isPull ? 22 : 10 + ch * 14) + Math.sin(time * 28) * 2.5;
+          const outerR = (isPull ? 56 : 26 + ch * 32);
+
+          // Accretion halo
+          const sGrad = ctx.createRadialGradient(palmX, palmY, coreR * 0.4, palmX, palmY, outerR);
+          sGrad.addColorStop(0, 'rgba(3, 0, 20, 0.95)');
+          sGrad.addColorStop(0.45, isPull ? 'rgba(232, 121, 249, 0.85)' : 'rgba(168, 85, 247, 0.72)');
+          sGrad.addColorStop(0.75, 'rgba(56, 189, 248, 0.35)');
+          sGrad.addColorStop(1, 'rgba(124, 58, 237, 0)');
+          ctx.fillStyle = sGrad;
+          ctx.beginPath();
+          ctx.arc(palmX, palmY, outerR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Event horizon core
+          ctx.fillStyle = '#030014';
+          ctx.strokeStyle = isPull ? '#F0ABFC' : '#C084FC';
+          ctx.lineWidth = isPull ? 4 : 2.5;
+          ctx.beginPath();
+          ctx.arc(palmX, palmY, coreR * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Swirling warp ellipses
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(palmX, palmY, outerR * 0.85, coreR * 0.55, time * 9, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Charge arc during Phase 1
+          if (f.gravC1Phase === 1) {
+            ctx.strokeStyle = ch >= 0.85 ? '#FDE047' : '#E879F9';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(palmX, palmY, outerR * 0.95, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ch);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        if (f.gravC2Active) {
+          ctx.save();
+          const orbX = 0;
+          const orbY = -114;
+          const decay = Math.max(0, Math.min(1, ((f.gravC2HoldTime || 0) - 3.5) / 5.5));
+          const orbR = 20 - decay * 4 + Math.sin(time * (14 - decay * 8)) * 2;
+          const ringColor = decay > 0.55 ? '#64748B' : f.isRageActive ? '#E879F9' : '#C084FC';
+
+          // Overhead gravity sphere halo
+          const oGrad = ctx.createRadialGradient(orbX, orbY, orbR * 0.3, orbX, orbY, orbR * 2.1);
+          oGrad.addColorStop(0, '#090514');
+          oGrad.addColorStop(0.5, decay > 0.55 ? 'rgba(100, 116, 139, 0.55)' : 'rgba(168, 85, 247, 0.75)');
+          oGrad.addColorStop(1, 'rgba(124, 58, 237, 0)');
+          ctx.fillStyle = oGrad;
+          ctx.beginPath();
+          ctx.arc(orbX, orbY, orbR * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#0B041A';
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(orbX, orbY, orbR * 0.78, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Orbiting jagged debris rocks pulled upward by the sphere
+          const rockSpeed = 7 - decay * 4.5;
+          for (let i = 0; i < 4; i++) {
+            const ang = time * rockSpeed + (i * Math.PI) / 2;
+            const rx = orbX + Math.cos(ang) * 34;
+            const ry = orbY + Math.sin(ang) * 14;
+            ctx.fillStyle = '#1E1B4B';
+            ctx.strokeStyle = ringColor;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(rx + 6, ry);
+            ctx.lineTo(rx - 2, ry - 6);
+            ctx.lineTo(rx - 6, ry + 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        if (f.gravC3BeamTimer > 0) {
+          ctx.save();
+          const p = Math.min(1, f.gravC3BeamTimer / 0.85);
+          const beamW = (28 + Math.sin(time * 36) * 6) * p;
+          const bGrad = ctx.createLinearGradient(0, -68, 0, -1100);
+          bGrad.addColorStop(0, `rgba(232, 121, 249, ${0.9 * p})`);
+          bGrad.addColorStop(0.5, `rgba(139, 92, 246, ${0.75 * p})`);
+          bGrad.addColorStop(1, 'rgba(99, 102, 241, 0)');
+          ctx.fillStyle = bGrad;
+          ctx.fillRect(-beamW, -1100, beamW * 2, 1032);
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * p})`;
+          ctx.fillRect(-beamW * 0.3, -1100, beamW * 0.6, 1032);
+
+          // Rising gravity rings along skyward beam
+          ctx.strokeStyle = `rgba(240, 171, 252, ${0.8 * p})`;
+          ctx.lineWidth = 3;
+          for (let i = 0; i < 4; i++) {
+            const ry = -90 - (((time * 650 + i * 190) % 720));
+            ctx.beginPath();
+            ctx.ellipse(0, ry, beamW * 1.45, 8, 0, 0, Math.PI * 2);
             ctx.stroke();
           }
           ctx.restore();

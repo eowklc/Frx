@@ -147,6 +147,12 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     onlineWins: 0,
     onlineWinStreak: 0,
     onlineBestWinStreak: 0,
+    towerBestFloor: 0,
+    towerTotalFloorsCleared: 0,
+    towerClears: 0,
+    towerHardClears: 0,
+    towerExpertClears: 0,
+    towerNoAccClears: 0,
     characterUpgradeProgress: {},
   },
   missions: createInitialMissionState(),
@@ -161,6 +167,8 @@ export const DEFAULT_SAVE_DATA: SaveData = {
   ownedSkins: [],
   equippedSkins: {},
   skinTickets: 1,
+  forgeShards: 0,
+  accessoryBreakthroughs: {},
   skinGachaPity: 0,
   skinGachaLegendaryPity: 0,
   skinGachaMythicalPity: 0,
@@ -389,6 +397,12 @@ export function loadSaveData(): SaveData {
         onlineWins: safeNum(parsed.stats?.onlineWins, 0),
         onlineWinStreak: safeNum(parsed.stats?.onlineWinStreak, 0),
         onlineBestWinStreak: safeNum(parsed.stats?.onlineBestWinStreak, 0),
+        towerBestFloor: safeNum(parsed.stats?.towerBestFloor, 0),
+        towerTotalFloorsCleared: safeNum(parsed.stats?.towerTotalFloorsCleared, 0),
+        towerClears: safeNum(parsed.stats?.towerClears, 0),
+        towerHardClears: safeNum(parsed.stats?.towerHardClears, 0),
+        towerExpertClears: safeNum(parsed.stats?.towerExpertClears, 0),
+        towerNoAccClears: safeNum(parsed.stats?.towerNoAccClears, 0),
         characterUpgradeProgress: (() => {
           const out: Record<string, import('./types').CharacterUpgradeProgress> = {};
           const rawMap = parsed.stats?.characterUpgradeProgress;
@@ -442,6 +456,17 @@ export function loadSaveData(): SaveData {
       ownedSkins: sanitizeOwnedSkins(parsed.ownedSkins),
       equippedSkins: sanitizeEquippedSkins(parsed.equippedSkins, sanitizeOwnedSkins(parsed.ownedSkins)),
       skinTickets: Math.floor(safeNum(parsed.skinTickets, DEFAULT_SAVE_DATA.skinTickets, 0)),
+      forgeShards: Math.floor(safeNum(parsed.forgeShards, 0, 0)),
+      accessoryBreakthroughs: (() => {
+        const raw = parsed.accessoryBreakthroughs;
+        const out: Record<string, 'a' | 'b'> = {};
+        if (raw && typeof raw === 'object') {
+          for (const [k, v] of Object.entries(raw)) {
+            if (v === 'a' || v === 'b') out[k] = v;
+          }
+        }
+        return out;
+      })(),
       skinGachaPity: Math.floor(safeNum(parsed.skinGachaPity, 0, 0)),
       skinGachaLegendaryPity: Math.floor(safeNum(parsed.skinGachaLegendaryPity, 0, 0)),
       skinGachaMythicalPity: Math.floor(safeNum(parsed.skinGachaMythicalPity, 0, 0)),

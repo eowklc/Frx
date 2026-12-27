@@ -10,6 +10,7 @@ import {
   TowerDifficulty,
   getTowerDifficultyPreset,
   getTowerFloorReward,
+  getTowerPlayableCharacterIds,
   getTowerTotalRewardsForClearedFloor,
   getTowerWaveConfig,
   isTowerBossFloor,
@@ -43,6 +44,7 @@ interface TowerModalProps {
   onChangeDifficulty: (diff: TowerDifficulty) => void;
   onStartFloor: () => void;
   onPickAccessory: (accId: string) => void;
+  onSkipAccessory?: () => void;
   onCloseAndClaim: () => void;
 }
 
@@ -56,6 +58,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
   onChangeDifficulty,
   onStartFloor,
   onPickAccessory,
+  onSkipAccessory,
   onCloseAndClaim,
 }) => {
   const charDef = getCharacterById(run.characterId);
@@ -146,8 +149,9 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                 <Award className="w-4 h-4 text-amber-400" />
                 <span>Thưởng đã đạt</span>
               </div>
-              <span className="text-xs font-bold text-amber-200">
-                {totalRewards.coins} Xu · {totalRewards.skinTickets} Vé · {totalRewards.rankPoints} RP
+              <span className="text-xs font-bold text-amber-200 text-right">
+                {totalRewards.coins} Xu · {totalRewards.skinTickets} Vé
+                {totalRewards.forgeShards > 0 ? ` · ${totalRewards.forgeShards} Mảnh` : ''} · {totalRewards.rankPoints} RP
               </span>
             </div>
             <div className="bg-[#141824] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
@@ -213,6 +217,17 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                   </button>
                 ))}
               </div>
+              {onSkipAccessory && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={onSkipAccessory}
+                    className="px-4 py-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 hover:border-slate-500 text-xs font-bold uppercase text-slate-300 hover:text-white transition-colors"
+                  >
+                    Bỏ qua (Không chọn phụ kiện)
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -264,7 +279,7 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                   <p className="text-xs text-slate-300">
                     {isNextBoss
                       ? `Khiêu chiến Boss Hắc Đế Hư Không (chế độ Easy) · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`
-                      : `${waveCfg.totalMonsters} tướng (28 nhân vật, 1/2 HP & chỉ số) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`}
+                      : `${waveCfg.totalMonsters} tướng (${getTowerPlayableCharacterIds().length} nhân vật, 1/2 HP & chỉ số) · Hạ hết đợt hiện tại hoặc sau ${TOWER_SPAWN_INTERVAL_SEC}s quái mới ra tiếp · Thời gian: ${TOWER_ROUND_TIME_SEC}s (3:00).`}
                   </p>
                   <p className="text-[11px] font-semibold text-emerald-300">
                     Buff độ khó của bạn: {diffPreset.playerBuff.label}
@@ -283,7 +298,8 @@ export const TowerModal: React.FC<TowerModalProps> = ({
                   </div>
                   <div className="font-bold text-amber-300 mt-0.5">
                     Thưởng: {nextReward.coins} Xu
-                    {nextReward.skinTickets > 0 ? ` + ${nextReward.skinTickets} Vé` : ''} + {nextReward.rankPoints} RP
+                    {nextReward.skinTickets > 0 ? ` + ${nextReward.skinTickets} Vé` : ''}
+                    {nextReward.forgeShards > 0 ? ` + ${nextReward.forgeShards} Mảnh Rèn` : ''} + {nextReward.rankPoints} RP
                   </div>
                 </div>
               </div>
@@ -339,8 +355,13 @@ export const TowerModal: React.FC<TowerModalProps> = ({
               <p className="text-sm text-slate-300">
                 Đã vượt <strong className="text-white">{run.highestClearedFloor}/{TOWER_TOTAL_FLOORS}</strong> tầng ({diffPreset.label}) · Tổng phần thưởng:{' '}
                 <strong className="text-amber-300">{totalRewards.coins} Xu</strong> ·{' '}
-                <strong className="text-emerald-300">{totalRewards.skinTickets} Vé Skin</strong> ·{' '}
-                <strong className="text-cyan-300">{totalRewards.rankPoints} RP</strong>
+                <strong className="text-emerald-300">{totalRewards.skinTickets} Vé Skin</strong>
+                {totalRewards.forgeShards > 0 && (
+                  <>
+                    {' '}· <strong className="text-orange-300">{totalRewards.forgeShards} Mảnh Rèn</strong>
+                  </>
+                )}{' '}
+                · <strong className="text-cyan-300">{totalRewards.rankPoints} RP</strong>
               </p>
               <button
                 type="button"
