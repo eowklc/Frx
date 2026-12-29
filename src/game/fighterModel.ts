@@ -374,6 +374,81 @@ export interface FighterEntity {
   gravC2CastId: number;
   gravC3BeamTimer: number; // visual vertical gravity beam shot into sky
 
+  // Monve (Purple Venom Serpent) State
+  monvePoisonScreenTimer: number; // 1.5..2.0s non-stacking dark purple wobble screen on victim
+  monveCloudTimer: number; // C2 moving poison cloud attached to Monve
+  monveCloudTick: number;
+  monveDevouredByIdx: number; // -1 if free; index of Monve who swallowed this fighter
+  monveDevourTimer: number; // remaining swallowed time (max 1.0s)
+  monveDevourTargetIdx: number; // -1 if not holding a target
+  monveBurrowTimer: number; // C3 ground: underground teleport phase
+  monveBurrowTargetX: number;
+  monveBurrowCastId: number;
+  monveVolleyRemaining: number; // C1 rapid-fire poison orbs
+  monveVolleyTimer: number;
+  monveVolleyCastId: number;
+  monveVolleyMissedCount: number;
+
+  // Eniugnstra (Crimson Blood Beast) State
+  eniShield: number; // Passive overheal shield, capped at 10% maxHp
+  eniGrabTimer: number; // C1 neck-grab + bat barrage sequence
+  eniGrabTargetIdx: number; // -1 if none
+  eniGrabTick: number;
+  eniGrabCastId: number;
+  eniClawTimer: number; // C2 6 beast-claw slashes sequence
+  eniClawRemaining: number;
+  eniClawAimGround: boolean;
+  eniClawCastId: number;
+  eniBurstLockTimer: number; // C3 disables burst for 2s
+  eniLeechOrbsTimer: number; // C3 5 crimson orbs orbiting hit victim
+  eniLeechOrbsTick: number;
+  eniLeechOrbsOwnerIdx: number;
+  eniLeechOrbsCastId: number;
+
+  // Nohnmacguns (Shadow Sovereign Assassin) State
+  nohnFearTimer: number; // Sát khí: reduces all stats by 50%
+  nohnStealthCritReady: boolean; // Next attack breaking stealth is guaranteed crit
+  nohnMutilateTimer: number; // C3 auto-aim rapid critical dagger flurry
+  nohnMutilateTick: number;
+  nohnMutilateRemaining: number;
+  nohnMutilateTargetIdx: number;
+  nohnMutilateCastId: number;
+  nohnDomainTimer: number; // Rage C2: +50% power for all active shadow soldiers
+  nohnShadowArmyCount: number; // Stored shadow count (synced to online clients)
+  nohnShadowArmy: { hp: number; damage: number; color: string; charId: string }[]; // Stored extracted shadows (30% power)
+  nohnLastKilledSoul: { hp: number; damage: number; color: string; charId: string } | null;
+
+  // Mahoraga Rework State
+  mahoSkillDmgReduction: Record<string, number>; // Up to 0.30 (30%) reduction per enemy skill id
+  mahoWheelSpinTimer: number; // Dharma wheel spin VFX timer
+  mahoComboTimer: number; // C2 combo sequence timer
+  mahoComboStep: number; // 0 = rush hit, 1 = uppercut launch, 2 = slam down
+  mahoComboTargetIdx: number;
+  mahoComboCastId: number;
+  mahoRageC1Remaining: number; // Rage C1 3 heavy slashes remaining
+  mahoRageC1Tick: number;
+  mahoRageC1TargetIdx: number;
+  mahoRageC1CastId: number;
+
+  // Sasuke State (Izanagi, Fire/Fireball, Chidori, Amaterasu, Rinnegan, Chibaku Tensei, Indra's Arrow)
+  sasukeReviveUsed: boolean;
+  sasukeAmaterasuTimer: number; // 10s burn (-10 HP/s)
+  sasukeAmaterasuTick: number;
+  sasukeAmaterasuOwnerIdx: number;
+  sasukeFireBreathTimer: number;
+  sasukeFireBreathTick: number;
+  sasukeFireBreathCastId: number;
+  sasukeChidoriTimer: number;
+  sasukeChidoriHitDone: boolean;
+  sasukeChidoriAmaterasu: boolean;
+  sasukeChidoriCastId: number;
+  sasukeChibakuTimer: number;
+  sasukeChibakuTargetIdx: number;
+  sasukeChibakuX: number;
+  sasukeChibakuY: number;
+  sasukeChibakuCastId: number;
+  sasukeChibakuExploded: boolean;
+
   // Match Stats
   roundsWon: number;
   damageDealt: number;

@@ -587,6 +587,50 @@ export class GameRenderer {
       }
     }
 
+    // 13c. Monve Venom Screen Overlay (translucent dark purple + gentle wobble, max 2s, never blinds player)
+    const poisonedVictim = fighters.find((fg) => (fg.monvePoisonScreenTimer || 0) > 0);
+    if (poisonedVictim) {
+      const pRatio = Math.max(0, Math.min(1, (poisonedVictim.monvePoisonScreenTimer || 0) / 1.8));
+      const swayX = Math.sin(time * 9.5) * 8 * pRatio;
+      const swayY = Math.cos(time * 7.2) * 5 * pRatio;
+      ctx.save();
+      const pVig = ctx.createRadialGradient(
+        viewportW * 0.5 + swayX,
+        viewportH * 0.5 + swayY,
+        Math.min(viewportW, viewportH) * 0.24,
+        viewportW * 0.5 + swayX,
+        viewportH * 0.5 + swayY,
+        Math.hypot(viewportW, viewportH) * 0.62
+      );
+      pVig.addColorStop(0, `rgba(88, 28, 135, ${0.06 * pRatio})`);
+      pVig.addColorStop(0.65, `rgba(59, 7, 100, ${0.24 * pRatio})`);
+      pVig.addColorStop(1, `rgba(24, 5, 48, ${0.42 * pRatio})`);
+      ctx.fillStyle = pVig;
+      ctx.fillRect(0, 0, viewportW, viewportH);
+      // Soft undulating venom edge waves
+      if (!isMinimalFx) {
+        ctx.strokeStyle = `rgba(216, 180, 254, ${0.2 * pRatio})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i++) {
+          const wy = (i / 12) * viewportH;
+          const wx = 18 + Math.sin(time * 8 + i * 0.9) * 14 * pRatio;
+          if (i === 0) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.stroke();
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i++) {
+          const wy = (i / 12) * viewportH;
+          const wx = viewportW - 18 + Math.cos(time * 8 + i * 0.9) * 14 * pRatio;
+          if (i === 0) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 14. Center-Screen Rage Activation Cut-in (game frozen while playing)
     if (rageCutin && rageCutin.timer > 0) {
       this.drawRageCutin(ctx, viewportW, viewportH, rageCutin);
@@ -1022,6 +1066,51 @@ export class GameRenderer {
       ctx.fillStyle = mistGrad;
       ctx.fillRect(z.x - z.radius * 0.85, z.y - 68, z.radius * 1.7, 68);
       ctx.restore();
+    } else if (z.kind === 'monve_poison_pool') {
+      const fade = Math.max(0.15, Math.min(1, z.life / 1.1));
+      ctx.save();
+      ctx.globalAlpha = 0.88 * fade;
+      const poolGrad = ctx.createRadialGradient(z.x, z.y, 4, z.x, z.y, z.radius);
+      poolGrad.addColorStop(0, z.isVenomC12 ? '#E879F9' : '#A855F7');
+      poolGrad.addColorStop(0.55, '#6B21A8');
+      poolGrad.addColorStop(1, 'rgba(46, 16, 101, 0.2)');
+      ctx.fillStyle = poolGrad;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y - 2, z.radius, Math.max(10, z.radius * 0.2), 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Bubbling venom highlights
+      ctx.fillStyle = 'rgba(245, 208, 254, 0.65)';
+      for (let b = -2; b <= 2; b++) {
+        const bx = z.x + b * (z.radius * 0.3) + Math.sin(time * 5 + b) * 6;
+        const br = 2.5 + ((Math.sin(time * 7 + b * 2.1) + 1) * 2.2);
+        const by = z.y - 3 - Math.abs(Math.sin(time * 4 + b * 1.4)) * 8;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (z.kind === 'eni_claw_mark') {
+      const ratio = 1 - Math.max(0, Math.min(1, z.life / Math.max(0.05, z.maxLife)));
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      if (z.wallSide === -1) ctx.rotate(Math.PI * 0.5);
+      else if (z.wallSide === 1) ctx.rotate(-Math.PI * 0.5);
+      ctx.strokeStyle = `rgba(244, 63, 94, ${0.65 + ratio * 0.35})`;
+      ctx.lineWidth = 4 + ratio * 3;
+      ctx.lineCap = 'round';
+      for (let s = -1; s <= 1; s++) {
+        ctx.beginPath();
+        ctx.moveTo(s * 14 - 16, -8);
+        ctx.lineTo(s * 14 + 16, 4);
+        ctx.stroke();
+      }
+      // Telegraph crimson ring swelling toward detonation
+      ctx.strokeStyle = `rgba(220, 38, 38, ${0.4 + ratio * 0.5})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, z.radius * (0.45 + ratio * 0.55), 14 + ratio * 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     } else if (z.kind === 'mine') {
       ctx.fillStyle = '#292524';
       ctx.fillRect(z.x - 16, z.y - 9, 32, 9);
@@ -1139,6 +1228,68 @@ export class GameRenderer {
       ctx.fillStyle = '#E0F2FE';
       ctx.beginPath();
       ctx.arc(z.x, z.y, 12 + Math.sin(time * 16) * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (z.kind === 'sasuke_amaterasu') {
+      // Amaterasu: black-purple hellfire flames licking up from ground
+      const w = z.radius * 2;
+      const flameCount = 9;
+      for (let i = 0; i < flameCount; i++) {
+        const fx = z.x - z.radius * 0.8 + (i / (flameCount - 1)) * w * 0.8;
+        const fh = 34 + Math.sin(time * 13 + i * 1.9) * 14 + (i % 2 === 0 ? 12 : 0);
+        ctx.fillStyle = 'rgba(147, 51, 234, 0.58)';
+        ctx.beginPath();
+        ctx.moveTo(fx - 13, z.y + 2);
+        ctx.quadraticCurveTo(fx - 4, z.y - fh * 0.7, fx + Math.sin(time * 11 + i) * 5, z.y - fh - 6);
+        ctx.quadraticCurveTo(fx + 6, z.y - fh * 0.65, fx + 13, z.y + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.moveTo(fx - 8, z.y + 2);
+        ctx.quadraticCurveTo(fx - 2, z.y - fh * 0.55, fx + Math.sin(time * 15 + i) * 3, z.y - fh * 0.88);
+        ctx.quadraticCurveTo(fx + 4, z.y - fh * 0.5, fx + 8, z.y + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (z.kind === 'sasuke_chibaku') {
+      // Chibaku Tensei: floating dark rock sphere with violet gravity core and rising debris
+      const prog = Math.max(0, Math.min(1, 1 - z.life / Math.max(0.01, z.maxLife)));
+      const rockR = 34 + prog * 68;
+      // Gravity rings
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, rockR + 20 + Math.sin(time * 18) * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      // Rising gravel streaks from ground
+      for (let i = 0; i < 6; i++) {
+        const ang = time * 4 + (i * Math.PI) / 3;
+        const dx = Math.cos(ang) * (rockR + 36);
+        const dy = Math.sin(ang) * (rockR + 36);
+        ctx.fillStyle = '#57534E';
+        ctx.fillRect(z.x + dx - 5, z.y + dy - 5, 10, 10);
+      }
+      // Rock sphere shell
+      ctx.fillStyle = '#292524';
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, rockR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Jagged cracks showing glowing purple energy inside
+      ctx.strokeStyle = '#E9D5FF';
+      ctx.lineWidth = 2.2;
+      for (let c = 0; c < 5; c++) {
+        const ca = (c * Math.PI * 2) / 5 + time * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(z.x + Math.cos(ca) * rockR * 0.2, z.y + Math.sin(ca) * rockR * 0.2);
+        ctx.lineTo(z.x + Math.cos(ca + 0.25) * rockR * 0.72, z.y + Math.sin(ca + 0.25) * rockR * 0.72);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#090D16';
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, 12, 0, Math.PI * 2);
       ctx.fill();
     } else if (z.kind === 'banana_peel') {
       // Splayed yellow banana peel stun trap
@@ -1859,6 +2010,90 @@ export class GameRenderer {
       ctx.fillStyle = '#FAF5FF';
       ctx.beginPath();
       ctx.arc(0, 0, pr.radius * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'maho_air_slash') {
+      // Super-fast crescent air slash wave
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(-6, 0, pr.radius * 1.45, pr.radius * 1.1, 0, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(-10, 0, pr.radius * 1.15, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-6, 0, pr.radius * 1.25, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.stroke();
+    } else if (pr.kind === 'maho_space_slash') {
+      // Colossal dimensional rift World-Cutting Slash!
+      const dir = pr.vx >= 0 ? 1 : -1;
+      ctx.scale(dir, 1);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(-18, 0, pr.radius * 2.2, pr.radius * 1.35, 0, -Math.PI * 0.52, Math.PI * 0.52);
+      ctx.fill();
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(-20, 0, pr.radius * 1.22, -Math.PI * 0.48, Math.PI * 0.48);
+      ctx.stroke();
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(-16, 0, pr.radius * 1.28, -Math.PI * 0.46, Math.PI * 0.46);
+      ctx.stroke();
+    } else if (pr.kind === 'sasuke_fireball') {
+      // Great Fireball jutsu (Katon: Gokakyu no Jutsu)
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.4)';
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 1.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EA580C';
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.radius * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(pr.radius * 0.15, 0, pr.radius * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'sasuke_indra_arrow') {
+      // Giant violet-cyan Indra's Arrow!
+      const ang = Math.atan2(pr.vy, pr.vx);
+      ctx.rotate(ang);
+      // Outer lightning halo
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-pr.radius * 2.6, 0);
+      ctx.lineTo(pr.radius * 1.6, 0);
+      ctx.stroke();
+      // Main shaft
+      ctx.fillStyle = '#C084FC';
+      ctx.beginPath();
+      ctx.moveTo(pr.radius * 1.85, 0);
+      ctx.lineTo(pr.radius * 0.65, -pr.radius * 0.68);
+      ctx.lineTo(pr.radius * 0.8, -pr.radius * 0.24);
+      ctx.lineTo(-pr.radius * 2.5, -pr.radius * 0.2);
+      ctx.lineTo(-pr.radius * 2.5, pr.radius * 0.2);
+      ctx.lineTo(pr.radius * 0.8, pr.radius * 0.24);
+      ctx.lineTo(pr.radius * 0.65, pr.radius * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(pr.radius * 1.55, 0);
+      ctx.lineTo(pr.radius * 0.72, -pr.radius * 0.22);
+      ctx.lineTo(-pr.radius * 2.2, -pr.radius * 0.08);
+      ctx.lineTo(-pr.radius * 2.2, pr.radius * 0.08);
+      ctx.lineTo(pr.radius * 0.72, pr.radius * 0.22);
+      ctx.closePath();
       ctx.fill();
     } else if (pr.kind === 'volcano_magma') {
       // Volcano Eruption Magma Rock
@@ -2599,6 +2834,97 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
       ctx.fill();
+    } else if (pr.kind === 'monve_venom_ball') {
+      const r = pr.radius;
+      const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r * 1.2);
+      g.addColorStop(0, '#F5D0FE');
+      g.addColorStop(0.55, '#A855F7');
+      g.addColorStop(1, '#3B0764');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#E879F9';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (pr.kind === 'monve_serpent_head') {
+      ctx.rotate(pr.angle || Math.atan2(pr.vy, pr.vx));
+      const r = pr.radius;
+      ctx.fillStyle = '#4C1D95';
+      ctx.strokeStyle = '#E879F9';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.45, 0);
+      ctx.lineTo(r * 0.2, -r * 0.85);
+      ctx.lineTo(-r * 1.2, -r * 0.45);
+      ctx.lineTo(-r * 0.8, 0);
+      ctx.lineTo(-r * 1.2, r * 0.45);
+      ctx.lineTo(r * 0.2, r * 0.85);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F5D0FE';
+      ctx.beginPath();
+      ctx.arc(r * 0.35, -r * 0.28, 3, 0, Math.PI * 2);
+      ctx.arc(r * 0.35, r * 0.28, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pr.kind === 'eni_bat') {
+      const flap = Math.sin(time * 28) * 6;
+      ctx.fillStyle = '#1A050A';
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.lineTo(-14, -7 + flap);
+      ctx.lineTo(-8, 4);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(8, 4);
+      ctx.lineTo(14, -7 + flap);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (pr.kind === 'eni_claw_slash') {
+      ctx.rotate(pr.angle || Math.atan2(pr.vy, pr.vx));
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-18, i * 6);
+        ctx.quadraticCurveTo(0, i * 6 - 5, 20, i * 6);
+        ctx.stroke();
+      }
+    } else if (pr.kind === 'eni_blood_leech' || pr.kind === 'eni_homing_leech') {
+      ctx.rotate(pr.angle || Math.atan2(pr.vy, pr.vx));
+      const r = pr.radius;
+      ctx.fillStyle = pr.kind === 'eni_homing_leech' ? '#E11D48' : '#881337';
+      ctx.strokeStyle = '#FDA4AF';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.45, r * 0.58, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Jaws
+      ctx.fillStyle = '#FEF2F2';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.4, -4);
+      ctx.lineTo(r * 1.85, 0);
+      ctx.lineTo(r * 1.4, 4);
+      ctx.closePath();
+      ctx.fill();
+    } else if (pr.kind === 'eni_shadow_orb') {
+      const r = pr.radius * (1 + Math.sin(time * 22) * 0.14);
+      const sg = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.4);
+      sg.addColorStop(0, '#09090B');
+      sg.addColorStop(0.55, '#881337');
+      sg.addColorStop(1, 'rgba(225, 29, 72, 0.15)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
     } else {
       ctx.fillStyle = pr.color;
       ctx.beginPath();
@@ -3188,6 +3514,119 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.arc(0, -46, 28 + p * 160, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+      }
+
+      // Monve & Eniugnstra active VFX overlays
+      if ((f.monveCloudTimer || 0) > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.65)';
+        ctx.fillStyle = 'rgba(126, 34, 206, 0.18)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, -44, 86 + Math.sin(time * 10) * 6, 48 + Math.cos(time * 8) * 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      if ((f.eniShield || 0) > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.8)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 4]);
+        ctx.beginPath();
+        ctx.arc(0, -46, 42 + Math.sin(time * 8) * 2, time * 2, time * 2 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      if ((f.eniLeechOrbsTimer || 0) > 0) {
+        ctx.save();
+        for (let k = 0; k < 5; k++) {
+          const oa = time * 6.5 + (k * Math.PI * 2) / 5;
+          const ox = Math.cos(oa) * 44;
+          const oy = -48 + Math.sin(oa) * 24;
+          ctx.fillStyle = '#E11D48';
+          ctx.strokeStyle = '#FECDD3';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(ox, oy, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if ((f.eniBurstLockTimer || 0) > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#FB7185';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-10, -108);
+        ctx.lineTo(10, -90);
+        ctx.moveTo(10, -108);
+        ctx.lineTo(-10, -90);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if ((f.nohnFearTimer || 0) > 0) {
+        ctx.save();
+        const fPulse = 0.55 + Math.sin(time * 18) * 0.3;
+        ctx.strokeStyle = `rgba(129, 140, 248, ${fPulse})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -48, 34 + Math.sin(time * 14) * 3, 46 + Math.cos(time * 11) * 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        // Trembling violet fear icon above head
+        ctx.fillStyle = '#A78BFA';
+        ctx.beginPath();
+        ctx.moveTo(0, -114 + Math.sin(time * 22) * 2);
+        ctx.lineTo(-9, -98);
+        ctx.lineTo(9, -98);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0B0F1A';
+        ctx.fillRect(-1.5, -109, 3, 6);
+        ctx.fillRect(-1.5, -101, 3, 2);
+        ctx.restore();
+      }
+      if ((f.nohnDomainTimer || 0) > 0) {
+        ctx.save();
+        const dR = 345 + Math.sin(time * 6) * 24;
+        const dRY = 72;
+        const grad = ctx.createRadialGradient(0, -6, 20, 0, -6, dR);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+        grad.addColorStop(0.65, 'rgba(79, 70, 229, 0.16)');
+        grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, dR, dRY, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([18, 12]);
+        ctx.beginPath();
+        ctx.ellipse(0, -6, dR, dRY - 4, 0, time * 2.0, time * 2.0 + Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(129, 140, 248, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 10]);
+        ctx.beginPath();
+        ctx.ellipse(0, -6, dR * 0.62, dRY * 0.62, 0, -time * 2.6, -time * 2.6 + Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      if ((f.nohnMutilateTimer || 0) > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#67E8F9';
+        ctx.lineWidth = 3.2;
+        for (let k = 0; k < 3; k++) {
+          const sa = time * 24 + k * 2.1;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(sa) * -32, -48 + Math.sin(sa) * -18);
+          ctx.lineTo(Math.cos(sa) * 38, -48 + Math.sin(sa) * 20);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -4661,11 +5100,18 @@ export class GameRenderer {
       }
 
       case 'mahoraga': {
+        const wheelSpinFast = isSkill;
         ctx.save();
         ctx.translate(-4, -92 + bob);
-        ctx.rotate(t * (isRage ? 4.5 : 1.8));
-        ctx.strokeStyle = sa || '#F59E0B';
-        ctx.lineWidth = 3.5;
+        if (wheelSpinFast) {
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.rotate(t * (wheelSpinFast ? 14 : isRage ? 4.5 : 1.8));
+        ctx.strokeStyle = wheelSpinFast ? '#FEF08A' : sa || '#F59E0B';
+        ctx.lineWidth = wheelSpinFast ? 5 : 3.5;
         ctx.beginPath();
         ctx.arc(0, 0, 22, 0, Math.PI * 2);
         ctx.stroke();
@@ -6394,6 +6840,283 @@ export class GameRenderer {
         break;
       }
 
+      case 'monve': {
+        // Monve: purple hooded venom-serpent mage with glowing magenta eyes & floating venom orbs
+        const mBody = '#2E1065';
+        const mCloak = isRage ? '#7E22CE' : '#581C87';
+        const mAccent = '#E879F9';
+        // Trailing venom cloak
+        ctx.fillStyle = mCloak;
+        ctx.beginPath();
+        ctx.moveTo(-16, -64 + bob);
+        ctx.lineTo(-26, -8 + bob);
+        ctx.lineTo(12, -8 + bob);
+        ctx.lineTo(12, -64 + bob);
+        ctx.closePath();
+        ctx.fill();
+        drawLegs('#1E1B4B', '#4C1D95');
+        drawTorso(30, 38, mBody);
+        // Purple hood + glowing serpent crest
+        drawHead(14.5, '#3B0764', -2);
+        ctx.strokeStyle = mAccent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -70 + bob, 15, Math.PI * 0.9, Math.PI * 2.1);
+        ctx.stroke();
+        // Glowing venom eyes
+        ctx.fillStyle = '#F5D0FE';
+        ctx.beginPath();
+        ctx.ellipse(-4, -71 + bob, 3.2, 1.8, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(5, -71 + bob, 3.2, 1.8, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        // Floating venom coil orb beside shoulder
+        ctx.fillStyle = mAccent;
+        ctx.beginPath();
+        ctx.arc(-22, -52 + bob + Math.sin(t * 7) * 5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'eniugnstra': {
+        // Eniugnstra: crimson-black vampiric beast with ragged cape, sharp claws & glowing blood eyes
+        const eArmor = '#1A050A';
+        const eCrimson = isRage ? '#EF4444' : '#BE123C';
+        const eGlow = '#FB7185';
+        // Tattered crimson cape
+        ctx.fillStyle = eCrimson;
+        ctx.beginPath();
+        ctx.moveTo(-14, -64 + bob);
+        ctx.lineTo(-30, -10 + bob + Math.sin(t * 8) * 3);
+        ctx.lineTo(-10, -18 + bob);
+        ctx.lineTo(10, -12 + bob);
+        ctx.lineTo(14, -64 + bob);
+        ctx.closePath();
+        ctx.fill();
+        drawLegs('#09090B', '#4C0519');
+        drawTorso(34, 40, eArmor);
+        // Chest blood core
+        ctx.fillStyle = eCrimson;
+        ctx.beginPath();
+        ctx.moveTo(0, -56 + bob);
+        ctx.lineTo(7, -46 + bob);
+        ctx.lineTo(0, -36 + bob);
+        ctx.lineTo(-7, -46 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Head + beast horns
+        drawHead(14, '#18181B', -2);
+        ctx.fillStyle = '#4C0519';
+        ctx.beginPath();
+        ctx.moveTo(-9, -78 + bob);
+        ctx.lineTo(-16, -94 + bob);
+        ctx.lineTo(-4, -82 + bob);
+        ctx.moveTo(9, -78 + bob);
+        ctx.lineTo(16, -94 + bob);
+        ctx.lineTo(4, -82 + bob);
+        ctx.fill();
+        // Sharp crimson eyes
+        ctx.fillStyle = eGlow;
+        ctx.fillRect(-7, -72 + bob, 5, 3);
+        ctx.fillRect(3, -72 + bob, 5, 3);
+        // Extended beast claws
+        ctx.strokeStyle = '#FECDD3';
+        ctx.lineWidth = 2;
+        for (let c = -1; c <= 1; c++) {
+          ctx.beginPath();
+          ctx.moveTo(14, -44 + bob + c * 4);
+          ctx.lineTo(27, -40 + bob + c * 6);
+          ctx.stroke();
+        }
+        break;
+      }
+
+      case 'nohnmacguns': {
+        // Sleek shadow assassin monarch in obsidian trench coat with spiky dark hair, glowing cyan eyes & twin curved shadow daggers
+        const nCoat = skinDef?.primaryColor || '#0F172A';
+        const nDark = skinDef?.secondaryColor || '#020617';
+        const nGlow = isRage ? '#67E8F9' : skinDef?.accentColor || '#38BDF8';
+        const nAura = skinDef?.auraColor || '#6366F1';
+        // Rising shadow aura wisps around coat hem
+        ctx.save();
+        ctx.globalAlpha = isRage ? 0.65 : 0.36;
+        ctx.fillStyle = nAura;
+        for (let w = -1; w <= 1; w++) {
+          const wx = w * 14 + Math.sin(t * 7 + w * 2) * 4;
+          const wh = 18 + Math.sin(t * 9 + w) * 6;
+          ctx.beginPath();
+          ctx.ellipse(wx, -6 - wh * 0.4, 7, wh * 0.65, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        // Flowing obsidian trench coat tails behind legs
+        ctx.fillStyle = nDark;
+        ctx.strokeStyle = nGlow;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -58 + bob);
+        ctx.lineTo(-27, -6 + bob + Math.sin(t * 10) * 3);
+        ctx.lineTo(-6, -12 + bob);
+        ctx.lineTo(14, -10 + bob + Math.cos(t * 9) * 2);
+        ctx.lineTo(16, -58 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        drawLegs(nDark, nCoat);
+        drawTorso(30, 42, nCoat);
+        // High trench coat collar & subtle glowing seam
+        ctx.fillStyle = nDark;
+        ctx.beginPath();
+        ctx.moveTo(-16, -64 + bob);
+        ctx.lineTo(-12, -52 + bob);
+        ctx.lineTo(0, -56 + bob);
+        ctx.lineTo(12, -52 + bob);
+        ctx.lineTo(16, -64 + bob);
+        ctx.lineTo(10, -70 + bob);
+        ctx.lineTo(0, -60 + bob);
+        ctx.lineTo(-10, -70 + bob);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = nGlow;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -56 + bob);
+        ctx.lineTo(0, -24 + bob);
+        ctx.stroke();
+        // Sharp chin/head & sleek spiky dark hair
+        drawHead(13, '#F1D4C2', -2);
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.moveTo(-14, -74 + bob);
+        ctx.lineTo(-17, -86 + bob);
+        ctx.lineTo(-8, -82 + bob);
+        ctx.lineTo(-6, -94 + bob);
+        ctx.lineTo(1, -86 + bob);
+        ctx.lineTo(8, -93 + bob);
+        ctx.lineTo(11, -83 + bob);
+        ctx.lineTo(17, -80 + bob);
+        ctx.lineTo(13, -72 + bob);
+        ctx.lineTo(4, -75 + bob);
+        ctx.lineTo(-4, -74 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Piercing glowing cyan/indigo eyes
+        ctx.fillStyle = nGlow;
+        ctx.shadowColor = nGlow;
+        ctx.shadowBlur = isRage ? 10 : 6;
+        ctx.fillRect(-5, -71 + bob, 4, 2.6);
+        ctx.fillRect(3, -71 + bob, 5, 2.6);
+        ctx.shadowBlur = 0;
+        // Twin curved shadow daggers (front & back hand)
+        const drawDagger = (ox: number, oy: number, ang: number) => {
+          ctx.save();
+          ctx.translate(ox, oy + bob);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#0B1120';
+          ctx.strokeStyle = nGlow;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(-4, 0);
+          ctx.lineTo(4, -2);
+          ctx.lineTo(22, -4);
+          ctx.lineTo(18, 3);
+          ctx.lineTo(2, 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawDagger(15, -42, 0.25 + Math.sin(t * 9) * 0.08);
+        drawDagger(-14, -40, Math.PI - 0.35 - Math.sin(t * 9) * 0.08);
+        break;
+      }
+
+      case 'sasuke': {
+        // Sasuke: indigo-white shinobi attire, purple rope belt, spiky dark hair, Sharingan / Rinnegan in Rage, purple Susanoo ribcage in Rage, Chidori orb!
+        const sTop = skinDef?.primaryColor || '#F8FAFC';
+        const sPants = skinDef?.secondaryColor || '#1E1B4B';
+        const sRope = skinDef?.accentColor || '#A855F7';
+        if (isRage) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+          ctx.lineWidth = 4;
+          for (let r = -1; r <= 1; r++) {
+            ctx.beginPath();
+            ctx.arc(0, -44 + bob + r * 12, 34 - Math.abs(r) * 3, Math.PI * 0.75, Math.PI * 2.25);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        drawLegs(sPants, '#0F172A');
+        drawTorso(30, 38, sTop);
+        // Thick purple braided rope belt (Shimenawa)
+        ctx.fillStyle = sRope;
+        ctx.fillRect(-17, -34 + bob, 34, 9);
+        ctx.strokeStyle = '#581C87';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-17, -29 + bob);
+        ctx.lineTo(17, -29 + bob);
+        ctx.stroke();
+        // Flowing sash behind back
+        ctx.fillStyle = sPants;
+        ctx.beginPath();
+        ctx.moveTo(-12, -32 + bob);
+        ctx.lineTo(-26, -6 + bob + Math.sin(t * 10) * 3);
+        ctx.lineTo(-8, -8 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Head & iconic spiky dark indigo hair
+        drawHead(13, '#F1D4C2', -2);
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.moveTo(-14, -74 + bob);
+        ctx.lineTo(-22, -88 + bob);
+        ctx.lineTo(-10, -84 + bob);
+        ctx.lineTo(-12, -96 + bob);
+        ctx.lineTo(-2, -87 + bob);
+        ctx.lineTo(5, -94 + bob);
+        ctx.lineTo(9, -83 + bob);
+        ctx.lineTo(18, -82 + bob);
+        ctx.lineTo(13, -68 + bob);
+        ctx.lineTo(6, -74 + bob);
+        ctx.lineTo(-5, -73 + bob);
+        ctx.closePath();
+        ctx.fill();
+        // Sharingan (crimson) / Rinnegan (purple in Rage) glowing eyes
+        ctx.fillStyle = isRage ? '#C084FC' : '#EF4444';
+        ctx.shadowColor = isRage ? '#A855F7' : '#EF4444';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(-2, -70 + bob, 2.2, 0, Math.PI * 2);
+        ctx.arc(6, -70 + bob, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        // Katana on back/hip
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-26, -24 + bob);
+        ctx.lineTo(24 + armPunch * 0.5, -52 + bob);
+        ctx.stroke();
+        // Crackling Chidori lightning fist!
+        if (isSkill) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+          ctx.beginPath();
+          ctx.arc(24 + armPunch, -46 + bob, 16 + Math.sin(t * 42) * 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#E0F2FE';
+          ctx.lineWidth = 2.5;
+          for (let l = 0; l < 4; l++) {
+            const la = t * 24 + (l * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(24 + armPunch, -46 + bob);
+            ctx.lineTo(24 + armPunch + Math.cos(la) * 26, -46 + bob + Math.sin(la) * 26);
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+
       case 'boss_void_emperor': {
         // Hắc Đế Hư Không: Armored dark sovereign cloak, horned crown, glowing void runes & abyss blade
         drawLegs('#1E1B4B', '#090D14');
@@ -7510,6 +8233,98 @@ export class GameRenderer {
           ctx.lineTo(side * 28, 76);
           ctx.stroke();
         }
+        break;
+      }
+
+      case 'monve': {
+        // Purple coiled serpent venom emblem
+        ctx.strokeStyle = '#C084FC';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 4, 42, Math.PI * 0.25, Math.PI * 1.75);
+        ctx.stroke();
+        ctx.fillStyle = '#E879F9';
+        ctx.beginPath();
+        ctx.moveTo(0, -52);
+        ctx.lineTo(24, -18);
+        ctx.lineTo(-24, -18);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+
+      case 'eniugnstra': {
+        // Crimson blood fang / bat wing emblem
+        ctx.fillStyle = '#BE123C';
+        ctx.strokeStyle = '#FDA4AF';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, -50);
+        ctx.lineTo(20, 0);
+        ctx.lineTo(54, -22);
+        ctx.lineTo(26, 36);
+        ctx.lineTo(0, 52);
+        ctx.lineTo(-26, 36);
+        ctx.lineTo(-54, -22);
+        ctx.lineTo(-20, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+
+      case 'nohnmacguns': {
+        // Crossed glowing cyan shadow daggers over obsidian circle
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        const drawCutinBlade = (ang: number) => {
+          ctx.save();
+          ctx.rotate(ang);
+          ctx.fillStyle = '#0F172A';
+          ctx.strokeStyle = '#67E8F9';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(-8, 42);
+          ctx.lineTo(-6, -16);
+          ctx.lineTo(0, -60);
+          ctx.lineTo(10, -14);
+          ctx.lineTo(6, 42);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawCutinBlade(-0.62);
+        drawCutinBlade(0.62);
+        break;
+      }
+
+      case 'sasuke': {
+        // Rinnegan purple concentric rings emblem
+        ctx.fillStyle = '#6B21A8';
+        ctx.strokeStyle = '#090D16';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#1E1B4B';
+        ctx.lineWidth = 3.5;
+        for (const r of [18, 34, 52]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 

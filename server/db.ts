@@ -602,6 +602,7 @@ export function sanitizeUserStats(
     towerHardClears: safeNum(rawStats?.towerHardClears, 0),
     towerExpertClears: safeNum(rawStats?.towerExpertClears, 0),
     towerNoAccClears: safeNum(rawStats?.towerNoAccClears, 0),
+    towerBestTimeSec: safeNum(rawStats?.towerBestTimeSec, 0),
     characterUpgradeProgress,
   };
 }
@@ -1675,6 +1676,29 @@ export function deleteSessionByToken(rawToken: string): boolean {
   return true;
 }
 
+export function revokeUserSessionsExcept(userId: string, keepRawToken?: string | null): void {
+  const keepHash = keepRawToken && typeof keepRawToken === 'string' ? hashSessionToken(keepRawToken) : null;
+  let removed = false;
+  dbState.sessions = dbState.sessions.filter((s) => {
+    if (s.userId !== userId) return true;
+    if (keepHash && s.tokenHash === keepHash) return true;
+    sessionsByHash.delete(s.tokenHash);
+    removed = true;
+    return false;
+  });
+  if (removed) scheduleSave();
+}
+
+export async function updateUserPassword(
+  user: DbUser,
+  newPassword: string,
+  keepRawToken?: string | null
+): Promise<void> {
+  user.passwordHash = await hashPassword(newPassword);
+  revokeUserSessionsExcept(user.id, keepRawToken);
+  scheduleSave();
+}
+
 export function getAllUsers(): DbUser[] {
   return [...dbState.users].sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -2668,7 +2692,7 @@ export function resolveOnlineBountyAfterMatch(
 
 export function chargeTowerEntryFee(
   user: DbUser,
-  fee = 1999
+  fee = 3000
 ): { ok: boolean; coins: number } {
   const safeFee = Math.max(0, Math.floor(fee));
   const currentCoins = Math.floor(Number(user.coins) || 0);

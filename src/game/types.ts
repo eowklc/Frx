@@ -517,6 +517,11 @@ export interface FighterHudSnapshot {
   y?: number;
   juggleHitsTaken?: number;
   canBurst?: boolean;
+  eniShield?: number;
+  eniBurstLockTimer?: number;
+  nohnFearTimer?: number;
+  nohnDomainTimer?: number;
+  nohnShadowArmyCount?: number;
 }
 
 export interface RaidTelegraphHud {
@@ -914,6 +919,7 @@ export interface PlayerStats {
   towerHardClears?: number;
   towerExpertClears?: number;
   towerNoAccClears?: number;
+  towerBestTimeSec?: number;
   totalPlaytimeSeconds?: number;
   characterUpgradeProgress?: Record<string, CharacterUpgradeProgress>;
 }
@@ -1242,6 +1248,25 @@ export interface NetFighterState {
   gravC2Active?: boolean;
   gravC2HoldTime?: number;
   gravC3BeamTimer?: number;
+  monvePoisonScreenTimer?: number;
+  monveCloudTimer?: number;
+  monveDevouredByIdx?: number;
+  monveDevourTimer?: number;
+  monveBurrowTimer?: number;
+  eniShield?: number;
+  eniGrabTimer?: number;
+  eniClawTimer?: number;
+  eniBurstLockTimer?: number;
+  eniLeechOrbsTimer?: number;
+  nohnFearTimer?: number;
+  nohnDomainTimer?: number;
+  nohnShadowArmyCount?: number;
+  nohnMutilateTimer?: number;
+  mahoWheelSpinTimer?: number;
+  sasukeAmaterasuTimer?: number;
+  sasukeChidoriTimer?: number;
+  sasukeChibakuTimer?: number;
+  sasukeReviveUsed?: boolean;
   strangeIllusion?: {
     timer: number;
     centerX: number;
@@ -1331,6 +1356,7 @@ export interface NetZoneState {
   maxLife: number;
   color: string;
   isUltimate?: boolean;
+  wallSide?: -1 | 0 | 1;
 }
 
 export interface RageCutinState {

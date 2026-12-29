@@ -247,6 +247,27 @@ export function stripFighterForStateDelta(nf: NetFighterState): NetFighterState 
     if (nf.gravC2HoldTime) out.gravC2HoldTime = nf.gravC2HoldTime;
   }
   if (nf.gravC3BeamTimer) out.gravC3BeamTimer = nf.gravC3BeamTimer;
+  if (nf.monvePoisonScreenTimer) out.monvePoisonScreenTimer = nf.monvePoisonScreenTimer;
+  if (nf.monveCloudTimer) out.monveCloudTimer = nf.monveCloudTimer;
+  if (nf.monveDevouredByIdx !== undefined && nf.monveDevouredByIdx >= 0) {
+    out.monveDevouredByIdx = nf.monveDevouredByIdx;
+  }
+  if (nf.monveDevourTimer) out.monveDevourTimer = nf.monveDevourTimer;
+  if (nf.monveBurrowTimer) out.monveBurrowTimer = nf.monveBurrowTimer;
+  if (nf.eniShield) out.eniShield = nf.eniShield;
+  if (nf.eniGrabTimer) out.eniGrabTimer = nf.eniGrabTimer;
+  if (nf.eniClawTimer) out.eniClawTimer = nf.eniClawTimer;
+  if (nf.eniBurstLockTimer) out.eniBurstLockTimer = nf.eniBurstLockTimer;
+  if (nf.eniLeechOrbsTimer) out.eniLeechOrbsTimer = nf.eniLeechOrbsTimer;
+  if (nf.nohnFearTimer) out.nohnFearTimer = nf.nohnFearTimer;
+  if (nf.nohnDomainTimer) out.nohnDomainTimer = nf.nohnDomainTimer;
+  if (nf.nohnShadowArmyCount) out.nohnShadowArmyCount = nf.nohnShadowArmyCount;
+  if (nf.nohnMutilateTimer) out.nohnMutilateTimer = nf.nohnMutilateTimer;
+  if (nf.mahoWheelSpinTimer) out.mahoWheelSpinTimer = nf.mahoWheelSpinTimer;
+  if (nf.sasukeAmaterasuTimer) out.sasukeAmaterasuTimer = nf.sasukeAmaterasuTimer;
+  if (nf.sasukeChidoriTimer) out.sasukeChidoriTimer = nf.sasukeChidoriTimer;
+  if (nf.sasukeChibakuTimer) out.sasukeChibakuTimer = nf.sasukeChibakuTimer;
+  if (nf.sasukeReviveUsed) out.sasukeReviveUsed = true;
   if (nf.strangeIllusion) out.strangeIllusion = nf.strangeIllusion;
   if (nf.activeBeam) out.activeBeam = nf.activeBeam;
   if (nf.copiedSkillName) out.copiedSkillName = nf.copiedSkillName;

@@ -72,9 +72,11 @@ export function computeFighterMoveSpeed(f: {
   milkCharge: number;
   luffyGear4Timer?: number;
   spiderBuffTimer?: number;
+  nohnFearTimer?: number;
 }): number {
   let moveSpeed = f.baseSpeed;
   if (f.slowTimer > 0) moveSpeed *= 0.58;
+  if ((f.nohnFearTimer || 0) > 0) moveSpeed *= 0.5;
   if (f.isRageActive) {
     moveSpeed *= f.def.id === 'gojo' ? 2.0 : f.def.id === 'megumi' ? 1.1 : 1.15;
   }

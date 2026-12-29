@@ -589,6 +589,47 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     ticketReward: 3,
     category: 'tower',
   },
+  {
+    id: 'ach_tower_speed_300',
+    title: 'Leo Tháp Thần Tốc',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 5 phút (300 giây).',
+    reward: 400,
+    ticketReward: 2,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_speed_180',
+    title: 'Phong Bạo Ngọn Tháp',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 3 phút (180 giây).',
+    reward: 750,
+    ticketReward: 4,
+    category: 'tower',
+  },
+  {
+    id: 'ach_tower_speed_120',
+    title: 'Tia Chớp Ngọn Tháp',
+    description: 'Vượt trọn vẹn 10/10 tầng Tháp trong dưới 2 phút (120 giây). Thưởng Title độc đáo.',
+    reward: 1200,
+    ticketReward: 6,
+    titleRewardId: 'title_tower_flash',
+    category: 'tower',
+  },
+  {
+    id: 'ach_rich_500k',
+    title: 'Kẻ Nhà Giàu',
+    description: 'Tổng tiền kiếm được đạt 500.000 Xu. Thưởng danh hiệu Kẻ Nhà Giàu.',
+    reward: 5000,
+    ticketReward: 5,
+    titleRewardId: 'title_rich',
+  },
+  {
+    id: 'ach_destroyer_1000',
+    title: 'Kẻ Hủy Diệt',
+    description: 'Tích lũy tổng cộng 1.000 Kills. Thưởng danh hiệu Kẻ Hủy Diệt.',
+    reward: 3000,
+    ticketReward: 5,
+    titleRewardId: 'title_destroyer',
+  },
 ];
 
 export const DEFAULT_ACCESSORY_SLOTS = 2;
@@ -1600,6 +1641,54 @@ const CHARACTER_UPGRADE_MISSIONS: Record<string, { lv2: CharacterUpgradeMission;
       title: 'Đệ Nhất Đại Pháo Sendai',
       objectives: [
         { key: 'rageUsed', label: 'Kích hoạt Nộ', target: 8 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  monve: {
+    lv2: {
+      title: 'Vũng Độc Hợp Nhất',
+      objectives: [
+        { key: 'skillsUsed', label: 'Dùng kỹ năng', target: 28 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Mãng Xà Độc Đế',
+      objectives: [
+        { key: 'damageDealt', label: 'Gây sát thương', target: 16500 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  eniugnstra: {
+    lv2: {
+      title: 'Bản Năng Khát Máu',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 14 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Huyết Thú Bất Diệt',
+      objectives: [
+        { key: 'bestCombo', label: 'Đạt Combo cao nhất', target: 18 },
+        { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
+      ],
+    },
+  },
+  nohnmacguns: {
+    lv2: {
+      title: 'Thợ Săn Bóng Tối',
+      objectives: [
+        { key: 'critsLanded', label: 'Đòn Chí mạng', target: 30 },
+        { key: 'winsHardPlus', label: 'Thắng Bot Hard+', target: 3 },
+      ],
+    },
+    lv3: {
+      title: 'Chúa Tể Bóng Đêm',
+      objectives: [
+        { key: 'kills', label: 'Hạ gục đối thủ', target: 20 },
         { key: 'winsExpert', label: 'Thắng Bot Expert', target: 3 },
       ],
     },
